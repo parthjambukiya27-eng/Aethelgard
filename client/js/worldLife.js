@@ -294,6 +294,109 @@ export function createVillagers() {
       greeting: "Highwatch guards the western frontier. Watch for Shadow Hollow cave to the south and Crystal Grotto north past the woods — wildlife thrives here!",
       activeLine: "",
       doneLine: ""
+    },
+    // 6 Ancient Lore & Relic Tablets inside Caves & Temples
+    {
+      id: "lore_crystal_grotto",
+      name: "Crystal Grotto Stele",
+      role: "Cavern Lore Tablet",
+      isLoreTablet: true,
+      rewardMat: "crystal",
+      x: -195,
+      z: -179,
+      yaw: 0.65,
+      cloakColor: 0x3b4d54,
+      tunicColor: 0x566066,
+      hatColor: 0x2fd4e8,
+      questId: null,
+      greeting: "Inscription: 'Beneath the northern roots, rivers of starlight hardened into sky-stone. Travelers who carry crystal warmth may soar above iron walls.'",
+      activeLine: "",
+      doneLine: "Relic claimed! The carved runes hum softly in the cavern."
+    },
+    {
+      id: "lore_frostpeak_cavern",
+      name: "Frostpeak Vein Tablet",
+      role: "Alpine Lore Tablet",
+      isLoreTablet: true,
+      rewardMat: "ore",
+      x: 205,
+      z: -184,
+      yaw: -0.5,
+      cloakColor: 0x4b535e,
+      tunicColor: 0x676f7a,
+      hatColor: 0x99d9f2,
+      questId: null,
+      greeting: "Inscription: 'Long before Malakor forged his war-mauls, mountain smiths tempered folded iron in glacier meltwater from Frostmelt River.'",
+      activeLine: "",
+      doneLine: "Relic claimed! Ancient smithing marks gleam along the stone."
+    },
+    {
+      id: "lore_shadow_hollow",
+      name: "Shadow Hollow Ledger",
+      role: "Frontier Lore Tablet",
+      isLoreTablet: true,
+      rewardMat: "core",
+      x: -260,
+      z: 221,
+      yaw: 0.1,
+      cloakColor: 0x4d3c30,
+      tunicColor: 0x5c4b3f,
+      hatColor: 0xffa630,
+      questId: null,
+      greeting: "Inscription: 'When dusk settles over the timberlands, ancient constructs wake hungrier than at noon. Build stone hearths and palisades before nightfall.'",
+      activeLine: "",
+      doneLine: "Relic claimed! Ember light warms the cavern floor."
+    },
+    {
+      id: "lore_sun_temple",
+      name: "Sun Temple Ziggurat Altar",
+      role: "Sacred Chronicle",
+      isLoreTablet: true,
+      rewardMat: "crystal",
+      x: 255,
+      z: 192,
+      yaw: 0,
+      cloakColor: 0xc29542,
+      tunicColor: 0xd6b06d,
+      hatColor: 0xffd56b,
+      questId: null,
+      greeting: "Inscription: 'Step by step the ziggurat rises toward noon. Five regions shared one crown of bronze and gold until pride walled off the north.'",
+      activeLine: "",
+      doneLine: "Relic claimed! Sunlight warms the sandstone reliefs."
+    },
+    {
+      id: "lore_moon_temple",
+      name: "Moonlight Sanctuary Stele",
+      role: "Sacred Chronicle",
+      isLoreTablet: true,
+      rewardMat: "wood",
+      x: -255,
+      z: -213,
+      yaw: 0,
+      cloakColor: 0x8f3f2d,
+      tunicColor: 0x6b7760,
+      hatColor: 0x70f7ff,
+      questId: null,
+      greeting: "Inscription: 'Tapered cedar pillars uphold the canopy. Drink not from stagnant shadow, but follow Silverflow eastward to trade and peace.'",
+      activeLine: "",
+      doneLine: "Relic claimed! Ripples shimmer softly in the moon pool."
+    },
+    {
+      id: "lore_sky_temple",
+      name: "Skywatch Sanctuary Stele",
+      role: "Sacred Chronicle",
+      isLoreTablet: true,
+      rewardMat: "ore",
+      x: 265,
+      z: -258,
+      yaw: 0,
+      cloakColor: 0x525a66,
+      tunicColor: 0x76808f,
+      hatColor: 0xdbf0ff,
+      questId: null,
+      greeting: "Inscription: 'From the eastern heights, wings of carved cedar and brass first lifted above Frostmelt bridge. Look upon the valley and remember.'",
+      activeLine: "",
+      doneLine: "Relic claimed! Mountain wind sings through the stone colonnade."
     }
   ];
 
@@ -307,58 +410,122 @@ export function createVillagers() {
     const cloakMat = new THREE.MeshLambertMaterial({ color: sp.cloakColor });
     const hatMat = new THREE.MeshLambertMaterial({ color: sp.hatColor });
     const skinMat = new THREE.MeshLambertMaterial({ color: 0xe6be9a });
+    const bronzeTrimMat = new THREE.MeshLambertMaterial({ color: 0xc99c42 });
     const beaconMat = new THREE.MeshStandardMaterial({
-      color: 0xffd86b,
-      emissive: 0xd99b1e,
+      color: sp.isLoreTablet ? sp.hatColor : 0xffd86b,
+      emissive: sp.isLoreTablet ? sp.hatColor : 0xd99b1e,
       emissiveIntensity: 0.9,
       roughness: 0.3
     });
 
-    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.78, 0.34), tunicMat);
-    torso.position.y = 1.05;
-    torso.castShadow = true;
-    group.add(torso);
+    let indicator;
+    if (sp.isLoreTablet) {
+      // Carved stone lore stele inside caves & temples
+      const plinth = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.35, 0.7), cloakMat);
+      plinth.position.y = 0.175;
+      plinth.castShadow = true;
+      group.add(plinth);
+      const slab = new THREE.Mesh(new THREE.BoxGeometry(0.82, 1.45, 0.32), tunicMat);
+      slab.position.y = 1.05;
+      slab.castShadow = true;
+      group.add(slab);
+      const crest = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.18, 0.38), bronzeTrimMat);
+      crest.position.y = 1.82;
+      group.add(crest);
+      indicator = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), beaconMat);
+      indicator.position.y = 2.3;
+      group.add(indicator);
+      refs.scene.add(group);
+      addCylinderCollider(sp.x, sp.z, 0.65, y - 0.3, y + 2.0);
+    } else {
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.78, 0.34), tunicMat);
+      torso.position.y = 1.05;
+      torso.castShadow = true;
+      group.add(torso);
 
-    const cloak = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.84, 0.12), cloakMat);
-    cloak.position.set(0, 1.0, -0.18);
-    cloak.castShadow = true;
-    group.add(cloak);
+      const cloak = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.84, 0.12), cloakMat);
+      cloak.position.set(0, 1.0, -0.18);
+      cloak.castShadow = true;
+      group.add(cloak);
 
-    [-0.14, 0.14].forEach(function (lx) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.68, 0.2), hatMat);
-      leg.position.set(lx, 0.34, 0);
-      leg.castShadow = true;
-      group.add(leg);
-    });
+      [-0.14, 0.14].forEach(function (lx) {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.68, 0.2), hatMat);
+        leg.position.set(lx, 0.34, 0);
+        leg.castShadow = true;
+        group.add(leg);
+      });
 
-    [-0.38, 0.38].forEach(function (ax) {
-      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.62, 0.16), tunicMat);
-      arm.position.set(ax, 1.06, 0);
-      arm.castShadow = true;
-      group.add(arm);
-    });
+      [-0.38, 0.38].forEach(function (ax) {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.62, 0.16), tunicMat);
+        arm.position.set(ax, 1.06, 0);
+        arm.castShadow = true;
+        group.add(arm);
+      });
 
-    const head = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.38, 0.36), skinMat);
-    head.position.y = 1.65;
-    head.castShadow = true;
-    group.add(head);
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.38, 0.36), skinMat);
+      head.position.y = 1.65;
+      head.castShadow = true;
+      group.add(head);
 
-    const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.18, 8), hatMat);
-    hat.position.y = 1.88;
-    group.add(hat);
+      const hat = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.26, 0.18, 8), hatMat);
+      hat.position.y = 1.88;
+      group.add(hat);
 
-    // Floating quest/dialogue diamond above villager's head
-    const indicator = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), beaconMat);
-    indicator.position.y = 2.35;
-    group.add(indicator);
+      // Regional & role-specific ancient clothing accents
+      if (sp.id === "tariq") {
+        // Desert keffiyeh headcloth & headband
+        const wrap = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.32, 0.24), cloakMat);
+        wrap.position.set(0, 1.66, -0.12);
+        group.add(wrap);
+        const band = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.06, 8), bronzeTrimMat);
+        band.position.y = 1.81;
+        group.add(band);
+      } else if (sp.id === "sera") {
+        // Crested bronze helm & chest cuirass trim
+        const crest = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.22, 0.38), cloakMat);
+        crest.position.y = 2.04;
+        group.add(crest);
+        const cuirass = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.32, 0.38), bronzeTrimMat);
+        cuirass.position.y = 1.24;
+        group.add(cuirass);
+      } else if (sp.id === "bram") {
+        // Blacksmith leather forge apron
+        const apron = new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.85, 0.06), hatMat);
+        apron.position.set(0, 0.88, 0.18);
+        group.add(apron);
+      } else if (sp.id === "rowan") {
+        // Elder draped himation shawl
+        const shawl = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.22, 0.4), cloakMat);
+        shawl.position.y = 1.38;
+        shawl.rotation.z = 0.16;
+        group.add(shawl);
+      } else if (sp.id === "lyra" || sp.id === "astrid") {
+        // Scout back quiver
+        const quiv = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.06, 0.5, 6), hatMat);
+        quiv.position.set(-0.14, 1.25, -0.24);
+        quiv.rotation.z = -0.35;
+        group.add(quiv);
+      } else if (sp.id === "corin") {
+        // Riverford ferryman wide sash
+        const sash = new THREE.Mesh(new THREE.BoxGeometry(0.59, 0.14, 0.37), cloakMat);
+        sash.position.y = 0.78;
+        group.add(sash);
+      }
 
-    refs.scene.add(group);
-    addCylinderCollider(sp.x, sp.z, 0.45, y - 0.5, y + 2.1);
+      indicator = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), beaconMat);
+      indicator.position.y = 2.35;
+      group.add(indicator);
+
+      refs.scene.add(group);
+      addCylinderCollider(sp.x, sp.z, 0.45, y - 0.5, y + 2.1);
+    }
 
     refs.villagers.push({
       id: sp.id,
       name: sp.name,
       role: sp.role,
+      isLoreTablet: Boolean(sp.isLoreTablet),
+      rewardMat: sp.rewardMat || null,
       questId: sp.questId,
       canForge: Boolean(sp.canForge),
       canHeal: Boolean(sp.canHeal),
@@ -405,28 +572,41 @@ export function updateVillagers(dt) {
     v.indicator.position.y = 2.35 + Math.sin(v.phase) * 0.1;
     v.indicator.rotation.y += dt * 1.6;
 
-    // Color-code indicator: Gold = quest ready/available, Cyan = active, Soft Green = no active quest
-    const q = v.questId ? getQuestById(v.questId) : null;
-    const st = q ? gameState.quests[q.id] : "none";
-    if (isQuestReadyToComplete(q)) {
-      v.beaconMat.color.setHex(0x6eff9e);
-      v.beaconMat.emissive.setHex(0x28b85a);
-      v.indicator.scale.setScalar(1.25);
-    } else if (st === "available") {
-      v.beaconMat.color.setHex(0xffd86b);
-      v.beaconMat.emissive.setHex(0xd99b1e);
-      v.indicator.scale.setScalar(1.05);
-    } else if (st === "active") {
-      v.beaconMat.color.setHex(0x74e5ff);
-      v.beaconMat.emissive.setHex(0x1f8fb0);
-      v.indicator.scale.setScalar(0.85);
+    // Color-code indicator: Lore Tablets vs Quest Villagers
+    if (v.isLoreTablet) {
+      const claimed = Array.isArray(gameState.claimedShrines) && gameState.claimedShrines.indexOf(v.id) !== -1;
+      if (claimed) {
+        v.beaconMat.color.setHex(0x6a8099);
+        v.beaconMat.emissive.setHex(0x1c2838);
+        v.indicator.scale.setScalar(0.55);
+      } else {
+        v.beaconMat.color.setHex(0x66f5ff);
+        v.beaconMat.emissive.setHex(0x1ea8c7);
+        v.indicator.scale.setScalar(1.15);
+      }
     } else {
-      v.beaconMat.color.setHex(0xa8e6a3);
-      v.beaconMat.emissive.setHex(0x3a6e38);
-      v.indicator.scale.setScalar(0.65);
+      const q = v.questId ? getQuestById(v.questId) : null;
+      const st = q ? gameState.quests[q.id] : "none";
+      if (isQuestReadyToComplete(q)) {
+        v.beaconMat.color.setHex(0x6eff9e);
+        v.beaconMat.emissive.setHex(0x28b85a);
+        v.indicator.scale.setScalar(1.25);
+      } else if (st === "available") {
+        v.beaconMat.color.setHex(0xffd86b);
+        v.beaconMat.emissive.setHex(0xd99b1e);
+        v.indicator.scale.setScalar(1.05);
+      } else if (st === "active") {
+        v.beaconMat.color.setHex(0x74e5ff);
+        v.beaconMat.emissive.setHex(0x1f8fb0);
+        v.indicator.scale.setScalar(0.85);
+      } else {
+        v.beaconMat.color.setHex(0xa8e6a3);
+        v.beaconMat.emissive.setHex(0x3a6e38);
+        v.indicator.scale.setScalar(0.65);
+      }
     }
 
-    if (distSq < 36) {
+    if (!v.isLoreTablet && distSq < 36) {
       turnToward(v.group, pPos.x, pPos.z, 5, dt);
     }
   }
@@ -486,6 +666,34 @@ export function renderDialogueBox() {
   if (hudRefs.dlgSpeaker) hudRefs.dlgSpeaker.textContent = npc.name;
   if (hudRefs.dlgRole) hudRefs.dlgRole.textContent = npc.role;
 
+  if (npc.isLoreTablet) {
+    const claimed = Array.isArray(gameState.claimedShrines) && gameState.claimedShrines.indexOf(npc.id) !== -1;
+    const rewardMat = npc.rewardMat || "crystal";
+    if (hudRefs.dlgText) {
+      hudRefs.dlgText.textContent = claimed ? npc.doneLine : npc.greeting;
+    }
+    if (!claimed && hudRefs.dlgQuestBox) {
+      hudRefs.dlgQuestBox.classList.remove("hidden");
+      if (hudRefs.dlgQuestTitle) hudRefs.dlgQuestTitle.textContent = "Ancient Lore & Shrine Relic";
+      if (hudRefs.dlgQuestDesc) {
+        hudRefs.dlgQuestDesc.textContent = "Shrine Offering • Reward: +60 Gold & +2 " + rewardMat.toUpperCase();
+      }
+    } else if (hudRefs.dlgQuestBox) {
+      hudRefs.dlgQuestBox.classList.add("hidden");
+    }
+    if (hudRefs.dlgActionBtn) {
+      if (!claimed) {
+        hudRefs.dlgActionBtn.textContent = "Claim Shrine Relic (+60g, +2 Materials) [T]";
+        hudRefs.dlgActionBtn.classList.remove("hidden");
+      } else {
+        hudRefs.dlgActionBtn.classList.add("hidden");
+      }
+    }
+    if (hudRefs.dlgHealBtn) hudRefs.dlgHealBtn.classList.add("hidden");
+    if (hudRefs.dlgForgeBtn) hudRefs.dlgForgeBtn.classList.add("hidden");
+    return;
+  }
+
   const q = npc.questId ? getQuestById(npc.questId) : null;
   const st = q ? gameState.quests[q.id] : "none";
 
@@ -531,6 +739,25 @@ export function renderDialogueBox() {
 export function handleDialoguePrimaryOrClose() {
   const npc = gameState.activeDialogueNpc;
   if (!npc) return;
+
+  if (npc.isLoreTablet) {
+    if (!Array.isArray(gameState.claimedShrines)) gameState.claimedShrines = [];
+    if (gameState.claimedShrines.indexOf(npc.id) === -1) {
+      gameState.claimedShrines.push(npc.id);
+      const rewardMat = npc.rewardMat || "crystal";
+      gameState.gold += 60;
+      gameState.materials[rewardMat] = (gameState.materials[rewardMat] || 0) + 2;
+      gameState.materialsCollected[rewardMat] = (gameState.materialsCollected[rewardMat] || 0) + 2;
+      SoundFX.questComplete();
+      spawnImpactSparks(refs.playerGroup.position.clone().add(new THREE.Vector3(0, 1.4, 0)), 0x66f5ff, 20);
+      showCombatToast("Shrine Relic Claimed: +60 Gold & +2 " + rewardMat.toUpperCase() + "!", 2.4);
+      triggerCheckpointSave("shrine_claimed", "Checkpoint Saved (Lore Shrine!)");
+      renderDialogueBox();
+      return;
+    }
+    closeDialogue();
+    return;
+  }
 
   const q = npc.questId ? getQuestById(npc.questId) : null;
   const st = q ? gameState.quests[q.id] : "none";
@@ -1092,7 +1319,11 @@ export function setupPhase9UIButtons() {
   }
   if (hudRefs.dlgHealBtn) {
     hudRefs.dlgHealBtn.addEventListener("click", function () {
-      gameState.health = CONFIG.maxHealth;
+      if (refs.mp && refs.mp.isActive()) {
+        refs.mp.onPlayerAction("mira_heal");
+      } else {
+        gameState.health = CONFIG.maxHealth;
+      }
       gameState.stamina = CONFIG.maxStamina;
       spawnImpactSparks(refs.playerGroup.position.clone().add(new THREE.Vector3(0, 1.2, 0)), 0x6ef7a8, 18);
       showCombatToast("Mira healed your wounds! (Full Health)", 1.6);
@@ -1130,6 +1361,9 @@ export function hasSavedGame(mode) {
 
 export function startNewMode(mode) {
   const targetMode = mode === "survival" ? "survival" : "story";
+  if (targetMode !== "survival" && refs.mp && refs.mp.isActive()) {
+    refs.mp.leaveRoom();
+  }
   gameState.gameMode = targetMode;
   gameState.gold = 0;
   gameState.enemiesDefeated = 0;
@@ -1141,6 +1375,7 @@ export function startNewMode(mode) {
   gameState.materialsCollected = Object.assign({}, gameState.materials);
   gameState.weaponLevels = { sword: 1, bow: 1, spear: 1, dualswords: 1 };
   gameState.quests = { q1: "available", q2: "available", q3: "available", q4: "available", q5: "available" };
+  gameState.claimedShrines = [];
   gameState.timeOfDay = 0.36;
   refs.lastTimeOfDayForSurvival = 0.36;
   gameState.screenMode = "playing";
@@ -1190,6 +1425,9 @@ export function startNewAdventure() {
 }
 
 export function openStartMenu() {
+  if (refs.mp && refs.mp.isActive()) {
+    refs.mp.leaveRoom();
+  }
   closeDialogue();
   toggleInventoryModal(false);
   toggleSurvivalModal(false);

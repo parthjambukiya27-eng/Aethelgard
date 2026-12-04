@@ -28,6 +28,7 @@ export const refs = {
   waystones: [],
   lastStreamChunkKey: "",
   lastTimeOfDayForSurvival: 0.36,
+  mp: null,
   colliders: [], colliderGrid: {}, worldChunks: [], compassPips: [], minimapBgCanvas: null
 };
 
@@ -121,6 +122,7 @@ export const gameState = {
     q5: "available"
   },
   activeDialogueNpc: null,
+  claimedShrines: [],
   inventoryOpen: false,
   lastSaveLabel: "Not saved yet",
 
@@ -179,7 +181,8 @@ export const QUEST_DEFINITIONS = [
     grantReward: function () {
       gameState.gold += 100;
       addCollectedMaterial("crystal", 1);
-      gameState.health = CONFIG.maxHealth;
+      if (refs.mp && refs.mp.isActive()) refs.mp.onPlayerAction("quest_heal");
+      else gameState.health = CONFIG.maxHealth;
     }
   },
   {

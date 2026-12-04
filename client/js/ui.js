@@ -670,7 +670,9 @@ export function updateHUD() {
   if (hudRefs.talkPrompt) {
     const nearNpc = (!gameState.isDead && !isModalOpen()) ? getNearestVillager() : null;
     if (nearNpc) {
-      hudRefs.talkPrompt.textContent = "Press [T] to Talk to " + nearNpc.name + " (" + nearNpc.role + ")";
+      hudRefs.talkPrompt.textContent = nearNpc.isLoreTablet
+        ? ("Press [T] to Inspect " + nearNpc.name + " (" + nearNpc.role + ")")
+        : ("Press [T] to Talk to " + nearNpc.name + " (" + nearNpc.role + ")");
       hudRefs.talkPrompt.classList.remove("hidden");
     } else {
       hudRefs.talkPrompt.classList.add("hidden");
@@ -754,8 +756,26 @@ export function setupInputAndCamera() {
   }
 
   window.addEventListener("keydown", function (e) {
+    const tag = e.target && e.target.tagName;
+    if (tag === "INPUT" || tag === "TEXTAREA") {
+      if (e.code === "Escape" && e.target.blur) e.target.blur();
+      return;
+    }
+
     const code = e.code;
     keys[code] = true;
+
+    if (code === "Enter" && gameState.screenMode === "playing" && !isModalOpen() && refs.mp && refs.mp.isActive()) {
+      const chatInput = document.getElementById("mp-chat-input");
+      if (chatInput) {
+        e.preventDefault();
+        if (document.pointerLockElement && document.exitPointerLock) {
+          try { document.exitPointerLock(); } catch (_) {}
+        }
+        chatInput.focus();
+      }
+      return;
+    }
 
     const allEnemiesDead = refs.enemies.length > 0 && refs.enemies.every(function (en) { return en.state === "DEAD"; });
     if (code === "KeyR" && (gameState.isDead || allEnemiesDead) && gameState.screenMode === "playing") {

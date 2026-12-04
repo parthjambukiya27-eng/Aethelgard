@@ -4,15 +4,18 @@
 // ============================================================================
 import "dotenv/config";
 import crypto from "crypto";
+import http from "http";
 import path from "path";
 import { fileURLToPath } from "url";
 import express from "express";
 import session from "express-session";
 import MongoStore from "connect-mongo";
 import mongoose from "mongoose";
+import { Server as SocketIOServer } from "socket.io";
 import { connectToDatabase, getDatabaseStatus } from "./db.js";
 import authRouter, { SESSION_COOKIE_NAME } from "./routes/auth.js";
 import saveRouter from "./routes/save.js";
+import { createMultiplayerController } from "./multiplayer/rooms.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -79,7 +82,8 @@ if (dbInit.connected) {
   });
 }
 
-app.use(session(sessionConfig));
+const sessionMiddleware = session(sessionConfig);
+app.use(sessionMiddleware);
 
 // Dedicated auth pages
 app.get("/login", (req, res) => {
@@ -122,8 +126,20 @@ app.get("*", (req, res) => {
   res.sendFile(path.join(clientDir, "index.html"));
 });
 
-app.listen(PORT, () => {
+const httpServer = http.createServer(app);
+const io = new SocketIOServer(httpServer, {
+  cors: {
+    origin: false
+  }
+});
+
+// Share Express session middleware with Socket.IO so only logged-in users can connect
+io.engine.use(sessionMiddleware);
+createMultiplayerController(io);
+
+httpServer.listen(PORT, () => {
   console.log(`Aethelgard server is running at http://localhost:${PORT}`);
   console.log("Auth pages: /register, /login, /logout");
+  console.log("Multiplayer: Socket.IO Survival rooms (max 4 players)");
   console.log("Press Ctrl+C to stop.");
 });

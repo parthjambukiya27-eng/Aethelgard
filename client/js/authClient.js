@@ -184,6 +184,7 @@ export async function initAccountBar() {
 
     renderAccountBar(startBar, data);
     renderAccountBar(pauseBar, data);
+    document.dispatchEvent(new Event("aethelgard:auth-ready"));
   } catch (_) {
     authSession.checked = true;
     authSession.authenticated = false;
@@ -191,5 +192,6 @@ export async function initAccountBar() {
     renderAccountBar(startBar, fallback);
     renderAccountBar(pauseBar, fallback);
     updateSaveButtonsAvailability();
+    document.dispatchEvent(new Event("aethelgard:auth-ready"));
   }
 }

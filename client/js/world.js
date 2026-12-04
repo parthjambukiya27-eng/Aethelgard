@@ -216,7 +216,13 @@ export function getTerrainNormal(x, z, outVec) {
   const nz = hD - hU;
   const len = Math.hypot(nx, ny, nz) || 1;
   if (outVec) {
-    outVec.set(nx / len, ny / len, nz / len);
+    if (typeof outVec.set === "function") {
+      outVec.set(nx / len, ny / len, nz / len);
+    } else {
+      outVec.x = nx / len;
+      outVec.y = ny / len;
+      outVec.z = nz / len;
+    }
     return outVec;
   }
   return { x: nx / len, y: ny / len, z: nz / len };
@@ -508,6 +514,7 @@ export function getSharedAssets() {
       box: new THREE.BoxGeometry(1, 1, 1),
       cyl: new THREE.CylinderGeometry(0.5, 0.5, 1, 8),
       cyl12: new THREE.CylinderGeometry(0.5, 0.5, 1, 12),
+      cylInv: new THREE.CylinderGeometry(0.62, 0.42, 1, 12),
       cyl4: new THREE.CylinderGeometry(0.45, 0.95, 1, 4),
       cone: new THREE.ConeGeometry(0.5, 1, 7),
       cone4: new THREE.ConeGeometry(0.7, 1, 4),
@@ -540,6 +547,7 @@ export function getSharedAssets() {
       bannerBlue: new THREE.MeshLambertMaterial({ color: 0x2f6fa3 }),
       snow: new THREE.MeshLambertMaterial({ color: 0xedf4f8 }),
       slate: new THREE.MeshLambertMaterial({ color: 0x676b73 }),
+      terracotta: new THREE.MeshLambertMaterial({ color: 0xa84b36 }),
       caveRock: new THREE.MeshLambertMaterial({ color: 0x46484e }),
       amberCrystal: new THREE.MeshStandardMaterial({ color: 0xffb347, emissive: 0xd96b18, emissiveIntensity: 1.0, roughness: 0.25 }),
       terrainMat: new THREE.MeshLambertMaterial({ vertexColors: true }),
@@ -652,7 +660,7 @@ function populateTerrainAndWaterTile(gx, gz) {
   const col = geo.attributes.color;
 
   let hasWater = false;
-  const normTmp = { x: 0, y: 1, z: 0 };
+  const normTmp = new THREE.Vector3(0, 1, 0);
 
   for (let i = 0; i < pos.count; i++) {
     const lx = pos.getX(i);
@@ -1648,6 +1656,18 @@ export function createObstacles() {
   buildStoneBlock(-36, -135, 3.2, 6.2, 56.0, "darkStone");
   buildStoneBlock(36, -135, 3.2, 6.2, 56.0, "darkStone");
   buildStoneBlock(0, -166, 66.0, 6.5, 3.4, "darkStone");
+  // Crenellated battlement merlons & cyclopean footing boulders on Fortified City walls
+  [-29, -23, -17, -11, 11, 17, 23, 29].forEach(function (mx) {
+    buildStoneBlock(mx, -104, 2.2, 7.6, 2.6, "stone");
+  });
+  [-28, -20, -12, -4, 4, 12, 20, 28].forEach(function (mx) {
+    buildStoneBlock(mx, -166, 2.4, 7.9, 2.8, "stone");
+  });
+  [-40, 40].forEach(function (bx) {
+    [-108, -162].forEach(function (bz) {
+      buildBoulder(bx, bz, 2.4, "slate");
+    });
+  });
   [-12, 12].forEach(function (cx) {
     [-116, -128].forEach(function (cz) {
       buildPillar(cx, cz, 4.8, 0.72);

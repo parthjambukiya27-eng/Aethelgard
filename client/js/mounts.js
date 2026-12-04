@@ -9,8 +9,8 @@ import { spawnDustPuff, spawnImpactSparks, showCombatToast, triggerCameraShake }
 import { turnToward } from "./enemies.js";
 import { isMountUnlocked } from "./modes.js";
 
-export function createHorse() {
-  refs.horseGroup = new THREE.Group();
+export function buildHorseModel() {
+  const group = new THREE.Group();
 
   const coatMat = new THREE.MeshLambertMaterial({ color: 0x7c4524 });
   const maneMat = new THREE.MeshLambertMaterial({ color: 0x261710 });
@@ -21,7 +21,7 @@ export function createHorse() {
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0x120e0b });
 
   const bodyPivot = new THREE.Group();
-  refs.horseGroup.add(bodyPivot);
+  group.add(bodyPivot);
 
   // Barrel / torso
   const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.76, 1.92), coatMat);
@@ -133,18 +133,26 @@ export function createHorse() {
   const backLeftLeg = makeHorseLeg(-0.28, -0.68);
   const backRightLeg = makeHorseLeg(0.28, -0.68);
 
-  refs.scene.add(refs.horseGroup);
-
-  refs.horseParts = {
-    bodyPivot: bodyPivot,
-    neckPivot: neckPivot,
-    tailPivot: tailPivot,
-    frontLeftLeg: frontLeftLeg,
-    frontRightLeg: frontRightLeg,
-    backLeftLeg: backLeftLeg,
-    backRightLeg: backRightLeg,
-    velocity: new THREE.Vector3(0, 0, 0)
+  return {
+    group: group,
+    parts: {
+      bodyPivot: bodyPivot,
+      neckPivot: neckPivot,
+      tailPivot: tailPivot,
+      frontLeftLeg: frontLeftLeg,
+      frontRightLeg: frontRightLeg,
+      backLeftLeg: backLeftLeg,
+      backRightLeg: backRightLeg,
+      velocity: new THREE.Vector3(0, 0, 0)
+    }
   };
+}
+
+export function createHorse() {
+  const built = buildHorseModel();
+  refs.horseGroup = built.group;
+  refs.scene.add(refs.horseGroup);
+  refs.horseParts = built.parts;
 
   refs.horseState = {
     isGrounded: true,
@@ -462,10 +470,8 @@ export function updateHorse(dt) {
   animateHorse(dt, speed, galloping);
 }
 
-export function animateHorse(dt, speed, galloping) {
-  const hp = refs.horseParts;
-
-  if (!refs.horseState.isGrounded) {
+export function animateHorseParts(hp, hState, dt, speed, galloping) {
+  if (!hState.isGrounded) {
     hp.frontLeftLeg.rotation.x = -0.75;
     hp.frontRightLeg.rotation.x = -0.65;
     hp.backLeftLeg.rotation.x = 0.65;
@@ -479,42 +485,44 @@ export function animateHorse(dt, speed, galloping) {
   if (speed > 0.2) {
     const rate = galloping ? 15.0 : 8.5;
     const amp = galloping ? 0.78 : 0.46;
-    refs.horseState.animTime += dt * rate;
+    hState.animTime += dt * rate;
 
     if (galloping) {
-      // Bounding gallop gait
-      const fPhase = Math.sin(refs.horseState.animTime) * amp;
-      const bPhase = Math.sin(refs.horseState.animTime - 1.35) * amp;
+      const fPhase = Math.sin(hState.animTime) * amp;
+      const bPhase = Math.sin(hState.animTime - 1.35) * amp;
       hp.frontLeftLeg.rotation.x = fPhase;
-      hp.frontRightLeg.rotation.x = Math.sin(refs.horseState.animTime + 0.35) * amp;
+      hp.frontRightLeg.rotation.x = Math.sin(hState.animTime + 0.35) * amp;
       hp.backLeftLeg.rotation.x = bPhase;
-      hp.backRightLeg.rotation.x = Math.sin(refs.horseState.animTime - 1.0) * amp;
-      hp.bodyPivot.rotation.x = Math.cos(refs.horseState.animTime) * 0.06;
-      hp.neckPivot.rotation.x = 0.68 + Math.sin(refs.horseState.animTime) * 0.09;
-      hp.tailPivot.rotation.x = 0.55 + Math.sin(refs.horseState.animTime * 1.5) * 0.12;
+      hp.backRightLeg.rotation.x = Math.sin(hState.animTime - 1.0) * amp;
+      hp.bodyPivot.rotation.x = Math.cos(hState.animTime) * 0.06;
+      hp.neckPivot.rotation.x = 0.68 + Math.sin(hState.animTime) * 0.09;
+      hp.tailPivot.rotation.x = 0.55 + Math.sin(hState.animTime * 1.5) * 0.12;
     } else {
-      // Trot / walk diagonal gait
-      const swing = Math.sin(refs.horseState.animTime) * amp;
+      const swing = Math.sin(hState.animTime) * amp;
       hp.frontLeftLeg.rotation.x = swing;
       hp.backRightLeg.rotation.x = swing;
       hp.frontRightLeg.rotation.x = -swing;
       hp.backLeftLeg.rotation.x = -swing;
       hp.bodyPivot.rotation.x = 0;
-      hp.neckPivot.rotation.x = 0.55 + Math.sin(refs.horseState.animTime * 2) * 0.04;
-      hp.tailPivot.rotation.x = 0.2 + Math.sin(refs.horseState.animTime) * 0.06;
+      hp.neckPivot.rotation.x = 0.55 + Math.sin(hState.animTime * 2) * 0.04;
+      hp.tailPivot.rotation.x = 0.2 + Math.sin(hState.animTime) * 0.06;
     }
   } else {
-    refs.horseState.animTime += dt * 1.8;
+    hState.animTime += dt * 1.8;
     const settle = Math.min(1, dt * 10);
     hp.frontLeftLeg.rotation.x *= 1 - settle;
     hp.frontRightLeg.rotation.x *= 1 - settle;
     hp.backLeftLeg.rotation.x *= 1 - settle;
     hp.backRightLeg.rotation.x *= 1 - settle;
     hp.bodyPivot.rotation.x *= 1 - settle;
-    hp.neckPivot.rotation.x = 0.55 + Math.sin(refs.horseState.animTime) * 0.03;
-    hp.tailPivot.rotation.z = Math.sin(refs.horseState.animTime * 1.4) * 0.08;
+    hp.neckPivot.rotation.x = 0.55 + Math.sin(hState.animTime) * 0.03;
+    hp.tailPivot.rotation.z = Math.sin(hState.animTime * 1.4) * 0.08;
     hp.tailPivot.rotation.x = 0.12;
   }
+}
+
+export function animateHorse(dt, speed, galloping) {
+  animateHorseParts(refs.horseParts, refs.horseState, dt, speed, galloping);
 }
 
 // ============================================================================
@@ -617,10 +625,10 @@ export function buildChariotWheel() {
   return wheel;
 }
 
-export function createChariot() {
-  refs.chariotGroup = new THREE.Group();
+export function buildChariotModel() {
+  const group = new THREE.Group();
   const tiltPivot = new THREE.Group();
-  refs.chariotGroup.add(tiltPivot);
+  group.add(tiltPivot);
 
   const woodMat = new THREE.MeshLambertMaterial({ color: 0x6b4124 });
   const darkWoodMat = new THREE.MeshLambertMaterial({ color: 0x472a16 });
@@ -707,15 +715,23 @@ export function createChariot() {
     tiltPivot.add(rein);
   });
 
-  refs.scene.add(refs.chariotGroup);
-
-  refs.chariotParts = {
-    tiltPivot: tiltPivot,
-    leftWheel: leftWheel,
-    rightWheel: rightWheel,
-    leftHorse: leftHorse,
-    rightHorse: rightHorse
+  return {
+    group: group,
+    parts: {
+      tiltPivot: tiltPivot,
+      leftWheel: leftWheel,
+      rightWheel: rightWheel,
+      leftHorse: leftHorse,
+      rightHorse: rightHorse
+    }
   };
+}
+
+export function createChariot() {
+  const built = buildChariotModel();
+  refs.chariotGroup = built.group;
+  refs.scene.add(refs.chariotGroup);
+  refs.chariotParts = built.parts;
 
   refs.chariotState = {
     speed: 0,
@@ -944,11 +960,9 @@ export function updateChariotIdle(dt) {
   animateChariot(dt, refs.chariotState.speed);
 }
 
-export function animateChariot(dt, speed) {
-  const cp = refs.chariotParts;
+export function animateChariotParts(cp, cState, dt, speed) {
   const absSpeed = Math.abs(speed);
 
-  // Spin wheels proportional to speed
   cp.leftWheel.rotation.x += (speed * dt) / 0.58;
   cp.rightWheel.rotation.x += (speed * dt) / 0.58;
 
@@ -956,28 +970,32 @@ export function animateChariot(dt, speed) {
   if (absSpeed > 0.25) {
     const rate = absSpeed > 13 ? 14.5 : 8.5;
     const amp = absSpeed > 13 ? 0.72 : 0.45;
-    refs.chariotState.animTime += dt * rate;
+    cState.animTime += dt * rate;
 
     horses.forEach(function (h, idx) {
       const offset = idx * 0.4;
-      const swing = Math.sin(refs.chariotState.animTime + offset) * amp;
+      const swing = Math.sin(cState.animTime + offset) * amp;
       h.fl.rotation.x = swing;
       h.br.rotation.x = swing;
       h.fr.rotation.x = -swing;
       h.bl.rotation.x = -swing;
-      h.neckPivot.rotation.x = 0.56 + Math.sin(refs.chariotState.animTime * 1.5 + offset) * 0.06;
+      h.neckPivot.rotation.x = 0.56 + Math.sin(cState.animTime * 1.5 + offset) * 0.06;
     });
   } else {
-    refs.chariotState.animTime += dt * 1.6;
+    cState.animTime += dt * 1.6;
     const settle = Math.min(1, dt * 10);
     horses.forEach(function (h, idx) {
       h.fl.rotation.x *= 1 - settle;
       h.fr.rotation.x *= 1 - settle;
       h.bl.rotation.x *= 1 - settle;
       h.br.rotation.x *= 1 - settle;
-      h.neckPivot.rotation.x = 0.54 + Math.sin(refs.chariotState.animTime + idx) * 0.03;
+      h.neckPivot.rotation.x = 0.54 + Math.sin(cState.animTime + idx) * 0.03;
     });
   }
+}
+
+export function animateChariot(dt, speed) {
+  animateChariotParts(refs.chariotParts, refs.chariotState, dt, speed);
 }
 
 // ============================================================================
@@ -1123,10 +1141,10 @@ export function updateFuelCrystals(dt) {
   }
 }
 
-export function createBird() {
-  refs.birdGroup = new THREE.Group();
+export function buildBirdModel() {
+  const group = new THREE.Group();
   const bodyPivot = new THREE.Group();
-  refs.birdGroup.add(bodyPivot);
+  group.add(bodyPivot);
 
   const cedarMat = new THREE.MeshLambertMaterial({ color: 0x8f562b });
   const darkWoodMat = new THREE.MeshLambertMaterial({ color: 0x523018 });
@@ -1235,16 +1253,24 @@ export function createBird() {
     bodyPivot.add(skid);
   });
 
-  refs.scene.add(refs.birdGroup);
-
-  refs.birdParts = {
-    bodyPivot: bodyPivot,
-    leftWing: leftWing,
-    rightWing: rightWing,
-    tailPivot: tailPivot,
-    fuelCore: fuelCore,
-    velocity: new THREE.Vector3(0, 0, 0)
+  return {
+    group: group,
+    parts: {
+      bodyPivot: bodyPivot,
+      leftWing: leftWing,
+      rightWing: rightWing,
+      tailPivot: tailPivot,
+      fuelCore: fuelCore,
+      velocity: new THREE.Vector3(0, 0, 0)
+    }
   };
+}
+
+export function createBird() {
+  const built = buildBirdModel();
+  refs.birdGroup = built.group;
+  refs.scene.add(refs.birdGroup);
+  refs.birdParts = built.parts;
 
   refs.birdState = {
     isFlying: false,
@@ -1409,11 +1435,10 @@ export function updateBirdIdle(dt) {
   animateBird(dt, 0, false, false, false, 0);
 }
 
-export function animateBird(dt, speed, isClimbing, isGliding, isDescending, steer) {
-  const bp = refs.birdParts;
-  if (!Number.isFinite(refs.birdState.flapTime)) refs.birdState.flapTime = 0;
+export function animateBirdParts(bp, bState, dt, speed, isClimbing, isGliding, isDescending, steer) {
+  if (!Number.isFinite(bState.flapTime)) bState.flapTime = 0;
 
-  if (!refs.birdState.isFlying) {
+  if (!bState.isFlying) {
     const settle = Math.min(1, dt * 8);
     bp.bodyPivot.rotation.x *= 1 - settle;
     bp.bodyPivot.rotation.z *= 1 - settle;
@@ -1425,7 +1450,6 @@ export function animateBird(dt, speed, isClimbing, isGliding, isDescending, stee
     return;
   }
 
-  // Bank wings smoothly into turns and pitch with climb/glide/descent
   const targetBank = -steer * 0.32;
   const targetPitch = isClimbing ? -0.22 : (isDescending ? 0.24 : 0.02);
   bp.bodyPivot.rotation.z += (targetBank - bp.bodyPivot.rotation.z) * Math.min(1, dt * 7);
@@ -1433,30 +1457,31 @@ export function animateBird(dt, speed, isClimbing, isGliding, isDescending, stee
 
   const wingBlend = Math.min(1, dt * 14);
   if (isClimbing) {
-    // Active full-stroke flapping when climbing or taking off
-    refs.birdState.flapTime += dt * 11.0;
-    const flap = Math.sin(refs.birdState.flapTime) * 0.56;
+    bState.flapTime += dt * 11.0;
+    const flap = Math.sin(bState.flapTime) * 0.56;
     bp.leftWing.rotation.z += (-flap - bp.leftWing.rotation.z) * wingBlend;
     bp.rightWing.rotation.z += (flap - bp.rightWing.rotation.z) * wingBlend;
     bp.leftWing.rotation.y += (0 - bp.leftWing.rotation.y) * Math.min(1, dt * 8);
     bp.rightWing.rotation.y += (0 - bp.rightWing.rotation.y) * Math.min(1, dt * 8);
     bp.tailPivot.rotation.x += (0.16 - bp.tailPivot.rotation.x) * Math.min(1, dt * 8);
   } else if (isDescending) {
-    // Wings swept slightly back and angled for controlled landing descent
     bp.leftWing.rotation.z += (0.14 - bp.leftWing.rotation.z) * Math.min(1, dt * 8);
     bp.rightWing.rotation.z += (-0.14 - bp.rightWing.rotation.z) * Math.min(1, dt * 8);
     bp.leftWing.rotation.y += (-0.20 - bp.leftWing.rotation.y) * Math.min(1, dt * 8);
     bp.rightWing.rotation.y += (0.20 - bp.rightWing.rotation.y) * Math.min(1, dt * 8);
     bp.tailPivot.rotation.x += (-0.14 - bp.tailPivot.rotation.x) * Math.min(1, dt * 8);
   } else if (isGliding) {
-    // Steady wide soaring glide pose with slight upward V-dihedral
-    refs.birdState.flapTime += dt * 1.8;
-    const breeze = Math.sin(refs.birdState.flapTime) * 0.02;
+    bState.flapTime += dt * 1.8;
+    const breeze = Math.sin(bState.flapTime) * 0.02;
     bp.leftWing.rotation.z += ((-0.10 - breeze) - bp.leftWing.rotation.z) * Math.min(1, dt * 8);
     bp.rightWing.rotation.z += ((0.10 + breeze) - bp.rightWing.rotation.z) * Math.min(1, dt * 8);
     bp.leftWing.rotation.y += (-0.06 - bp.leftWing.rotation.y) * Math.min(1, dt * 8);
     bp.rightWing.rotation.y += (0.06 - bp.rightWing.rotation.y) * Math.min(1, dt * 8);
     bp.tailPivot.rotation.x += (-0.05 - bp.tailPivot.rotation.x) * Math.min(1, dt * 8);
   }
+}
+
+export function animateBird(dt, speed, isClimbing, isGliding, isDescending, steer) {
+  animateBirdParts(refs.birdParts, refs.birdState, dt, speed, isClimbing, isGliding, isDescending, steer);
 }
 

@@ -192,6 +192,26 @@
 - **Pooled Wildlife & Live FPS Counter (`client/js/wildlife.js`, `client/js/main.js`, `client/js/ui.js`)**:
   - Added a reusable 22-actor pool of **Deer**, **Boars**, **Foxes**, and soaring **Sky Hawks** recycling around the player, plus a live `#fps-counter` showing rolling FPS and active chunk count alongside an upgraded minimap drawing rivers, roads, and waystones.
 
+### Ancient Architecture, Weapons, Clothing & Open-World Polish (`CREDITS.md`)
+- **Historical Weapon & Armor Silhouettes (`client/js/player.js`)**:
+  - Added a shoulder bronze *fibula* clasp for the *chlamys* cloak, segmented *lamellar* waist tassets, and bronze shin *greaves* on the hero.
+  - Upgraded weapon meshes to a crescent-guard leaf-shaped Bronze Age sword, 3-stage recurve composite bow with reflex tips, *sauroter* butt-spiked spear, and forward-curved *kopis* twin blades.
+- **Monumental Ancient Architecture & Storytelling Vignettes (`client/js/world.js`, `client/js/worldExtras.js`)**:
+  - Added crenellated merlon battlements & cyclopean corner boulders to `Fortified City`, monumental stepped ziggurat staircases to all 3 Temples, Minoan inverted terracotta columns to **Moonlight Temple**, multi-arch stone **Aqueduct Arcades**, **Road Milepost Cairns**, and roadside **Ruined-Cart Vignettes**.
+- **Regional NPC Garb & Inspectable Lore Shrines (`client/js/worldLife.js`, `client/js/state.js`, `client/js/ui.js`)**:
+  - Differentiated NPCs with desert *keffiyeh* (Tariq), crested bronze helm & cuirass (Sera), leather forge apron (Bram), *himation* shawl (Rowan), and ranger quivers (Lyra/Astrid).
+  - Placed 6 inspectable (`[T]`) **Ancient Lore & Relic Steles** at caves and temples (`+60 Gold` & `+2` biome crafting materials per shrine).
+- **Attribution & Licenses (`CREDITS.md`)**: Recorded all procedural original assets, open-source libraries, licenses, and historical inspirations.
+
+### Survival / Adventure Multiplayer (Socket.IO)
+- **Authenticated Room Server (`server/multiplayer/rooms.js`, `server/index.js`)**:
+  - Added Socket.IO (`socket.io ^4.8.4`) attached to the HTTP server and sharing Express session cookies (`io.engine.use(sessionMiddleware)`), blocking unauthenticated users from connecting, creating/joining rooms, or chatting.
+  - Supports **6-character room codes** (`room:create`, `room:join`, `room:leave`) capped at **4 players per room** for **Survival / Adventure** mode, with automatic host promotion and cleanup on `disconnect`.
+  - **Server-Authoritative Health & Damage**: Server validates attack cooldowns, proximity, blocking/dodge frames, and weapon upgrade multipliers for PvP (`combat:melee_hit`, `combat:projectile_hit`), PvE damage (`combat:pve_hit`), healing/starvation/respawn (`player:action`), and broadcasts `player:damaged`, `player:health`, `player:died`, and `player:respawned`.
+- **3D Remote Players, Mounts, Combat, Nameplates & Chat (`client/js/multiplayer.js`, `client/js/player.js`, `client/js/mounts.js`, `client/js/modes.js`, `client/js/ui.js`)**:
+  - Synchronizes remote heroes with distinct cloak colors, weapons (Sword & Shield, Bow, Spear, Double Swords), slash arcs, thrown spears/arrows, camp structures, host Day/Night time, and active mounts (**Horse**, **Two-Horse Chariot**, **Flying Wooden Bird**).
+  - Projects floating 2D nameplates (`#mp-nameplate-layer`) with player names, mount tags, and live server health bars, plus an in-game Room Chat box (`[Enter]`).
+
 ## How to Run
 1. Install dependencies once: `npm install`
 2. Add your MongoDB Atlas connection string (`MONGODB_URI`) in `.env`

@@ -789,7 +789,7 @@ export function updateSingleEnemy(en, dt) {
           spawnImpactSparks(ePos.clone().add(new THREE.Vector3(0, 0.4, 0)), 0xff6b2b, 28);
           triggerCameraShake(0.28, 0.24);
           if (distToPlayer <= 5.8 && Math.abs(pPos.y - ePos.y) < 2.6) {
-            damagePlayer(42, ePos);
+            damagePlayer(42, ePos, "slam");
           }
         } else {
           const forward = new THREE.Vector3(Math.sin(en.group.rotation.y), 0, Math.cos(en.group.rotation.y));
@@ -797,7 +797,7 @@ export function updateSingleEnemy(en, dt) {
             ? new THREE.Vector3(dx / distToPlayer, 0, dz / distToPlayer)
             : forward;
           if (distToPlayer <= stkRange && Math.abs(pPos.y - ePos.y) < 2.4 && forward.dot(toPlayer) > 0.15) {
-            damagePlayer(atkDmg, ePos);
+            damagePlayer(atkDmg, ePos, en.isBoss ? "boss" : (en.type || "guardian"));
           }
         }
       }

@@ -1,0 +1,1078 @@
+// ============================================================================
+// SURVIVAL MULTIPLAYER CLIENT (/client/js/multiplayer.js)
+// Socket.IO room lifecycle, remote heroes/mounts/combat, nameplates & chat.
+// ============================================================================
+import { CONFIG } from "./config.js";
+import { gameState, refs } from "./state.js";
+import { authSession } from "./authClient.js";
+import { SoundFX } from "./audio.js";
+import { getTerrainHeight, updateDayNight } from "./world.js";
+import { spawnImpactSparks, spawnSlashArc, showCombatToast, triggerCameraShake } from "./effects.js";
+import { buildHeroVisual, spawnArrowProjectile, triggerGameOver } from "./player.js";
+import {
+  buildHorseModel,
+  buildChariotModel,
+  buildBirdModel,
+  animateHorseParts,
+  animateChariotParts,
+  animateBirdParts
+} from "./mounts.js";
+import { spawnCampStructureMesh } from "./modes.js";
+
+const CLOAK_PALETTE = [0x8f2929, 0x2d7a4f, 0x3b5fa8, 0x76439e];
+let _mpProjVec = null;
+
+export const mpState = {
+  socket: null,
+  connected: false,
+  inRoom: false,
+  roomCode: "",
+  hostId: "",
+  selfId: "",
+  maxPlayers: 4,
+  players: [],
+  remoteActors: new Map(),
+  localAttackSeq: 0,
+  syncTimer: 0,
+  timeSyncTimer: 0,
+  forceNextSync: false,
+  hooksRegistered: false
+};
+
+const mpCallbacks = {
+  onStartSurvivalRoom: null,
+  onHudUpdate: null
+};
+
+export function isMultiplayerActive() {
+  return Boolean(mpState.connected && mpState.inRoom);
+}
+
+function getLocalMountKind() {
+  if (gameState.isOnBird) return "bird";
+  if (gameState.isInChariot) return "chariot";
+  if (gameState.isMounted) return "horse";
+  return "foot";
+}
+
+function getLocalMountSpeed() {
+  if (gameState.isInChariot && refs.chariotState) return Math.abs(refs.chariotState.speed || 0);
+  if (gameState.isOnBird && refs.birdState) return Math.abs(refs.birdState.forwardSpeed || 0);
+  if (gameState.isMounted) return gameState.isGalloping ? CONFIG.horseGallopSpeed : (gameState.actionLabel === "RIDING" ? CONFIG.horseWalkSpeed : 0);
+  return 0;
+}
+
+function lerpAngle(cur, target, t) {
+  let diff = target - cur;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  return cur + diff * t;
+}
+
+function applyRemoteWeaponVisibility(parts, weapon) {
+  const w = weapon || "sword";
+  if (parts.swordPivot) parts.swordPivot.visible = w === "sword";
+  if (parts.shieldGroup) parts.shieldGroup.visible = w === "sword";
+  if (parts.bowGroup) parts.bowGroup.visible = w === "bow";
+  if (parts.quiverGroup) parts.quiverGroup.visible = w === "bow";
+  if (parts.spearGroup) parts.spearGroup.visible = w === "spear";
+  if (parts.dualRightSword) parts.dualRightSword.visible = w === "dualswords";
+  if (parts.dualLeftSword) parts.dualLeftSword.visible = w === "dualswords";
+}
+
+function createRemoteNameplate(data) {
+  const layer = document.getElementById("mp-nameplate-layer");
+  if (!layer) return null;
+
+  const wrapper = document.createElement("div");
+  wrapper.className = "mp-nameplate hidden";
+
+  const nameRow = document.createElement("div");
+  nameRow.className = "mp-nameplate-name";
+  nameRow.textContent = data.username || "Adventurer";
+
+  const mountTag = document.createElement("div");
+  mountTag.className = "mp-nameplate-mount";
+
+  const track = document.createElement("div");
+  track.className = "mp-nameplate-track";
+
+  const fill = document.createElement("div");
+  fill.className = "mp-nameplate-fill";
+  fill.style.width = "100%";
+
+  track.appendChild(fill);
+  wrapper.appendChild(nameRow);
+  wrapper.appendChild(mountTag);
+  wrapper.appendChild(track);
+  layer.appendChild(wrapper);
+
+  return { wrapper, nameRow, mountTag, fill };
+}
+
+function spawnRemoteActor(data) {
+  if (!refs.scene || !data || data.id === mpState.selfId) return null;
+  if (mpState.remoteActors.has(data.id)) {
+    return mpState.remoteActors.get(data.id);
+  }
+
+  const cloakHex = CLOAK_PALETTE[(data.colorIndex || 0) % CLOAK_PALETTE.length];
+  const hero = buildHeroVisual(cloakHex);
+  hero.group.position.set(data.x || 0, data.y || getTerrainHeight(data.x || 0, data.z || 0), data.z || 0);
+  hero.group.rotation.y = data.yaw || Math.PI;
+  applyRemoteWeaponVisibility(hero.parts, data.weapon);
+  refs.scene.add(hero.group);
+
+  const horse = buildHorseModel();
+  horse.group.visible = false;
+  refs.scene.add(horse.group);
+
+  const chariot = buildChariotModel();
+  chariot.group.visible = false;
+  refs.scene.add(chariot.group);
+
+  const bird = buildBirdModel();
+  bird.group.visible = false;
+  refs.scene.add(bird.group);
+
+  const actor = {
+    id: data.id,
+    userId: data.userId,
+    username: data.username || "Adventurer",
+    colorIndex: data.colorIndex || 0,
+    hero: hero,
+    horse: horse,
+    horseState: { isGrounded: true, animTime: 0 },
+    chariot: chariot,
+    chariotState: { speed: 0, animTime: 0 },
+    bird: bird,
+    birdState: { isFlying: false, forwardSpeed: 0, flapTime: 0 },
+    nameplate: createRemoteNameplate(data),
+    targetX: data.x || 0,
+    targetY: data.y || getTerrainHeight(data.x || 0, data.z || 0),
+    targetZ: data.z || 0,
+    targetYaw: data.yaw || Math.PI,
+    health: typeof data.health === "number" ? data.health : 100,
+    maxHealth: typeof data.maxHealth === "number" ? data.maxHealth : 100,
+    isDead: Boolean(data.isDead),
+    weapon: data.weapon || "sword",
+    mount: data.mount || "foot",
+    mountSpeed: data.mountSpeed || 0,
+    isFlying: Boolean(data.isFlying),
+    isGrounded: data.isGrounded !== false,
+    isRolling: Boolean(data.isRolling),
+    isBlocking: Boolean(data.isBlocking),
+    isAiming: Boolean(data.isAiming),
+    attackTimer: 0,
+    attackDuration: 0.34,
+    activeAttack: null,
+    lastAttackSeq: data.attackSeq || 0,
+    rollTimer: 0
+  };
+
+  mpState.remoteActors.set(data.id, actor);
+  return actor;
+}
+
+function removeRemoteActor(id) {
+  const actor = mpState.remoteActors.get(id);
+  if (!actor) return;
+  if (refs.scene) {
+    if (actor.hero && actor.hero.group) refs.scene.remove(actor.hero.group);
+    if (actor.horse && actor.horse.group) refs.scene.remove(actor.horse.group);
+    if (actor.chariot && actor.chariot.group) refs.scene.remove(actor.chariot.group);
+    if (actor.bird && actor.bird.group) refs.scene.remove(actor.bird.group);
+  }
+  if (actor.nameplate && actor.nameplate.wrapper && actor.nameplate.wrapper.parentNode) {
+    actor.nameplate.wrapper.parentNode.removeChild(actor.nameplate.wrapper);
+  }
+  mpState.remoteActors.delete(id);
+}
+
+function clearAllRemoteActors() {
+  for (const id of Array.from(mpState.remoteActors.keys())) {
+    removeRemoteActor(id);
+  }
+}
+
+function syncRemoteRoster(players) {
+  mpState.players = Array.isArray(players) ? players : [];
+  const activeIds = new Set(mpState.players.map((p) => p.id));
+  for (const existingId of Array.from(mpState.remoteActors.keys())) {
+    if (!activeIds.has(existingId)) removeRemoteActor(existingId);
+  }
+  for (const p of mpState.players) {
+    if (p.id !== mpState.selfId && !mpState.remoteActors.has(p.id)) {
+      spawnRemoteActor(p);
+    }
+  }
+  refreshMultiplayerLobbyUI();
+}
+
+function appendChatMessage(packet) {
+  const log = document.getElementById("mp-chat-messages");
+  if (!log || !packet) return;
+
+  const row = document.createElement("div");
+  row.className = "mp-chat-line" + (packet.system ? " system" : "");
+
+  if (packet.system) {
+    row.textContent = packet.text || "";
+  } else {
+    const sender = document.createElement("span");
+    sender.className = "mp-chat-sender";
+    sender.textContent = (packet.username || "Player") + ": ";
+    const body = document.createElement("span");
+    body.className = "mp-chat-text";
+    body.textContent = packet.text || "";
+    row.appendChild(sender);
+    row.appendChild(body);
+  }
+
+  log.appendChild(row);
+  while (log.children.length > 45) {
+    log.removeChild(log.firstChild);
+  }
+  log.scrollTop = log.scrollHeight;
+}
+
+function clearChatMessages() {
+  const log = document.getElementById("mp-chat-messages");
+  if (log) log.innerHTML = "";
+}
+
+function setLobbyStatus(msg, isErr) {
+  const el = document.getElementById("mp-lobby-status");
+  if (!el) return;
+  el.textContent = msg || "";
+  el.classList.toggle("error", Boolean(isErr));
+}
+
+export function refreshMultiplayerLobbyUI() {
+  const startAuthNote = document.getElementById("mp-auth-required");
+  const startControls = document.getElementById("mp-lobby-controls");
+  const hostBtn = document.getElementById("mp-host-btn");
+  const joinBtn = document.getElementById("mp-join-btn");
+  const pauseHostBtn = document.getElementById("pause-mp-host-btn");
+  const pauseJoinBtn = document.getElementById("pause-mp-join-btn");
+  const pauseLeaveBtn = document.getElementById("pause-mp-leave-btn");
+  const pauseRoomBadge = document.getElementById("pause-mp-room-badge");
+  const pauseMpSection = document.getElementById("pause-mp-section");
+
+  const hudBadge = document.getElementById("mp-room-badge");
+  const chatBox = document.getElementById("mp-chat-box");
+
+  const authed = Boolean(authSession.authenticated);
+
+  if (startAuthNote) startAuthNote.classList.toggle("hidden", authed);
+  if (startControls) startControls.classList.toggle("hidden", !authed);
+  if (hostBtn) hostBtn.disabled = !authed;
+  if (joinBtn) joinBtn.disabled = !authed;
+
+  if (pauseMpSection) {
+    pauseMpSection.classList.toggle("hidden", gameState.gameMode !== "survival");
+  }
+  if (pauseHostBtn) pauseHostBtn.disabled = !authed;
+  if (pauseJoinBtn) pauseJoinBtn.disabled = !authed;
+  if (pauseLeaveBtn) pauseLeaveBtn.classList.toggle("hidden", !mpState.inRoom);
+
+  if (pauseRoomBadge) {
+    if (!authed) {
+      pauseRoomBadge.textContent = "Log in (/login) required for Survival Multiplayer.";
+    } else if (mpState.inRoom) {
+      pauseRoomBadge.textContent =
+        "Room " + mpState.roomCode + " • " + mpState.players.length + "/" + mpState.maxPlayers + " Players" +
+        (mpState.hostId === mpState.selfId ? " (Host)" : "");
+    } else {
+      pauseRoomBadge.textContent = "Not in a room — Host or enter a code to play together.";
+    }
+  }
+
+  if (hudBadge) {
+    if (mpState.inRoom) {
+      hudBadge.textContent = "CO-OP ROOM " + mpState.roomCode + " (" + mpState.players.length + "/" + mpState.maxPlayers + ")";
+      hudBadge.classList.remove("hidden");
+    } else {
+      hudBadge.classList.add("hidden");
+    }
+  }
+
+  if (chatBox) {
+    chatBox.classList.toggle("hidden", !mpState.inRoom || gameState.screenMode === "start");
+  }
+}
+
+function attachSocketListeners(socket) {
+  socket.on("connect", () => {
+    mpState.connected = true;
+    mpState.selfId = socket.id;
+    refreshMultiplayerLobbyUI();
+  });
+
+  socket.on("connect_error", (err) => {
+    mpState.connected = false;
+    const msg = err && err.message ? err.message : "Could not connect to multiplayer server.";
+    setLobbyStatus(msg, true);
+    refreshMultiplayerLobbyUI();
+  });
+
+  socket.on("disconnect", () => {
+    mpState.connected = false;
+    if (mpState.inRoom) {
+      mpState.inRoom = false;
+      mpState.roomCode = "";
+      mpState.players = [];
+      clearAllRemoteActors();
+      showCombatToast("Disconnected from multiplayer room.", 2.4);
+    }
+    refreshMultiplayerLobbyUI();
+  });
+
+  socket.on("room:player_joined", (data) => {
+    if (!data) return;
+    if (data.hostId) mpState.hostId = data.hostId;
+    syncRemoteRoster(data.players || []);
+    if (data.player && data.player.id !== mpState.selfId) {
+      SoundFX.questComplete();
+      showCombatToast((data.player.username || "Player") + " joined the Survival room!", 2.2);
+    }
+  });
+
+  socket.on("room:player_left", (data) => {
+    if (!data) return;
+    if (data.hostId) mpState.hostId = data.hostId;
+    if (data.playerId) removeRemoteActor(data.playerId);
+    syncRemoteRoster(data.players || []);
+    if (data.username) {
+      showCombatToast(data.username + " left the room.", 2.0);
+    }
+  });
+
+  socket.on("player:state", (data) => {
+    if (!data || data.id === mpState.selfId) return;
+    let actor = mpState.remoteActors.get(data.id);
+    if (!actor) actor = spawnRemoteActor(data);
+    if (!actor) return;
+
+    actor.targetX = data.x;
+    actor.targetY = data.y;
+    actor.targetZ = data.z;
+    actor.targetYaw = data.yaw;
+    actor.health = typeof data.health === "number" ? data.health : actor.health;
+    actor.maxHealth = typeof data.maxHealth === "number" ? data.maxHealth : actor.maxHealth;
+    actor.isDead = Boolean(data.isDead);
+    if (actor.weapon !== data.weapon) {
+      actor.weapon = data.weapon || "sword";
+      applyRemoteWeaponVisibility(actor.hero.parts, actor.weapon);
+    }
+    actor.mount = data.mount || "foot";
+    actor.mountSpeed = data.mountSpeed || 0;
+    actor.isFlying = Boolean(data.isFlying);
+    actor.isGrounded = data.isGrounded !== false;
+    if (data.isRolling && !actor.isRolling) actor.rollTimer = CONFIG.rollDuration;
+    actor.isRolling = Boolean(data.isRolling);
+    actor.isBlocking = Boolean(data.isBlocking);
+    actor.isAiming = Boolean(data.isAiming);
+
+    if (typeof data.attackSeq === "number" && data.attackSeq > actor.lastAttackSeq) {
+      actor.lastAttackSeq = data.attackSeq;
+      actor.activeAttack = data.attackType || "light";
+      actor.attackDuration = actor.activeAttack === "heavy" ? 0.56 : (actor.activeAttack === "combo" ? 0.24 : 0.36);
+      actor.attackTimer = actor.attackDuration;
+      spawnSlashArc(actor.hero.group.position, actor.targetYaw, actor.activeAttack);
+      SoundFX.swing(actor.activeAttack === "heavy");
+    }
+  });
+
+  socket.on("combat:projectile_fx", (data) => {
+    if (!data || data.senderId === mpState.selfId) return;
+    const origin = new THREE.Vector3(data.ox, data.oy, data.oz);
+    const vel = new THREE.Vector3(data.vx, data.vy, data.vz);
+    spawnArrowProjectile(origin, vel, true, true);
+    if (data.kind === "spear") SoundFX.spearThrow();
+    else SoundFX.bowShot();
+  });
+
+  socket.on("player:damaged", (data) => {
+    if (!data) return;
+    if (data.targetId === mpState.selfId) {
+      gameState.health = Math.max(0, Math.min(CONFIG.maxHealth, Number(data.health) || 0));
+
+      if (data.dodged) {
+        showCombatToast("DODGED!", 0.9);
+        return;
+      }
+      if (data.blocked) {
+        SoundFX.block();
+        if (refs.playerGroup) {
+          const fwd = new THREE.Vector3(Math.sin(refs.playerGroup.rotation.y), 0, Math.cos(refs.playerGroup.rotation.y));
+          spawnImpactSparks(refs.playerGroup.position.clone().add(new THREE.Vector3(fwd.x * 0.65, 1.15, fwd.z * 0.65)), 0x6be8ff, 12);
+          refs.playerGroup.position.x += (data.knockX || 0) * 0.55;
+          refs.playerGroup.position.z += (data.knockZ || 0) * 0.55;
+        }
+        triggerCameraShake(0.14, 0.16);
+        showCombatToast("BLOCKED!", 0.9);
+        return;
+      }
+
+      if (data.guardBroken) {
+        showCombatToast("GUARD BROKEN! -" + data.damage, 1.1);
+      } else if (data.attackerId !== "pve") {
+        showCombatToast((data.isHeadshot ? "HEADSHOT! " : "") + data.attackerName + " hit you (-" + data.damage + " HP)", 1.3);
+      }
+
+      gameState.damageFlashTimer = 0.3;
+      SoundFX.hurt();
+      triggerCameraShake(0.24, 0.22);
+      if (refs.playerGroup) {
+        spawnImpactSparks(
+          new THREE.Vector3(refs.playerGroup.position.x, refs.playerGroup.position.y + 1.1, refs.playerGroup.position.z),
+          0xff4242,
+          12
+        );
+        refs.playerGroup.position.x += (data.knockX || 0) * 0.85;
+        refs.playerGroup.position.z += (data.knockZ || 0) * 0.85;
+      }
+
+      if (gameState.health <= 0 && !gameState.isDead) {
+        triggerGameOver();
+      }
+      return;
+    }
+
+    const target = mpState.remoteActors.get(data.targetId);
+    if (target) {
+      target.health = data.health;
+      if (target.hero && target.hero.group) {
+        const tPos = target.hero.group.position;
+        spawnImpactSparks(
+          new THREE.Vector3(tPos.x, tPos.y + 1.25, tPos.z),
+          data.blocked ? 0x6be8ff : (data.isHeadshot ? 0xffe252 : 0xff5a45),
+          data.blocked ? 10 : 14
+        );
+      }
+      if (data.attackerId === mpState.selfId) {
+        if (data.dodged) {
+          showCombatToast(target.username + " dodged!", 0.85);
+        } else if (data.blocked) {
+          SoundFX.block();
+          showCombatToast(target.username + " blocked!", 0.85);
+        } else {
+          SoundFX.hit(data.damage >= 35, Boolean(data.isHeadshot));
+          showCombatToast((data.isHeadshot ? "HEADSHOT " : "HIT ") + target.username + " (-" + data.damage + ")", 1.0);
+        }
+      }
+    }
+  });
+
+  socket.on("player:health", (data) => {
+    if (!data) return;
+    if (data.playerId === mpState.selfId) {
+      gameState.health = Math.max(0, Math.min(CONFIG.maxHealth, Number(data.health) || 0));
+    } else {
+      const target = mpState.remoteActors.get(data.playerId);
+      if (target) target.health = data.health;
+    }
+  });
+
+  socket.on("player:died", (data) => {
+    if (!data) return;
+    if (data.targetId === mpState.selfId) {
+      gameState.health = 0;
+      if (!gameState.isDead) triggerGameOver();
+    } else {
+      const target = mpState.remoteActors.get(data.targetId);
+      if (target) {
+        target.health = 0;
+        target.isDead = true;
+      }
+    }
+  });
+
+  socket.on("player:respawned", (data) => {
+    if (!data) return;
+    if (data.playerId === mpState.selfId) {
+      gameState.health = data.health || CONFIG.maxHealth;
+      gameState.isDead = false;
+      gameState.stamina = CONFIG.maxStamina;
+      showCombatToast("Respawned at Ancient Courtyard!", 1.8);
+    } else {
+      const target = mpState.remoteActors.get(data.playerId);
+      if (target) {
+        target.health = data.health || CONFIG.maxHealth;
+        target.isDead = false;
+      }
+    }
+  });
+
+  socket.on("camp:built", (data) => {
+    if (!data || !data.structure) return;
+    if (!gameState.survival.campStructures) gameState.survival.campStructures = [];
+    gameState.survival.campStructures.push(data.structure);
+    spawnCampStructureMesh(data.structure);
+    showCombatToast((data.builderName || "Ally") + " built a " + data.structure.kind + "!", 1.8);
+  });
+
+  socket.on("world:time", (data) => {
+    if (!data || typeof data.timeOfDay !== "number") return;
+    if (mpState.hostId !== mpState.selfId) {
+      gameState.timeOfDay = data.timeOfDay;
+      updateDayNight(0, true);
+    }
+  });
+
+  socket.on("chat:message", (packet) => {
+    appendChatMessage(packet);
+  });
+}
+
+export async function ensureSocketConnected() {
+  if (!authSession.authenticated) {
+    throw new Error("Please log in (/login) to use Survival Multiplayer.");
+  }
+  if (typeof window.io !== "function") {
+    throw new Error("Socket.IO client script did not load.");
+  }
+  if (mpState.socket && mpState.connected) {
+    return mpState.socket;
+  }
+
+  if (!mpState.socket) {
+    mpState.socket = window.io({ withCredentials: true, autoConnect: true });
+    attachSocketListeners(mpState.socket);
+  } else if (!mpState.socket.connected) {
+    mpState.socket.connect();
+  }
+
+  return new Promise((resolve, reject) => {
+    if (mpState.socket.connected) {
+      mpState.connected = true;
+      mpState.selfId = mpState.socket.id;
+      return resolve(mpState.socket);
+    }
+    const onConn = () => {
+      cleanup();
+      mpState.connected = true;
+      mpState.selfId = mpState.socket.id;
+      resolve(mpState.socket);
+    };
+    const onErr = (err) => {
+      cleanup();
+      reject(err instanceof Error ? err : new Error("Multiplayer connection failed."));
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error("Connection to multiplayer server timed out."));
+    }, 6000);
+    function cleanup() {
+      clearTimeout(timer);
+      mpState.socket.off("connect", onConn);
+      mpState.socket.off("connect_error", onErr);
+    }
+    mpState.socket.on("connect", onConn);
+    mpState.socket.on("connect_error", onErr);
+  });
+}
+
+function buildInitialPlayerStatePayload() {
+  const pos = refs.playerGroup ? refs.playerGroup.position : { x: 0, y: 0, z: 0 };
+  return {
+    x: pos.x,
+    y: pos.y,
+    z: pos.z,
+    yaw: refs.playerGroup ? refs.playerGroup.rotation.y : Math.PI,
+    weapon: gameState.weapon || "sword",
+    weaponLevel: (gameState.weaponLevels && gameState.weaponLevels[gameState.weapon || "sword"]) || 1,
+    mount: getLocalMountKind()
+  };
+}
+
+function enterSurvivalForRoom() {
+  if (gameState.screenMode === "start" || gameState.gameMode !== "survival") {
+    if (mpCallbacks.onStartSurvivalRoom) {
+      mpCallbacks.onStartSurvivalRoom();
+    }
+  } else if (gameState.screenMode === "paused") {
+    const pauseOv = document.getElementById("pause-overlay");
+    if (pauseOv) pauseOv.classList.add("hidden");
+    gameState.screenMode = "playing";
+  }
+}
+
+export async function createSurvivalRoom() {
+  try {
+    setLobbyStatus("Connecting...", false);
+    const sock = await ensureSocketConnected();
+    enterSurvivalForRoom();
+
+    sock.emit("room:create", {
+      mode: "survival",
+      timeOfDay: gameState.timeOfDay,
+      campStructures: (gameState.survival && gameState.survival.campStructures) || [],
+      initialState: buildInitialPlayerStatePayload()
+    }, (res) => {
+      if (!res || !res.ok || !res.room) {
+        setLobbyStatus((res && res.error) || "Could not create room.", true);
+        showCombatToast((res && res.error) || "Failed to create room", 2.0);
+        return;
+      }
+      clearChatMessages();
+      clearAllRemoteActors();
+      mpState.inRoom = true;
+      mpState.selfId = res.selfId || sock.id;
+      mpState.roomCode = res.room.code;
+      mpState.hostId = res.room.hostId;
+      mpState.maxPlayers = res.room.maxPlayers || 4;
+      syncRemoteRoster(res.room.players || []);
+      setLobbyStatus("Created room " + res.room.code, false);
+      showCombatToast("Survival Room " + res.room.code + " Created! Share code to invite up to 4 players.", 3.2);
+      refreshMultiplayerLobbyUI();
+    });
+  } catch (err) {
+    setLobbyStatus(err.message || "Multiplayer error.", true);
+    showCombatToast(err.message || "Multiplayer connection failed", 2.2);
+  }
+}
+
+export async function joinSurvivalRoom(rawCode) {
+  const code = String(rawCode || "").trim().toUpperCase();
+  if (!code) {
+    setLobbyStatus("Enter a room code first.", true);
+    showCombatToast("Enter a 6-character room code first!", 1.8);
+    return;
+  }
+
+  try {
+    setLobbyStatus("Joining room " + code + "...", false);
+    const sock = await ensureSocketConnected();
+
+    sock.emit("room:join", {
+      mode: "survival",
+      code: code,
+      initialState: buildInitialPlayerStatePayload()
+    }, (res) => {
+      if (!res || !res.ok || !res.room) {
+        const msg = (res && res.error) || "Could not join room.";
+        setLobbyStatus(msg, true);
+        showCombatToast(msg, 2.4);
+        return;
+      }
+      enterSurvivalForRoom();
+      clearChatMessages();
+      clearAllRemoteActors();
+      mpState.inRoom = true;
+      mpState.selfId = res.selfId || sock.id;
+      mpState.roomCode = res.room.code;
+      mpState.hostId = res.room.hostId;
+      mpState.maxPlayers = res.room.maxPlayers || 4;
+
+      if (typeof res.room.timeOfDay === "number") {
+        gameState.timeOfDay = res.room.timeOfDay;
+        updateDayNight(0, true);
+      }
+      if (Array.isArray(res.room.campStructures)) {
+        res.room.campStructures.forEach((struct) => {
+          if (!gameState.survival.campStructures) gameState.survival.campStructures = [];
+          gameState.survival.campStructures.push(struct);
+          spawnCampStructureMesh(struct);
+        });
+      }
+
+      syncRemoteRoster(res.room.players || []);
+      setLobbyStatus("Joined room " + res.room.code, false);
+      showCombatToast("Joined Survival Room " + res.room.code + "!", 2.4);
+      refreshMultiplayerLobbyUI();
+    });
+  } catch (err) {
+    setLobbyStatus(err.message || "Multiplayer error.", true);
+    showCombatToast(err.message || "Multiplayer connection failed", 2.2);
+  }
+}
+
+export function leaveMultiplayerRoom() {
+  if (mpState.socket && mpState.inRoom) {
+    mpState.socket.emit("room:leave");
+  }
+  mpState.inRoom = false;
+  mpState.roomCode = "";
+  mpState.hostId = "";
+  mpState.players = [];
+  clearAllRemoteActors();
+  clearChatMessages();
+  setLobbyStatus("", false);
+  refreshMultiplayerLobbyUI();
+}
+
+export function registerMultiplayerHooks(hooks) {
+  if (hooks && hooks.onStartSurvivalRoom) mpCallbacks.onStartSurvivalRoom = hooks.onStartSurvivalRoom;
+  if (hooks && hooks.onHudUpdate) mpCallbacks.onHudUpdate = hooks.onHudUpdate;
+}
+
+export function initMultiplayer() {
+  if (!mpState.hooksRegistered) {
+    mpState.hooksRegistered = true;
+
+    refs.mp = {
+      isActive: isMultiplayerActive,
+      getTargets: function () {
+        if (!isMultiplayerActive()) return [];
+        const list = [];
+        for (const actor of mpState.remoteActors.values()) {
+          if (!actor.isDead && actor.hero && actor.hero.group) {
+            list.push({
+              id: actor.id,
+              username: actor.username,
+              group: actor.hero.group,
+              radius: 0.56,
+              height: 1.85,
+              headOffsetY: 1.62,
+              headRadius: 0.25
+            });
+          }
+        }
+        return list;
+      },
+      onMeleeHit: function (targetId, weapon, attackType) {
+        if (!isMultiplayerActive() || !mpState.socket) return;
+        mpState.socket.emit("combat:melee_hit", { targetId, weapon, attackType });
+      },
+      onProjectileHit: function (targetId, kind, isHeadshot) {
+        if (!isMultiplayerActive() || !mpState.socket) return;
+        mpState.socket.emit("combat:projectile_hit", { targetId, kind, isHeadshot });
+      },
+      onProjectileFx: function (kind, originPos, vel) {
+        if (!isMultiplayerActive() || !mpState.socket) return;
+        mpState.socket.emit("combat:projectile_fx", {
+          kind,
+          ox: originPos.x, oy: originPos.y, oz: originPos.z,
+          vx: vel.x, vy: vel.y, vz: vel.z
+        });
+      },
+      onPveHit: function (payload) {
+        if (!isMultiplayerActive() || !mpState.socket) return;
+        mpState.socket.emit("combat:pve_hit", payload);
+      },
+      onPlayerAction: function (type) {
+        if (!isMultiplayerActive() || !mpState.socket) return;
+        mpState.socket.emit("player:action", { type });
+      },
+      onCampBuilt: function (structure) {
+        if (!isMultiplayerActive() || !mpState.socket) return;
+        mpState.socket.emit("camp:built", structure);
+      },
+      notifyAttack: function () {
+        mpState.localAttackSeq += 1;
+        mpState.forceNextSync = true;
+      },
+      leaveRoom: leaveMultiplayerRoom,
+      isChatFocused: function () {
+        const el = document.activeElement;
+        return Boolean(el && (el.id === "mp-chat-input" || el.id === "mp-join-code" || el.id === "pause-mp-join-code"));
+      }
+    };
+  }
+
+  // Wire Start Menu & Pause Menu multiplayer buttons and chat bar
+  const hostBtn = document.getElementById("mp-host-btn");
+  const joinBtn = document.getElementById("mp-join-btn");
+  const joinInput = document.getElementById("mp-join-code");
+
+  const pauseHostBtn = document.getElementById("pause-mp-host-btn");
+  const pauseJoinBtn = document.getElementById("pause-mp-join-btn");
+  const pauseJoinInput = document.getElementById("pause-mp-join-code");
+  const pauseLeaveBtn = document.getElementById("pause-mp-leave-btn");
+
+  const chatForm = document.getElementById("mp-chat-form");
+  const chatInput = document.getElementById("mp-chat-input");
+
+  if (hostBtn) hostBtn.addEventListener("click", createSurvivalRoom);
+  if (joinBtn) {
+    joinBtn.addEventListener("click", () => joinSurvivalRoom(joinInput ? joinInput.value : ""));
+  }
+  if (joinInput) {
+    joinInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        joinSurvivalRoom(joinInput.value);
+      }
+    });
+  }
+
+  if (pauseHostBtn) pauseHostBtn.addEventListener("click", createSurvivalRoom);
+  if (pauseJoinBtn) {
+    pauseJoinBtn.addEventListener("click", () => joinSurvivalRoom(pauseJoinInput ? pauseJoinInput.value : ""));
+  }
+  if (pauseJoinInput) {
+    pauseJoinInput.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        joinSurvivalRoom(pauseJoinInput.value);
+      }
+    });
+  }
+  if (pauseLeaveBtn) {
+    pauseLeaveBtn.addEventListener("click", () => {
+      leaveMultiplayerRoom();
+      showCombatToast("Left multiplayer room (Solo Survival).", 1.6);
+    });
+  }
+
+  if (chatForm && chatInput) {
+    chatForm.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const text = chatInput.value.trim();
+      if (!text || !isMultiplayerActive() || !mpState.socket) {
+        chatInput.blur();
+        return;
+      }
+      mpState.socket.emit("chat:send", { text }, (res) => {
+        if (res && !res.ok && res.error) {
+          showCombatToast(res.error, 1.5);
+        }
+      });
+      chatInput.value = "";
+      chatInput.blur();
+    });
+  }
+
+  document.addEventListener("aethelgard:auth-ready", refreshMultiplayerLobbyUI);
+  refreshMultiplayerLobbyUI();
+}
+
+function animateRemoteActor(actor, dt, moveSpeed) {
+  const p = actor.hero.parts;
+  const visual = actor.hero.visual;
+
+  if (actor.isDead) {
+    p.rollPivot.rotation.x += (-Math.PI / 2 - p.rollPivot.rotation.x) * Math.min(1, dt * 8);
+    p.rollPivot.position.y += (0.28 - p.rollPivot.position.y) * Math.min(1, dt * 8);
+    return;
+  }
+
+  if (actor.isRolling && actor.rollTimer > 0) {
+    actor.rollTimer = Math.max(0, actor.rollTimer - dt);
+    const prog = 1 - actor.rollTimer / CONFIG.rollDuration;
+    p.rollPivot.rotation.x = prog * Math.PI * 2;
+    p.rollPivot.position.y = 0.68;
+    p.leftArm.rotation.set(-0.9, 0, 0);
+    p.rightArm.rotation.set(-0.9, 0, 0);
+    p.leftLeg.rotation.x = 0.8;
+    p.rightLeg.rotation.x = 0.8;
+    return;
+  }
+
+  p.rollPivot.rotation.x = 0;
+  p.rollPivot.position.y = 0.9;
+
+  if (actor.mount === "bird") {
+    p.leftLeg.rotation.set(-0.55, 0, -0.32);
+    p.rightLeg.rotation.set(-0.55, 0, 0.32);
+    visual.rotation.x = actor.isFlying ? 0.12 : 0.02;
+    p.capePivot.rotation.x = actor.isFlying ? 0.62 : 0.14;
+  } else if (actor.mount === "chariot") {
+    p.leftLeg.rotation.set(0, 0, -0.08);
+    p.rightLeg.rotation.set(0, 0, 0.08);
+    visual.rotation.x = 0.04;
+    p.capePivot.rotation.x = actor.mountSpeed > 12 ? 0.62 : 0.18;
+  } else if (actor.mount === "horse") {
+    p.leftLeg.rotation.set(-0.62, 0, -0.34);
+    p.rightLeg.rotation.set(-0.62, 0, 0.34);
+    visual.rotation.x = actor.mountSpeed > 11 ? 0.16 : 0.04;
+    p.capePivot.rotation.x = actor.mountSpeed > 11 ? 0.62 : 0.2;
+  } else if (!actor.isGrounded) {
+    p.leftLeg.rotation.set(0.35, 0, 0);
+    p.rightLeg.rotation.set(-0.25, 0, 0);
+    p.capePivot.rotation.x = 0.45;
+    visual.rotation.x = 0;
+  } else if (moveSpeed > 0.35) {
+    const isSprint = moveSpeed > 8.5;
+    p.animTime += dt * (isSprint ? 13.5 : 8.5);
+    const swing = Math.sin(p.animTime) * (isSprint ? 0.8 : 0.52);
+    p.leftLeg.rotation.set(swing, 0, 0);
+    p.rightLeg.rotation.set(-swing, 0, 0);
+    p.rollPivot.position.y = 0.9 + Math.abs(Math.sin(p.animTime)) * 0.05;
+    visual.rotation.x = isSprint ? 0.14 : 0.05;
+    p.capePivot.rotation.x = isSprint ? 0.55 : 0.24;
+  } else {
+    p.animTime += dt * 2.2;
+    const settle = Math.min(1, dt * 10);
+    p.leftLeg.rotation.x *= 1 - settle;
+    p.rightLeg.rotation.x *= 1 - settle;
+    p.leftLeg.rotation.z *= 1 - settle;
+    p.rightLeg.rotation.z *= 1 - settle;
+    p.rollPivot.position.y = 0.9 + Math.sin(p.animTime) * 0.016;
+    visual.rotation.x *= 1 - settle;
+    p.capePivot.rotation.x = 0.08 + Math.sin(p.animTime) * 0.03;
+  }
+
+  // Arm combat poses
+  if (actor.attackTimer > 0) {
+    actor.attackTimer = Math.max(0, actor.attackTimer - dt);
+    const t = 1 - actor.attackTimer / (actor.attackDuration || 0.36);
+    const swingCurve = Math.sin(t * Math.PI);
+    if (actor.activeAttack === "spin") {
+      visual.rotation.y = t * Math.PI * 2;
+      p.leftArm.rotation.set(-1.2, 0, -1.25);
+      p.rightArm.rotation.set(-1.2, 0, 1.25);
+    } else if (actor.activeAttack === "thrust" || actor.activeAttack === "sweep") {
+      p.leftArm.rotation.set(-0.65, 0.4, 0);
+      p.rightArm.rotation.set(-1.65 * swingCurve, 0.65 * swingCurve, 0);
+    } else {
+      p.rightArm.rotation.set(-1.8 * swingCurve, 0.75 * swingCurve, 0.25);
+      p.leftArm.rotation.set(actor.isBlocking ? -1.32 : -0.2, actor.isBlocking ? 0.88 : 0, 0);
+    }
+    return;
+  }
+
+  visual.rotation.y = 0;
+  if (actor.weapon === "bow" && actor.isAiming) {
+    p.leftArm.rotation.set(-1.45, 0.15, 0);
+    p.rightArm.rotation.set(-1.35, -0.55, 0.25);
+  } else if (actor.isBlocking && actor.weapon === "sword") {
+    p.leftArm.rotation.set(-1.32, 0.88, 0.25);
+    p.rightArm.rotation.set(-0.2, 0, 0.08);
+  } else if (moveSpeed > 0.35) {
+    const swing = Math.sin(p.animTime) * 0.5;
+    p.leftArm.rotation.set(-swing * 0.65, 0, 0);
+    p.rightArm.rotation.set(swing * 0.65, 0, 0);
+  } else {
+    p.leftArm.rotation.set(0, 0, 0);
+    p.rightArm.rotation.set(-0.18, 0, 0.08);
+  }
+}
+
+function updateRemoteMountVisuals(actor, dt) {
+  const pos = actor.hero.group.position;
+  const yaw = actor.hero.group.rotation.y;
+
+  actor.horse.group.visible = actor.mount === "horse";
+  actor.chariot.group.visible = actor.mount === "chariot";
+  actor.bird.group.visible = actor.mount === "bird";
+
+  if (actor.mount === "horse") {
+    actor.horse.group.position.set(pos.x, pos.y - 1.04, pos.z);
+    actor.horse.group.rotation.y = yaw;
+    actor.horseState.isGrounded = actor.isGrounded;
+    animateHorseParts(actor.horse.parts, actor.horseState, dt, actor.mountSpeed, actor.mountSpeed > 11);
+  } else if (actor.mount === "chariot") {
+    actor.chariot.group.position.set(
+      pos.x + Math.sin(yaw) * 0.55,
+      pos.y - 0.7,
+      pos.z + Math.cos(yaw) * 0.55
+    );
+    actor.chariot.group.rotation.y = yaw;
+    animateChariotParts(actor.chariot.parts, actor.chariotState, dt, actor.mountSpeed);
+  } else if (actor.mount === "bird") {
+    actor.bird.group.position.set(pos.x, pos.y - 0.88, pos.z);
+    actor.bird.group.rotation.y = yaw;
+    actor.birdState.isFlying = actor.isFlying;
+    animateBirdParts(actor.bird.parts, actor.birdState, dt, actor.mountSpeed, actor.isFlying && actor.mountSpeed < 17, actor.isFlying, false, 0);
+  }
+}
+
+function updateRemoteNameplate(actor) {
+  const np = actor.nameplate;
+  if (!np || !refs.camera) return;
+
+  if (gameState.screenMode !== "playing") {
+    np.wrapper.classList.add("hidden");
+    return;
+  }
+
+  const pos = actor.hero.group.position;
+  const dist = refs.playerGroup ? pos.distanceTo(refs.playerGroup.position) : 0;
+  if (dist > 145) {
+    np.wrapper.classList.add("hidden");
+    return;
+  }
+
+  if (!_mpProjVec) _mpProjVec = new THREE.Vector3();
+  _mpProjVec.set(pos.x, pos.y + 2.32, pos.z);
+  _mpProjVec.project(refs.camera);
+
+  if (_mpProjVec.z > 1) {
+    np.wrapper.classList.add("hidden");
+    return;
+  }
+
+  const sx = (_mpProjVec.x * 0.5 + 0.5) * window.innerWidth;
+  const sy = (-_mpProjVec.y * 0.5 + 0.5) * window.innerHeight;
+  np.wrapper.style.left = sx.toFixed(1) + "px";
+  np.wrapper.style.top = sy.toFixed(1) + "px";
+  np.wrapper.classList.remove("hidden");
+
+  const hostBadge = actor.id === mpState.hostId ? " ★" : "";
+  np.nameRow.textContent = actor.username + hostBadge;
+
+  let tag = "";
+  if (actor.isDead) tag = "DEFEATED";
+  else if (actor.mount === "horse") tag = "RIDING HORSE";
+  else if (actor.mount === "chariot") tag = "CHARIOT";
+  else if (actor.mount === "bird") tag = actor.isFlying ? "FLYING BIRD" : "WOODEN BIRD";
+  np.mountTag.textContent = tag;
+  np.mountTag.classList.toggle("hidden", !tag);
+
+  const pct = Math.max(0, Math.min(100, (actor.health / (actor.maxHealth || 100)) * 100));
+  np.fill.style.width = pct.toFixed(1) + "%";
+}
+
+export function updateMultiplayer(dt) {
+  if (!isMultiplayerActive()) return;
+
+  // 1. Interpolate & animate all remote players
+  for (const actor of mpState.remoteActors.values()) {
+    const g = actor.hero.group;
+    const prevX = g.position.x;
+    const prevZ = g.position.z;
+    const blend = Math.min(1, dt * 14);
+
+    g.position.x += (actor.targetX - g.position.x) * blend;
+    g.position.y += (actor.targetY - g.position.y) * blend;
+    g.position.z += (actor.targetZ - g.position.z) * blend;
+    g.rotation.y = lerpAngle(g.rotation.y, actor.targetYaw, blend);
+
+    const speed = dt > 0.0001 ? Math.hypot(g.position.x - prevX, g.position.z - prevZ) / dt : 0;
+    animateRemoteActor(actor, dt, speed);
+    updateRemoteMountVisuals(actor, dt);
+    updateRemoteNameplate(actor);
+  }
+
+  // 2. Push local state to room (~18 Hz or on attack)
+  if (gameState.screenMode === "playing" && refs.playerGroup && mpState.socket) {
+    mpState.syncTimer -= dt;
+    if (mpState.syncTimer <= 0 || mpState.forceNextSync) {
+      mpState.syncTimer = 0.055;
+      mpState.forceNextSync = false;
+      const pPos = refs.playerGroup.position;
+      const weapon = gameState.weapon || "sword";
+      mpState.socket.emit("player:state", {
+        x: Number(pPos.x.toFixed(3)),
+        y: Number(pPos.y.toFixed(3)),
+        z: Number(pPos.z.toFixed(3)),
+        yaw: Number(refs.playerGroup.rotation.y.toFixed(3)),
+        weapon: weapon,
+        weaponLevel: (gameState.weaponLevels && gameState.weaponLevels[weapon]) || 1,
+        mount: getLocalMountKind(),
+        mountSpeed: Number(getLocalMountSpeed().toFixed(2)),
+        isFlying: Boolean(gameState.isOnBird && refs.birdState && refs.birdState.isFlying),
+        isGrounded: gameState.isMounted
+          ? Boolean(refs.horseState && refs.horseState.isGrounded)
+          : gameState.isGrounded,
+        isRolling: Boolean(gameState.isRolling),
+        isBlocking: Boolean(gameState.isBlocking),
+        isAiming: Boolean(gameState.isAiming),
+        attackType: gameState.attackType || null,
+        attackSeq: mpState.localAttackSeq,
+        actionLabel: gameState.actionLabel || "IDLE"
+      });
+    }
+
+    if (mpState.hostId === mpState.selfId) {
+      mpState.timeSyncTimer -= dt;
+      if (mpState.timeSyncTimer <= 0) {
+        mpState.timeSyncTimer = 1.5;
+        mpState.socket.emit("world:time", { timeOfDay: gameState.timeOfDay });
+      }
+    }
+  }
+}

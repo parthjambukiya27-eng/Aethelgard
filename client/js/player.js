@@ -12,20 +12,19 @@ import { resetCollectables, closeDialogue, toggleInventoryModal } from "./worldL
 import { updateHUD } from "./ui.js";
 import { isWeaponUnlocked } from "./modes.js";
 
-export function createCharacter() {
-  refs.playerGroup = new THREE.Group();
-  // Pivot used for dodge roll somersault around center of mass
+export function buildHeroVisual(cloakHex) {
+  const group = new THREE.Group();
   const rollPivot = new THREE.Group();
   rollPivot.position.y = 0.9;
-  refs.playerGroup.add(rollPivot);
+  group.add(rollPivot);
 
-  refs.playerVisual = new THREE.Group();
-  refs.playerVisual.position.y = -0.9;
-  rollPivot.add(refs.playerVisual);
+  const visual = new THREE.Group();
+  visual.position.y = -0.9;
+  rollPivot.add(visual);
 
   const tunicMat = new THREE.MeshLambertMaterial({ color: 0x2d5b7c });
   const armorMat = new THREE.MeshLambertMaterial({ color: 0xc29b48 });
-  const capeMat = new THREE.MeshLambertMaterial({ color: 0x8f2929, side: THREE.DoubleSide });
+  const capeMat = new THREE.MeshLambertMaterial({ color: cloakHex || 0x8f2929, side: THREE.DoubleSide });
   const skinMat = new THREE.MeshLambertMaterial({ color: 0xe6bfa0 });
   const bootMat = new THREE.MeshLambertMaterial({ color: 0x422e20 });
   const eyeMat = new THREE.MeshBasicMaterial({ color: 0x9ef7ff });
@@ -34,29 +33,39 @@ export function createCharacter() {
   const torso = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.72, 0.34), tunicMat);
   torso.position.y = 1.08;
   torso.castShadow = true;
-  refs.playerVisual.add(torso);
+  visual.add(torso);
 
   // Golden shoulder/chest trim & shoulder pauldrons
   const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.24, 0.38), armorMat);
   chestPlate.position.y = 1.26;
   chestPlate.castShadow = true;
-  refs.playerVisual.add(chestPlate);
+  visual.add(chestPlate);
 
   [-0.36, 0.36].forEach(function (px) {
     const pauldron = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.28), armorMat);
     pauldron.position.set(px, 1.38, 0);
     pauldron.rotation.z = px > 0 ? -0.18 : 0.18;
     pauldron.castShadow = true;
-    refs.playerVisual.add(pauldron);
+    visual.add(pauldron);
   });
 
-  // Belt & brass buckle
+  // Belt, brass buckle & segmented lamellar tasset skirt
   const belt = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.12, 0.36), bootMat);
   belt.position.y = 0.76;
-  refs.playerVisual.add(belt);
+  visual.add(belt);
   const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.06), armorMat);
   buckle.position.set(0, 0.76, 0.18);
-  refs.playerVisual.add(buckle);
+  visual.add(buckle);
+  [-0.2, 0, 0.2].forEach(function (tx) {
+    const tassetFront = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 0.04), armorMat);
+    tassetFront.position.set(tx, 0.62, 0.17);
+    tassetFront.rotation.x = -0.14;
+    visual.add(tassetFront);
+    const tassetBack = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.22, 0.04), bootMat);
+    tassetBack.position.set(tx, 0.62, -0.17);
+    tassetBack.rotation.x = 0.14;
+    visual.add(tassetBack);
+  });
 
   // Head & ancient hood
   const headGroup = new THREE.Group();
@@ -76,16 +85,21 @@ export function createCharacter() {
     eye.position.set(ex, 0.02, 0.20);
     headGroup.add(eye);
   });
-  refs.playerVisual.add(headGroup);
+  visual.add(headGroup);
 
-  // Flowing cloak / cape on back (-Z)
+  // Flowing chlamys cloak & bronze fibula shoulder clasp
+  const fibula = new THREE.Mesh(new THREE.CylinderGeometry(0.065, 0.065, 0.04, 10), armorMat);
+  fibula.rotation.x = Math.PI / 2;
+  fibula.position.set(0.24, 1.38, 0.18);
+  visual.add(fibula);
+
   const capePivot = new THREE.Group();
   capePivot.position.set(0, 1.38, -0.18);
-  const capeMesh = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.82, 0.05), capeMat);
-  capeMesh.position.y = -0.41;
+  const capeMesh = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.86, 0.05), capeMat);
+  capeMesh.position.y = -0.43;
   capeMesh.castShadow = true;
   capePivot.add(capeMesh);
-  refs.playerVisual.add(capePivot);
+  visual.add(capePivot);
 
   // Arms (pivoted at shoulders)
   function makeArm(sideX) {
@@ -101,29 +115,39 @@ export function createCharacter() {
     const hand = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.14), skinMat);
     hand.position.y = -0.56;
     pivot.add(hand);
-    refs.playerVisual.add(pivot);
+    visual.add(pivot);
     return pivot;
   }
   const leftArm = makeArm(-0.39);
   const rightArm = makeArm(0.39);
 
-  // Shield on Left Arm (code-built shapes)
+  // Shield on Left Arm (rimmed round shield with bronze studs & inner ring)
   const shieldGroup = new THREE.Group();
   shieldGroup.position.set(-0.14, -0.36, 0.05);
   const shieldMat = new THREE.MeshStandardMaterial({ color: 0x3b4d63, metalness: 0.35, roughness: 0.6 });
-  const shieldBody = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.07, 8), shieldMat);
+  const shieldBody = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.07, 12), shieldMat);
   shieldBody.rotation.z = Math.PI / 2;
   shieldBody.castShadow = true;
   shieldGroup.add(shieldBody);
-  const shieldRim = new THREE.Mesh(new THREE.TorusGeometry(0.41, 0.04, 6, 12), armorMat);
+  const shieldRim = new THREE.Mesh(new THREE.TorusGeometry(0.41, 0.04, 6, 16), armorMat);
   shieldRim.rotation.y = Math.PI / 2;
   shieldGroup.add(shieldRim);
+  const shieldInnerRing = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.02, 6, 12), armorMat);
+  shieldInnerRing.rotation.y = Math.PI / 2;
+  shieldInnerRing.position.x = -0.03;
+  shieldGroup.add(shieldInnerRing);
   const shieldBoss = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), armorMat);
   shieldBoss.position.x = -0.05;
   shieldGroup.add(shieldBoss);
+  for (let s = 0; s < 8; s++) {
+    const sa = (s / 8) * Math.PI * 2;
+    const stud = new THREE.Mesh(new THREE.SphereGeometry(0.025, 6, 6), armorMat);
+    stud.position.set(-0.04, Math.cos(sa) * 0.34, Math.sin(sa) * 0.34);
+    shieldGroup.add(stud);
+  }
   leftArm.add(shieldGroup);
 
-  // Sword in Right Hand (code-built shapes)
+  // Sword in Right Hand (Bronze/Iron Age leaf-shaped blade with central ridge & crescent guard)
   const swordPivot = new THREE.Group();
   swordPivot.position.set(0, -0.56, 0.04);
   swordPivot.rotation.x = Math.PI * 0.42;
@@ -141,19 +165,33 @@ export function createCharacter() {
   const guard = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.05, 0.07), armorMat);
   guard.position.y = 0.13;
   swordPivot.add(guard);
-  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.92, 0.03), bladeMat);
-  blade.position.y = 0.61;
-  blade.castShadow = true;
-  swordPivot.add(blade);
-  const bladeTip = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.2, 4), bladeMat);
+  [-0.13, 0.13].forEach(function (gx) {
+    const horn = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.06), armorMat);
+    horn.position.set(gx, 0.155, 0);
+    horn.rotation.z = gx > 0 ? 0.5 : -0.5;
+    swordPivot.add(horn);
+  });
+  const bladeBase = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.38, 0.028), bladeMat);
+  bladeBase.position.y = 0.34;
+  bladeBase.castShadow = true;
+  swordPivot.add(bladeBase);
+  const bladeLeaf = new THREE.Mesh(new THREE.BoxGeometry(0.115, 0.54, 0.032), bladeMat);
+  bladeLeaf.position.y = 0.78;
+  bladeLeaf.castShadow = true;
+  swordPivot.add(bladeLeaf);
+  const bladeRidge = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.88, 0.044), armorMat);
+  bladeRidge.position.y = 0.6;
+  swordPivot.add(bladeRidge);
+  const bladeTip = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.24, 4), bladeMat);
   bladeTip.rotation.y = Math.PI / 4;
   bladeTip.position.y = 1.17;
   bladeTip.castShadow = true;
   swordPivot.add(bladeTip);
   rightArm.add(swordPivot);
 
-  // Ancient Bow on Left Hand + Crystal Sight + Quiver on Back (hidden until weapon === "bow")
+  // Ancient Bow on Left Hand (3-part Recurve Composite Bow with Siyah tips & Crystal Sight)
   const bowWoodMat = new THREE.MeshLambertMaterial({ color: 0x6b4226 });
+  const hornTipMat = new THREE.MeshLambertMaterial({ color: 0xd8cba8 });
   const crystalMat = new THREE.MeshStandardMaterial({
     color: 0x7df5ff,
     emissive: 0x25c8e8,
@@ -166,23 +204,33 @@ export function createCharacter() {
   bowGroup.position.set(-0.04, -0.52, 0.12);
   bowGroup.rotation.x = Math.PI * 0.08;
 
-  const bowGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.28, 8), armorMat);
+  const bowGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.034, 0.034, 0.26, 8), armorMat);
   bowGroup.add(bowGrip);
 
-  const upperLimb = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.032, 0.56, 8), bowWoodMat);
-  upperLimb.position.set(0, 0.36, -0.09);
-  upperLimb.rotation.x = -0.34;
+  const upperLimb = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.032, 0.44, 8), bowWoodMat);
+  upperLimb.position.set(0, 0.31, -0.07);
+  upperLimb.rotation.x = -0.32;
   upperLimb.castShadow = true;
   bowGroup.add(upperLimb);
 
-  const lowerLimb = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.022, 0.56, 8), bowWoodMat);
-  lowerLimb.position.set(0, -0.36, -0.09);
-  lowerLimb.rotation.x = 0.34;
+  const upperSiyah = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.024, 0.24, 7), hornTipMat);
+  upperSiyah.position.set(0, 0.57, -0.1);
+  upperSiyah.rotation.x = 0.42;
+  bowGroup.add(upperSiyah);
+
+  const lowerLimb = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.024, 0.44, 8), bowWoodMat);
+  lowerLimb.position.set(0, -0.31, -0.07);
+  lowerLimb.rotation.x = 0.32;
   lowerLimb.castShadow = true;
   bowGroup.add(lowerLimb);
 
-  const bowString = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 1.18, 6), stringMat);
-  bowString.position.set(0, 0, -0.19);
+  const lowerSiyah = new THREE.Mesh(new THREE.CylinderGeometry(0.024, 0.015, 0.24, 7), hornTipMat);
+  lowerSiyah.position.set(0, -0.57, -0.1);
+  lowerSiyah.rotation.x = -0.42;
+  bowGroup.add(lowerSiyah);
+
+  const bowString = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 1.24, 6), stringMat);
+  bowString.position.set(0, 0, -0.07);
   bowGroup.add(bowString);
 
   // Glowing Crystal Sight mounted on bow riser
@@ -215,7 +263,7 @@ export function createCharacter() {
     quiverGroup.add(fletch);
   });
   quiverGroup.visible = false;
-  refs.playerVisual.add(quiverGroup);
+  visual.add(quiverGroup);
 
   // Ancient Spear in Right Hand (hidden until weapon === "spear")
   const spearGroup = buildSpearMesh();
@@ -224,7 +272,7 @@ export function createCharacter() {
   spearGroup.visible = false;
   rightArm.add(spearGroup);
 
-  // Double Swords (one in each hand, hidden until weapon === "dualswords")
+  // Double Swords (Forward-curved Kopis twin blades with knuckle-guards)
   const dualBladeMats = [];
   function buildDualBladeMesh() {
     const g = new THREE.Group();
@@ -236,18 +284,28 @@ export function createCharacter() {
       roughness: 0.2
     });
     dualBladeMats.push(dualBladeMat);
-    const dGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.2, 8), hiltMat);
+    const dGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.22, 8), hiltMat);
     g.add(dGrip);
-    const dGuard = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.06), armorMat);
-    dGuard.position.y = 0.11;
+    const dKnuckle = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.24, 0.09), armorMat);
+    dKnuckle.position.set(0, 0, 0.065);
+    g.add(dKnuckle);
+    const dGuard = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.08), armorMat);
+    dGuard.position.y = 0.12;
     g.add(dGuard);
-    const dBlade = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.76, 0.025), dualBladeMat);
-    dBlade.position.y = 0.5;
-    dBlade.castShadow = true;
-    g.add(dBlade);
-    const dTip = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.18, 4), dualBladeMat);
+    const dLower = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.36, 0.025), dualBladeMat);
+    dLower.position.set(0, 0.3, -0.01);
+    dLower.rotation.x = -0.1;
+    dLower.castShadow = true;
+    g.add(dLower);
+    const dUpper = new THREE.Mesh(new THREE.BoxGeometry(0.105, 0.44, 0.026), dualBladeMat);
+    dUpper.position.set(0, 0.65, 0.03);
+    dUpper.rotation.x = 0.18;
+    dUpper.castShadow = true;
+    g.add(dUpper);
+    const dTip = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.2, 4), dualBladeMat);
     dTip.rotation.y = Math.PI / 4;
-    dTip.position.y = 0.96;
+    dTip.rotation.x = 0.26;
+    dTip.position.set(0, 0.94, 0.08);
     dTip.castShadow = true;
     g.add(dTip);
     return g;
@@ -265,7 +323,7 @@ export function createCharacter() {
   dualLeftSword.visible = false;
   leftArm.add(dualLeftSword);
 
-  // Legs (pivoted at hips)
+  // Legs with bronze shin greaves above leather boots
   function makeLeg(sideX) {
     const pivot = new THREE.Group();
     pivot.position.set(sideX, 0.72, 0);
@@ -273,46 +331,59 @@ export function createCharacter() {
     legMesh.position.y = -0.26;
     legMesh.castShadow = true;
     pivot.add(legMesh);
+    const greave = new THREE.Mesh(new THREE.BoxGeometry(0.215, 0.32, 0.12), armorMat);
+    greave.position.set(0, -0.36, 0.055);
+    pivot.add(greave);
     const foot = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.18, 0.28), bootMat);
     foot.position.set(0, -0.61, 0.04);
     foot.castShadow = true;
     pivot.add(foot);
-    refs.playerVisual.add(pivot);
+    visual.add(pivot);
     return pivot;
   }
   const leftLeg = makeLeg(-0.15);
   const rightLeg = makeLeg(0.15);
 
-  // Place player in central courtyard facing the northern archway
+  return {
+    group: group,
+    visual: visual,
+    parts: {
+      rollPivot: rollPivot,
+      leftArm: leftArm,
+      rightArm: rightArm,
+      leftLeg: leftLeg,
+      rightLeg: rightLeg,
+      capePivot: capePivot,
+      swordPivot: swordPivot,
+      shieldGroup: shieldGroup,
+      bowGroup: bowGroup,
+      bowNockedArrow: bowNockedArrow,
+      quiverGroup: quiverGroup,
+      spearGroup: spearGroup,
+      dualRightSword: dualRightSword,
+      dualLeftSword: dualLeftSword,
+      weaponGlowMats: {
+        sword: bladeMat,
+        bow: crystalMat,
+        spear: spearGroup.userData ? spearGroup.userData.headMat : null,
+        dualswords: dualBladeMats
+      },
+      animTime: 0,
+      velocity: new THREE.Vector3(0, 0, 0)
+    }
+  };
+}
+
+export function createCharacter() {
+  const built = buildHeroVisual(0x8f2929);
+  refs.playerGroup = built.group;
+  refs.playerVisual = built.visual;
+  refs.playerParts = built.parts;
+
   const startY = getTerrainHeight(0, 0);
   refs.playerGroup.position.set(0, startY, 0);
   refs.playerGroup.rotation.y = Math.PI;
   refs.scene.add(refs.playerGroup);
-
-  refs.playerParts = {
-    rollPivot: rollPivot,
-    leftArm: leftArm,
-    rightArm: rightArm,
-    leftLeg: leftLeg,
-    rightLeg: rightLeg,
-    capePivot: capePivot,
-    swordPivot: swordPivot,
-    shieldGroup: shieldGroup,
-    bowGroup: bowGroup,
-    bowNockedArrow: bowNockedArrow,
-    quiverGroup: quiverGroup,
-    spearGroup: spearGroup,
-    dualRightSword: dualRightSword,
-    dualLeftSword: dualLeftSword,
-    weaponGlowMats: {
-      sword: bladeMat,
-      bow: crystalMat,
-      spear: spearGroup.userData ? spearGroup.userData.headMat : null,
-      dualswords: dualBladeMats
-    },
-    animTime: 0,
-    velocity: new THREE.Vector3(0, 0, 0)
-  };
 }
 
 export function buildSpearMesh() {
@@ -333,19 +404,30 @@ export function buildSpearMesh() {
   shaft.castShadow = true;
   group.add(shaft);
 
-  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.044, 0.14, 8), bronzeMat);
+  // Butt-spike (sauroter) at base of spear shaft
+  const buttSpike = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.22, 6), bronzeMat);
+  buttSpike.rotation.x = Math.PI;
+  buttSpike.position.y = -0.9;
+  group.add(buttSpike);
+
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.044, 0.18, 8), bronzeMat);
   collar.position.y = 1.42;
   group.add(collar);
 
-  const crossLug = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.04, 0.04), bronzeMat);
-  crossLug.position.y = 1.47;
+  const crossLug = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.04), bronzeMat);
+  crossLug.position.y = 1.48;
   group.add(crossLug);
 
-  const head = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.44, 4), spearHeadMat);
+  // Leaf-shaped ribbed spearhead
+  const head = new THREE.Mesh(new THREE.ConeGeometry(0.095, 0.5, 4), spearHeadMat);
   head.rotation.y = Math.PI / 4;
-  head.position.y = 1.71;
+  head.scale.set(1.15, 1.0, 0.55);
+  head.position.y = 1.74;
   head.castShadow = true;
   group.add(head);
+  const headRib = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.36, 0.048), bronzeMat);
+  headRib.position.y = 1.66;
+  group.add(headRib);
   group.userData.headMat = spearHeadMat;
 
   return group;
@@ -642,6 +724,7 @@ export function isModalOpen() {
     gameState.cutsceneOpen ||
     gameState.survivalModalOpen ||
     gameState.fastTravelOpen ||
+    (refs.mp && refs.mp.isChatFocused && refs.mp.isChatFocused()) ||
     gameState.screenMode !== "playing"
   );
 }
@@ -720,6 +803,7 @@ export function tryAttack(type) {
   gameState.attackHitIds = [];
   gameState.queuedCombo = false;
   SoundFX.swing(Boolean(spec.isHeavy));
+  if (refs.mp && refs.mp.notifyAttack) refs.mp.notifyAttack(type);
 
   // Aim toward movement input or camera look direction
   const inputDir = getMoveInputVector();
@@ -789,6 +873,9 @@ export function tryThrowSpear() {
     stuck: false,
     life: 0
   };
+  if (refs.mp && refs.mp.isActive()) {
+    refs.mp.onProjectileFx("spear", spawnPos, vel);
+  }
   showCombatToast("Spear Thrown!", 0.9);
 }
 
@@ -862,6 +949,32 @@ export function updateThrownSpear(dt) {
     }
   }
 
+  // Check impact against remote multiplayer players (server authorizes damage)
+  if (refs.mp && refs.mp.isActive()) {
+    const mpTargets = refs.mp.getTargets();
+    for (let t = 0; t < mpTargets.length; t++) {
+      const target = mpTargets[t];
+      const tPos = target.group.position;
+      const bodyMid = new THREE.Vector3(
+        tPos.x,
+        Math.max(tPos.y + 0.25, Math.min(tPos.y + target.height, sp.pos.y)),
+        tPos.z
+      );
+      const closest = closestPointOnSegment(prevPos, sp.pos, bodyMid);
+      const horizDist = Math.hypot(closest.x - tPos.x, closest.z - tPos.z);
+      if (horizDist <= target.radius + 0.3 && closest.y >= tPos.y - 0.1 && closest.y <= tPos.y + target.height + 0.25) {
+        refs.mp.onProjectileHit(target.id, "spear", false);
+        sp.pos.set(tPos.x, getTerrainHeight(tPos.x, tPos.z) + 0.25, tPos.z);
+        sp.mesh.position.copy(sp.pos);
+        sp.mesh.rotation.set(0.35, 0.4, 0.2);
+        sp.stuck = true;
+        sp.beacon.position.set(sp.pos.x, getTerrainHeight(sp.pos.x, sp.pos.z) + 0.08, sp.pos.z);
+        sp.beacon.visible = true;
+        return;
+      }
+    }
+  }
+
   // Clamp inside playable world so spear is always retrievable
   const distCenter = Math.hypot(sp.pos.x, sp.pos.z);
   if (distCenter > CONFIG.playableRadius - 1.5) {
@@ -928,10 +1041,30 @@ export function getCameraAimPoint() {
     }
   }
 
+  if (refs.mp && refs.mp.isActive()) {
+    const mpTargets = refs.mp.getTargets();
+    for (let t = 0; t < mpTargets.length; t++) {
+      const target = mpTargets[t];
+      const center = new THREE.Vector3(
+        target.group.position.x,
+        target.group.position.y + target.headOffsetY * 0.65,
+        target.group.position.z
+      );
+      const toCenter = center.clone().sub(rayOrigin);
+      const proj = toCenter.dot(rayDir);
+      if (proj > 1.5 && proj < bestT) {
+        const perpSq = toCenter.lengthSq() - proj * proj;
+        if (perpSq <= target.radius * target.radius * 2.1) {
+          bestT = proj;
+        }
+      }
+    }
+  }
+
   return rayOrigin.addScaledVector(rayDir, bestT);
 }
 
-export function spawnArrowProjectile(originPos, velocity, isFromPlayer) {
+export function spawnArrowProjectile(originPos, velocity, isFromPlayer, isRemoteVisual) {
   const mesh = buildArrowMesh(!isFromPlayer);
   mesh.position.copy(originPos);
   const up = new THREE.Vector3(0, 1, 0);
@@ -945,9 +1078,14 @@ export function spawnArrowProjectile(originPos, velocity, isFromPlayer) {
     vel: velocity.clone(),
     originPos: originPos.clone(),
     isFromPlayer: isFromPlayer,
+    isRemoteVisual: Boolean(isRemoteVisual),
     stuck: false,
     life: 0
   });
+
+  if (isFromPlayer && !isRemoteVisual && refs.mp && refs.mp.isActive()) {
+    refs.mp.onProjectileFx("arrow", originPos, velocity);
+  }
 }
 
 export function tryShootArrow() {
@@ -1038,7 +1176,7 @@ export function updateArrows(dt) {
 
     let consumed = false;
 
-    if (ar.isFromPlayer) {
+    if (ar.isFromPlayer && !ar.isRemoteVisual) {
       // Check against all living enemies (Headshot sphere first, then body)
       for (let e = 0; e < refs.enemies.length; e++) {
         const en = refs.enemies[e];
@@ -1079,7 +1217,39 @@ export function updateArrows(dt) {
           break;
         }
       }
-    } else if (!gameState.isDead) {
+
+      // Check against remote multiplayer players (server decides damage)
+      if (!consumed && refs.mp && refs.mp.isActive()) {
+        const mpTargets = refs.mp.getTargets();
+        for (let t = 0; t < mpTargets.length; t++) {
+          const target = mpTargets[t];
+          const tPos = target.group.position;
+          const headCenter = new THREE.Vector3(tPos.x, tPos.y + target.headOffsetY, tPos.z);
+          const closestHead = closestPointOnSegment(prevPos, ar.pos, headCenter);
+          if (closestHead.distanceTo(headCenter) <= target.headRadius * 1.4) {
+            refs.mp.onProjectileHit(target.id, "arrow", true);
+            refs.scene.remove(ar.mesh);
+            refs.arrowsInFlight.splice(i, 1);
+            consumed = true;
+            break;
+          }
+          const bodyMid = new THREE.Vector3(
+            tPos.x,
+            Math.max(tPos.y + 0.25, Math.min(tPos.y + target.headOffsetY - 0.15, ar.pos.y)),
+            tPos.z
+          );
+          const closestBody = closestPointOnSegment(prevPos, ar.pos, bodyMid);
+          const horizDist = Math.hypot(closestBody.x - tPos.x, closestBody.z - tPos.z);
+          if (horizDist <= target.radius + 0.2 && closestBody.y >= tPos.y - 0.05 && closestBody.y <= tPos.y + target.headOffsetY + 0.1) {
+            refs.mp.onProjectileHit(target.id, "arrow", false);
+            refs.scene.remove(ar.mesh);
+            refs.arrowsInFlight.splice(i, 1);
+            consumed = true;
+            break;
+          }
+        }
+      }
+    } else if (!ar.isFromPlayer && !gameState.isDead) {
       // Enemy arrow vs Player
       const pPos = refs.playerGroup.position;
       const chestCenter = new THREE.Vector3(pPos.x, pPos.y + 1.05, pPos.z);
@@ -1088,7 +1258,7 @@ export function updateArrows(dt) {
         const archerDmg = (gameState.gameMode === "survival" && isNightTime())
           ? Math.round(CONFIG.archerArrowDamage * 1.45)
           : CONFIG.archerArrowDamage;
-        damagePlayer(archerDmg, ar.originPos);
+        damagePlayer(archerDmg, ar.originPos, "archer");
         refs.scene.remove(ar.mesh);
         refs.arrowsInFlight.splice(i, 1);
         consumed = true;
@@ -1241,6 +1411,15 @@ export function restartGame() {
 
   closeDialogue();
   toggleInventoryModal(false);
+  if (refs.mp && refs.mp.isActive()) {
+    refs.mp.onPlayerAction("respawn");
+    updateWeaponVisualGlow();
+    updateDayNight(0, true);
+    updateWorldStreaming(true);
+    updateSunShadow();
+    updateHUD();
+    return;
+  }
   resetHorse();
   resetChariot();
   resetBird();
@@ -1254,7 +1433,7 @@ export function restartGame() {
   updateHUD();
 }
 
-export function damagePlayer(amount, attackerPos) {
+export function damagePlayer(amount, attackerPos, enemyKind) {
   if (gameState.isDead) return;
 
   // Invulnerability frames during dodge roll
@@ -1275,6 +1454,34 @@ export function damagePlayer(amount, attackerPos) {
     Math.cos(refs.playerGroup.rotation.y)
   );
   const facingDot = playerForward.dot(toAttacker);
+
+  // In multiplayer, server authorizes & broadcasts all HP/damage changes
+  if (refs.mp && refs.mp.isActive()) {
+    let guardBroken = false;
+    const frontalBlock = gameState.isBlocking && facingDot > -0.25;
+    if (frontalBlock) {
+      if (gameState.stamina >= CONFIG.blockStaminaCost) {
+        gameState.stamina -= CONFIG.blockStaminaCost;
+        gameState.staminaRegenTimer = CONFIG.staminaRegenDelay;
+      } else {
+        gameState.stamina = 0;
+        gameState.lowStaminaFlashTimer = 0.45;
+        gameState.isBlocking = false;
+        guardBroken = true;
+      }
+    }
+    refs.mp.onPveHit({
+      enemyKind: enemyKind || "guardian",
+      isNight: gameState.gameMode === "survival" && isNightTime(),
+      isRolling: false,
+      isBlocking: gameState.isBlocking,
+      frontalBlock: frontalBlock,
+      guardBroken: guardBroken,
+      knockX: -toAttacker.x,
+      knockZ: -toAttacker.z
+    });
+    return;
+  }
 
   // Shield block check (must be blocking and facing generally toward attacker)
   if (gameState.isBlocking && facingDot > -0.25) {
@@ -1355,6 +1562,28 @@ export function checkPlayerMeleeHit() {
     if (dot >= spec.arcDot || dist < 1.45) {
       gameState.attackHitIds.push(i);
       damageEnemy(en, spec.damage, spec.isHeavy, pPos, false);
+    }
+  }
+
+  // Check melee hits against remote multiplayer players (server authorizes damage)
+  if (refs.mp && refs.mp.isActive()) {
+    const mpTargets = refs.mp.getTargets();
+    for (let t = 0; t < mpTargets.length; t++) {
+      const target = mpTargets[t];
+      const hitKey = "mp_" + target.id;
+      if (gameState.attackHitIds.indexOf(hitKey) !== -1) continue;
+
+      const tPos = target.group.position;
+      const toTarget = new THREE.Vector3(tPos.x - pPos.x, 0, tPos.z - pPos.z);
+      const dist = toTarget.length();
+      if (dist > reach || Math.abs(pPos.y - tPos.y) > maxVertDiff) continue;
+
+      const dir = dist > 0.001 ? toTarget.clone().divideScalar(dist) : playerForward;
+      const dot = playerForward.dot(dir);
+      if (dot >= spec.arcDot || dist < 1.55) {
+        gameState.attackHitIds.push(hitKey);
+        refs.mp.onMeleeHit(target.id, gameState.weapon, gameState.attackType);
+      }
     }
   }
 }

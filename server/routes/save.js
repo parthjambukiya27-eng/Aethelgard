@@ -185,7 +185,7 @@ export function createSaveRouter({
       const saved = await SaveModel.findOneAndUpdate(
         { userId: ownerId, mode },
         { $set: updateFields },
-        { new: true, upsert: true, runValidators: true }
+        { returnDocument: "after", upsert: true, runValidators: true }
       );
 
       if (saved && String(saved.userId) !== String(ownerId)) {

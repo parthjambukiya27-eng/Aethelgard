@@ -135,6 +135,7 @@
       <li><kbd>P</kbd> / <kbd>L</kbd> — Save / Load Mode Data (MongoDB)</li>
       <li><kbd>O</kbd> — Advance Time (+3h Day/Night)</li>
       <li><kbd>M</kbd> — Toggle Minimap Zoom (Local / World)</li>
+      <li><kbd>Enter</kbd> — Open / Send Room Chat (Multiplayer)</li>
       <li><kbd>B</kbd> — Pause Menu</li>
       <li><kbd>H</kbd> — Show / Hide Controls</li>
     </ul>
@@ -151,6 +152,7 @@
     <div class="compass-badges">
       <div id="region-badge">Ancient Courtyard</div>
       <div id="time-badge">DAY 09:00</div>
+      <div id="mp-room-badge" class="hidden">CO-OP ROOM</div>
     </div>
   </div>
 
@@ -191,6 +193,16 @@
   </div>
 
   <div id="enemy-hud-layer"></div>
+  <div id="mp-nameplate-layer"></div>
+
+  <div id="mp-chat-box" class="hidden">
+    <div class="mp-chat-header">ROOM CHAT [Enter]</div>
+    <div id="mp-chat-messages"></div>
+    <form id="mp-chat-form" autocomplete="off">
+      <input id="mp-chat-input" type="text" maxlength="200" placeholder="Press Enter to chat..." />
+      <button type="submit" class="dlg-btn">Send</button>
+    </form>
+  </div>
 
   <div id="combat-toast" class="hidden"></div>
 
@@ -303,6 +315,19 @@
             <button id="start-survival-continue-btn" type="button" class="dlg-btn hidden">Continue Survival</button>
           </div>
           <div id="survival-save-meta" class="mode-save-meta">No cloud save yet</div>
+
+          <div id="mp-lobby-box" class="mp-lobby-box">
+            <div class="mp-lobby-title">MULTIPLAYER ROOM (UP TO 4 PLAYERS)</div>
+            <div id="mp-auth-required" class="mp-auth-note">Log in (/login) required to Host or Join a room.</div>
+            <div id="mp-lobby-controls" class="mp-lobby-controls hidden">
+              <div class="mp-lobby-row">
+                <button id="mp-host-btn" type="button" class="dlg-btn">Host Room</button>
+                <input id="mp-join-code" type="text" maxlength="8" placeholder="ROOM CODE" />
+                <button id="mp-join-btn" type="button" class="dlg-btn">Join</button>
+              </div>
+            </div>
+            <div id="mp-lobby-status" class="mp-lobby-status"></div>
+          </div>
         </div>
       </div>
 
@@ -391,6 +416,15 @@
         <button id="pause-load-btn" type="button" class="dlg-btn">Load Saved Game [L]</button>
         <button id="pause-title-btn" type="button" class="dlg-btn danger">Switch Mode / Start Menu</button>
       </div>
+      <div id="pause-mp-section" class="mp-pause-section hidden">
+        <div id="pause-mp-room-badge" class="mp-pause-status"></div>
+        <div class="mp-lobby-row">
+          <button id="pause-mp-host-btn" type="button" class="dlg-btn">Host Room</button>
+          <input id="pause-mp-join-code" type="text" maxlength="8" placeholder="ROOM CODE" />
+          <button id="pause-mp-join-btn" type="button" class="dlg-btn">Join</button>
+          <button id="pause-mp-leave-btn" type="button" class="dlg-btn danger hidden">Leave Room</button>
+        </div>
+      </div>
       <div class="gfx-bar">
         <span class="gfx-label">GRAPHICS:</span>
         <button type="button" class="gfx-btn" data-gfx="low">Low</button>
@@ -428,6 +462,7 @@
        7. SCRIPTS (CDN THREE.JS + MODULAR CLIENT CODE)
        ======================================================================= -->
   <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+  <script src="/socket.io/socket.io.js"></script>
   <script type="module" src="./js/main.js"></script>
 </body>
 </html>

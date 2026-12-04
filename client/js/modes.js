@@ -371,10 +371,15 @@ export function eatSurvivalRation() {
   }
   gameState.survival.rations -= 1;
   gameState.survival.hunger = Math.min(100, gameState.survival.hunger + 42);
-  gameState.health = Math.min(CONFIG.maxHealth, gameState.health + 15);
+  if (refs.mp && refs.mp.isActive()) {
+    refs.mp.onPlayerAction("eat_ration");
+    showCombatToast("Ate Ration! (+42 Hunger, Healing via Server)", 1.5);
+  } else {
+    gameState.health = Math.min(CONFIG.maxHealth, gameState.health + 15);
+    showCombatToast("Ate Ration! (+42 Hunger, +15 HP)", 1.5);
+  }
   SoundFX.pickup(false);
   spawnImpactSparks(refs.playerGroup.position.clone().add(new THREE.Vector3(0, 1.2, 0)), 0x8ef582, 10);
-  showCombatToast("Ate Ration! (+42 Hunger, +15 HP)", 1.5);
   if (gameState.survivalModalOpen) renderSurvivalModal();
   return true;
 }
@@ -399,7 +404,11 @@ export function craftSurvivalItem(recipeId) {
     gameState.birdFuelShowTimer = 3.0;
     showCombatToast("Crafted +50 Bird Fuel!", 1.4);
   } else if (recipeId === "tonic") {
-    gameState.health = CONFIG.maxHealth;
+    if (refs.mp && refs.mp.isActive()) {
+      refs.mp.onPlayerAction("drink_tonic");
+    } else {
+      gameState.health = CONFIG.maxHealth;
+    }
     gameState.stamina = CONFIG.maxStamina;
     gameState.survival.hunger = Math.min(100, gameState.survival.hunger + 25);
     showCombatToast("Drank Vitality Tonic! (Full HP/Stam, +25 Hunger)", 1.7);
@@ -410,7 +419,7 @@ export function craftSurvivalItem(recipeId) {
   if (gameState.inventoryOpen && modeHooks.onInventoryRefresh) modeHooks.onInventoryRefresh();
 }
 
-function spawnCampStructureMesh(struct) {
+export function spawnCampStructureMesh(struct) {
   if (!refs.scene) return;
   const group = new THREE.Group();
   group.position.set(struct.x, struct.y, struct.z);
@@ -569,6 +578,7 @@ export function buildCampStructure(kind) {
   const struct = { kind: kind, x: bx, y: by, z: bz, yaw: yaw };
   gameState.survival.campStructures.push(struct);
   spawnCampStructureMesh(struct);
+  if (refs.mp && refs.mp.isActive()) refs.mp.onCampBuilt(struct);
 
   SoundFX.questComplete();
   spawnImpactSparks(new THREE.Vector3(bx, by + 1.0, bz), 0xffc663, 18);
@@ -602,7 +612,11 @@ export function restAtCamp() {
     gameState.survival.rations -= 1;
     gameState.survival.hunger = Math.min(100, gameState.survival.hunger + 35);
   }
-  gameState.health = Math.min(CONFIG.maxHealth, gameState.health + 45);
+  if (refs.mp && refs.mp.isActive()) {
+    refs.mp.onPlayerAction("rest_camp");
+  } else {
+    gameState.health = Math.min(CONFIG.maxHealth, gameState.health + 45);
+  }
   gameState.stamina = CONFIG.maxStamina;
   if (isNightTime()) {
     gameState.survival.daysSurvived += 1;
@@ -618,6 +632,8 @@ export function restAtCamp() {
 }
 
 let starvationWarnCooldown = 0;
+let mpCampfireTimer = 0;
+let mpStarveTimer = 0;
 
 export function updateSurvivalMode(dt) {
   // Animate placed campfires subtly
@@ -646,8 +662,19 @@ export function updateSurvivalMode(dt) {
   const nearFire = isNearCampStructure(["campfire"]);
   const nearTent = isNearCampStructure(["tent"]);
 
+  const mpActive = Boolean(refs.mp && refs.mp.isActive());
   if (nearFire && gameState.health < CONFIG.maxHealth) {
-    gameState.health = Math.min(CONFIG.maxHealth, gameState.health + 3.5 * dt);
+    if (mpActive) {
+      mpCampfireTimer += dt;
+      if (mpCampfireTimer >= 1.0) {
+        mpCampfireTimer = 0;
+        refs.mp.onPlayerAction("campfire_tick");
+      }
+    } else {
+      gameState.health = Math.min(CONFIG.maxHealth, gameState.health + 3.5 * dt);
+    }
+  } else {
+    mpCampfireTimer = 0;
   }
 
   const isExerting = gameState.actionLabel === "SPRINTING" || gameState.actionLabel === "GALLOPING" || gameState.attackType;
@@ -659,7 +686,15 @@ export function updateSurvivalMode(dt) {
   starvationWarnCooldown = Math.max(0, starvationWarnCooldown - dt);
   if (gameState.survival.hunger <= 0) {
     if (gameState.health > 1) {
-      gameState.health = Math.max(1, gameState.health - 2.0 * dt);
+      if (mpActive) {
+        mpStarveTimer += dt;
+        if (mpStarveTimer >= 1.0) {
+          mpStarveTimer = 0;
+          refs.mp.onPlayerAction("starvation_tick");
+        }
+      } else {
+        gameState.health = Math.max(1, gameState.health - 2.0 * dt);
+      }
     }
     if (starvationWarnCooldown <= 0) {
       starvationWarnCooldown = 7.5;

@@ -10,10 +10,11 @@ import { createCharacter, updateArrows, updateThrownSpear, updateCamera, updateP
 import { initAmbientMotes, updateAmbientMotes, updateEffects } from "./effects.js";
 import { createEnemies, updateEnemies } from "./enemies.js";
 import { createHorse, createChariot, createBird, createFuelCrystals, updateHorse, updateChariotIdle, updateBirdIdle, updateFuelCrystals, getChariotDriverPosition, getBirdSeatPosition } from "./mounts.js";
-import { createCollectables, createVillagers, updateCollectables, updateVillagers, updateMainStory, updateAutoSaveAndCheckpoints, setupPhase9UIButtons, setupPhase10Menus, loadGraphicsAndAudioPrefs, setupPhase11Settings, applyGraphicsSettings } from "./worldLife.js";
+import { createCollectables, createVillagers, updateCollectables, updateVillagers, updateMainStory, updateAutoSaveAndCheckpoints, setupPhase9UIButtons, setupPhase10Menus, loadGraphicsAndAudioPrefs, setupPhase11Settings, applyGraphicsSettings, startNewMode } from "./worldLife.js";
 import { hudRefs, initCompass, initMinimapBackground, setupInputAndCamera, updateHUD } from "./ui.js";
 import { initAccountBar } from "./authClient.js";
 import { updateSurvivalMode, setupModeOverlaysUI } from "./modes.js";
+import { initMultiplayer, updateMultiplayer, registerMultiplayerHooks } from "./multiplayer.js";
 
 setupErrorDisplay();
 
@@ -57,6 +58,7 @@ function animate() {
   }
 
   if (gameState.screenMode === "paused" || gameState.screenMode === "ending") {
+    updateMultiplayer(dt);
     refs.minimapTimer = 0;
     updateHUD();
     refs.renderer.render(refs.scene, refs.camera);
@@ -76,6 +78,7 @@ function animate() {
   updateWildlife(dt);
   updateWaystones();
   updateEnemies(dt);
+  updateMultiplayer(dt);
   updateMainStory();
   updateSurvivalMode(dt);
   updateAutoSaveAndCheckpoints(dt);
@@ -137,6 +140,10 @@ function init() {
     setupModeOverlaysUI();
     setupFastTravelUI();
     initAccountBar();
+    registerMultiplayerHooks({
+      onStartSurvivalRoom: function () { startNewMode("survival"); }
+    });
+    initMultiplayer();
     applyGraphicsSettings(gameState.graphicsQuality, true);
     updateWeaponVisualGlow();
     updateWorldStreaming(true);

@@ -3,7 +3,7 @@
 // River Bridges, Frontier Towns, Caves, Temples, Ruins, Waystones & Wilderness.
 // All built using pooled meshes/groups & shared geometries/materials.
 // ============================================================================
-import { CONFIG, FAST_TRAVEL_WAYSTONES, WORLD_REGIONS } from "./config.js";
+import { CONFIG, FAST_TRAVEL_WAYSTONES, WORLD_REGIONS, WORLD_ROADS } from "./config.js";
 import { refs } from "./state.js";
 import {
   getTerrainHeight,
@@ -162,17 +162,40 @@ function buildTemple(x, z, style) {
     base2.scale.set(15, 0.55, 15);
     g.add(base2);
 
-    // Perimeter temple columns
+    // Stepped Ziggurat / Temple front entrance stairway
+    for (let st = 0; st < 4; st++) {
+      const step = acquirePooledMesh("box", stoneKey, true, true);
+      step.position.set(0, 0.25 + st * 0.3, 11.8 - st * 1.15);
+      step.scale.set(6.4, 0.45, 1.3);
+      g.add(step);
+    }
+
+    // Perimeter temple columns (Minoan inverted-taper terracotta columns for Moonlight Temple)
     const colOffsets = [
       [-6.5, -6.5], [0, -6.5], [6.5, -6.5],
       [-6.5, 0], [6.5, 0],
       [-6.5, 6.5], [6.5, 6.5]
     ];
     colOffsets.forEach(function (pt) {
-      const col = acquirePooledMesh("cyl12", stoneKey, true, true);
-      col.position.set(pt[0], 4.2, pt[1]);
-      col.scale.set(1.2, 6.2, 1.2);
-      g.add(col);
+      if (isMoon) {
+        const plinth = acquirePooledMesh("box", "darkStone", true, true);
+        plinth.position.set(pt[0], 1.38, pt[1]);
+        plinth.scale.set(1.5, 0.35, 1.5);
+        g.add(plinth);
+        const col = acquirePooledMesh("cylInv", "terracotta", true, true);
+        col.position.set(pt[0], 4.35, pt[1]);
+        col.scale.set(1.25, 5.7, 1.25);
+        g.add(col);
+        const cushion = acquirePooledMesh("box", "darkStone", true, false);
+        cushion.position.set(pt[0], 7.35, pt[1]);
+        cushion.scale.set(1.7, 0.45, 1.7);
+        g.add(cushion);
+      } else {
+        const col = acquirePooledMesh("cyl12", stoneKey, true, true);
+        col.position.set(pt[0], 4.2, pt[1]);
+        col.scale.set(1.2, 6.2, 1.2);
+        g.add(col);
+      }
       ctx.addCylCol(x + pt[0], z + pt[1], 0.72, baseY + 1.2, baseY + 7.5);
     });
 
@@ -234,6 +257,97 @@ function buildWaystone(ws) {
   });
 }
 
+function buildAqueductArcade(x, z, yaw, arches, matKey) {
+  registerChunkBuilder(x, z, function (ctx) {
+    const baseY = getTerrainHeight(x, z) - 0.3;
+    const g = acquirePooledGroup();
+    g.position.set(x, baseY, z);
+    g.rotation.y = yaw;
+    const spacing = 5.4;
+    const totalW = arches * spacing;
+
+    for (let i = 0; i <= arches; i++) {
+      const lx = -totalW / 2 + i * spacing;
+      const h = i === arches ? 3.2 : 5.6; // End pier partially crumbled
+      const pier = acquirePooledMesh("box", matKey, true, true);
+      pier.position.set(lx, h / 2, 0);
+      pier.scale.set(1.4, h, 1.6);
+      g.add(pier);
+
+      const wx = x + lx * Math.cos(yaw);
+      const wz = z - lx * Math.sin(yaw);
+      ctx.addBoxCol(wx, wz, 1.5, 1.5, baseY, baseY + h);
+    }
+
+    // Channel span across intact arches
+    const intactLen = Math.max(4, (arches - 1) * spacing);
+    const channel = acquirePooledMesh("box", "darkStone", true, true);
+    channel.position.set(-spacing / 2, 5.9, 0);
+    channel.scale.set(intactLen + 1.4, 1.1, 1.9);
+    g.add(channel);
+
+    ctx.addObj(g);
+  });
+}
+
+function buildRuinedCartVignette(x, z, yaw) {
+  registerChunkBuilder(x, z, function (ctx) {
+    const baseY = getTerrainHeight(x, z) - 0.05;
+    const g = acquirePooledGroup();
+    g.position.set(x, baseY, z);
+    g.rotation.y = yaw;
+
+    // Overturned merchant cart bed & scattered crates
+    const bed = acquirePooledMesh("box", "timber", true, true);
+    bed.position.set(0, 0.55, 0);
+    bed.rotation.z = 0.34;
+    bed.scale.set(2.2, 0.3, 3.0);
+    g.add(bed);
+
+    const crate1 = acquirePooledMesh("box", "thatch", true, true);
+    crate1.position.set(1.6, 0.35, 0.7);
+    crate1.rotation.y = 0.4;
+    crate1.scale.set(0.75, 0.7, 0.75);
+    g.add(crate1);
+
+    const crate2 = acquirePooledMesh("box", "timber", true, true);
+    crate2.position.set(1.9, 0.28, -0.4);
+    crate2.rotation.y = -0.3;
+    crate2.scale.set(0.6, 0.56, 0.6);
+    g.add(crate2);
+
+    ctx.addObj(g);
+    ctx.addCylCol(x, z, 1.6, baseY, baseY + 1.2);
+  });
+}
+
+function buildRoadCairn(x, z, yaw) {
+  registerChunkBuilder(x, z, function (ctx) {
+    const baseY = getTerrainHeight(x, z) - 0.05;
+    const g = acquirePooledGroup();
+    g.position.set(x, baseY, z);
+    g.rotation.y = yaw;
+
+    const s1 = acquirePooledMesh("rockLow", "stone", true, true);
+    s1.position.y = 0.35;
+    s1.scale.set(0.55, 0.4, 0.55);
+    g.add(s1);
+
+    const s2 = acquirePooledMesh("rockLow", "darkStone", true, true);
+    s2.position.y = 0.82;
+    s2.scale.set(0.38, 0.32, 0.38);
+    g.add(s2);
+
+    const pointer = acquirePooledMesh("box", "lantern", false, false);
+    pointer.position.set(0, 1.15, 0.14);
+    pointer.scale.set(0.18, 0.18, 0.5);
+    g.add(pointer);
+
+    ctx.addObj(g);
+    ctx.addCylCol(x, z, 0.6, baseY, baseY + 1.3);
+  });
+}
+
 function buildRuinCluster(x, z, seed) {
   WorldBuilders.buildArchway(x, z);
   WorldBuilders.buildObelisk(x + 9, z - 8, 6.2);
@@ -241,6 +355,8 @@ function buildRuinCluster(x, z, seed) {
   WorldBuilders.buildPillar(x + 7, z + 6, 2.4, 0.72);
   WorldBuilders.buildStoneBlock(x - 10, z - 4, 1.8, 2.8, 6.4, seed % 2 === 0 ? "mossStone" : "stone");
   WorldBuilders.buildStoneBlock(x + 2, z + 11, 6.2, 2.2, 1.6, "darkStone");
+  buildAqueductArcade(x - 16, z + 14, (seed * 0.7) % Math.PI, 3, seed % 2 === 0 ? "mossStone" : "stone");
+  buildRuinedCartVignette(x + 12, z + 10, seed * 0.9);
 }
 
 function setupWildernessStreaming() {
@@ -446,6 +562,24 @@ export function createExpandedWorld() {
     };
   });
 
-  // 8. Procedural deterministic outer wilderness chunks (reuses pooled meshes/groups)
+  // 8. Roadside Stone Cairn Mileposts along roads for horizon breadcrumbing
+  WORLD_ROADS.forEach(function (rd) {
+    const dx = rd[2] - rd[0];
+    const dz = rd[3] - rd[1];
+    const len = Math.hypot(dx, dz);
+    if (len < 35) return;
+    const yaw = Math.atan2(dx, dz);
+    const nx = -dz / len;
+    const nz = dx / len;
+    [0.35, 0.68].forEach(function (t) {
+      const cx = rd[0] + dx * t + nx * 4.5;
+      const cz = rd[1] + dz * t + nz * 4.5;
+      if (getRiverInfo(cx, cz).dist > 11) {
+        buildRoadCairn(cx, cz, yaw);
+      }
+    });
+  });
+
+  // 9. Procedural deterministic outer wilderness chunks (reuses pooled meshes/groups)
   setupWildernessStreaming();
 }
