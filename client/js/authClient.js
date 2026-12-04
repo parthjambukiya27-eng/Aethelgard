@@ -3,6 +3,7 @@
 // Syncs Start & Pause menus with /api/auth/me and /api/save per mode.
 // ============================================================================
 import { gameState } from "./state.js";
+import { apiUrl, getFetchCredentials } from "./apiConfig.js";
 
 export const authSession = {
   checked: false,
@@ -141,7 +142,7 @@ export async function refreshCloudSaveStatus() {
     return;
   }
   try {
-    const res = await fetch("/api/save", { credentials: "same-origin" });
+    const res = await fetch(apiUrl("/api/save"), { credentials: getFetchCredentials() });
     if (res.ok) {
       const saveData = await res.json();
       if (saveData && saveData.modes) {
@@ -170,7 +171,7 @@ export async function initAccountBar() {
   const pauseBar = document.getElementById("pause-account-bar");
 
   try {
-    const res = await fetch("/api/auth/me", { credentials: "same-origin" });
+    const res = await fetch(apiUrl("/api/auth/me"), { credentials: getFetchCredentials() });
     if (!res.ok) throw new Error("Failed auth status request");
     const data = await res.json();
 

@@ -5,6 +5,7 @@
 import { CONFIG } from "./config.js";
 import { gameState, refs } from "./state.js";
 import { authSession } from "./authClient.js";
+import { getBackendBaseUrl } from "./apiConfig.js";
 import { SoundFX } from "./audio.js";
 import { getTerrainHeight, updateDayNight, resolveEntityCollisions } from "./world.js";
 import { spawnImpactSparks, spawnSlashArc, showCombatToast, triggerCameraShake } from "./effects.js";
@@ -573,10 +574,30 @@ function attachSocketListeners(socket) {
   });
 }
 
+function ensureSocketIoScript() {
+  if (typeof window.io === "function") return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const src = getBackendBaseUrl() + "/socket.io/socket.io.js";
+    const existing = Array.from(document.getElementsByTagName("script")).find((el) => el.src && el.src.endsWith("/socket.io/socket.io.js"));
+    if (existing) {
+      if (typeof window.io === "function") return resolve();
+      existing.addEventListener("load", () => resolve(), { once: true });
+      existing.addEventListener("error", () => reject(new Error("Socket.IO client script failed to load.")), { once: true });
+      return;
+    }
+    const script = document.createElement("script");
+    script.src = src;
+    script.onload = () => resolve();
+    script.onerror = () => reject(new Error("Socket.IO client script failed to load from backend."));
+    document.head.appendChild(script);
+  });
+}
+
 export async function ensureSocketConnected() {
   if (!authSession.authenticated) {
     throw new Error("Please log in (/login) to use Survival Multiplayer.");
   }
+  await ensureSocketIoScript();
   if (typeof window.io !== "function") {
     throw new Error("Socket.IO client script did not load.");
   }
@@ -585,7 +606,8 @@ export async function ensureSocketConnected() {
   }
 
   if (!mpState.socket) {
-    mpState.socket = window.io({ withCredentials: true, autoConnect: true });
+    const backendBase = getBackendBaseUrl();
+    mpState.socket = window.io(backendBase || undefined, { withCredentials: true, autoConnect: true });
     attachSocketListeners(mpState.socket);
   } else if (!mpState.socket.connected) {
     mpState.socket.connect();

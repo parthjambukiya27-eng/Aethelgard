@@ -42,12 +42,39 @@ if (!sessionSecret || sessionSecret.length < 32 || sessionSecret.includes("repla
   console.warn("[Session] SESSION_SECRET missing or weak in .env; generated a temporary runtime secret.");
 }
 
-// Security response headers (compatible with Three.js CDN script)
+const VERCEL_PROJECT_ORIGIN_RE = /^https:\/\/aethelgard(-[a-z0-9-]+)?\.vercel\.app$/i;
+const EXTRA_ORIGINS = new Set(
+  String(process.env.CLIENT_ORIGIN || "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean)
+);
+
+function isAllowedCrossOrigin(origin) {
+  if (!origin || typeof origin !== "string") return false;
+  if (origin === "https://aethelgard-jb.vercel.app") return true;
+  if (VERCEL_PROJECT_ORIGIN_RE.test(origin)) return true;
+  return EXTRA_ORIGINS.has(origin);
+}
+
+// Security response headers & cross-origin support for Vercel -> Render
 app.use((req, res, next) => {
   res.setHeader("X-Content-Type-Options", "nosniff");
   res.setHeader("X-Frame-Options", "DENY");
   res.setHeader("Referrer-Policy", "same-origin");
-  next();
+
+  const origin = req.headers && req.headers.origin;
+  if (origin && isAllowedCrossOrigin(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Access-Control-Allow-Credentials", "true");
+    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
+    res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+    res.setHeader("Vary", "Origin");
+    if (req.method === "OPTIONS") {
+      return res.sendStatus(204);
+    }
+  }
+  return next();
 });
 
 // Strict JSON body parsing (16 KB limit)
@@ -67,7 +94,7 @@ const sessionConfig = {
   saveUninitialized: false,
   cookie: {
     httpOnly: true,
-    sameSite: "lax",
+    sameSite: isSecureCookie ? "none" : "lax",
     secure: isSecureCookie,
     maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
   }
@@ -89,6 +116,7 @@ function isSameOriginRequest(req) {
   const host = req.headers && req.headers.host;
   const origin = req.headers && req.headers.origin;
   if (!origin) return true;
+  if (isAllowedCrossOrigin(origin)) return true;
   if (!host) return false;
   try {
     return new URL(origin).host === host;
@@ -151,7 +179,11 @@ app.get("*", (req, res) => {
 const httpServer = http.createServer(app);
 const io = new SocketIOServer(httpServer, {
   cors: {
-    origin: false
+    origin: (origin, cb) => {
+      if (!origin || isAllowedCrossOrigin(origin)) return cb(null, true);
+      return cb(null, false);
+    },
+    credentials: true
   },
   allowRequest: (req, cb) => {
     if (!isSameOriginRequest(req)) {

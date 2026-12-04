@@ -224,7 +224,7 @@ router.post("/logout", (req, res) => {
   const clearOpts = {
     path: "/",
     httpOnly: true,
-    sameSite: "lax",
+    sameSite: isSecure ? "none" : "lax",
     secure: isSecure
   };
 

@@ -10,6 +10,7 @@ import { setActiveWeapon, restartGame, getWeaponUpgradeMults, updateWeaponVisual
 import { turnToward } from "./enemies.js";
 import { hudRefs } from "./ui.js";
 import { authSession, setCloudSavePresence, updateSaveButtonsAvailability } from "./authClient.js";
+import { apiUrl, getFetchCredentials } from "./apiConfig.js";
 import {
   registerModeHooks,
   playCutscene,
@@ -1024,10 +1025,10 @@ export async function saveGameToCloud(options) {
   refs.saveInFlight = true;
   try {
     const payload = buildCloudSavePayload(reason);
-    const res = await fetch("/api/save", {
+    const res = await fetch(apiUrl("/api/save"), {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      credentials: "same-origin",
+      credentials: getFetchCredentials(),
       body: JSON.stringify(payload)
     });
     const data = await res.json();
@@ -1137,7 +1138,7 @@ export async function loadGameFromCloud(requestedMode, isStartup) {
   }
 
   try {
-    const res = await fetch("/api/save?mode=" + encodeURIComponent(mode), { credentials: "same-origin" });
+    const res = await fetch(apiUrl("/api/save?mode=" + encodeURIComponent(mode)), { credentials: getFetchCredentials() });
     const result = await res.json();
 
     if (res.status === 401) {
@@ -1329,9 +1330,9 @@ export async function clearSavedGame() {
   }
   const mode = gameState.gameMode === "survival" ? "survival" : "story";
   try {
-    const res = await fetch("/api/save?mode=" + encodeURIComponent(mode), {
+    const res = await fetch(apiUrl("/api/save?mode=" + encodeURIComponent(mode)), {
       method: "DELETE",
-      credentials: "same-origin"
+      credentials: getFetchCredentials()
     });
     const data = await res.json();
     if (!res.ok || !data.ok) {

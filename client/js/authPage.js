@@ -2,6 +2,8 @@
 // CLIENT AUTH PAGES CONTROLLER (/client/js/authPage.js)
 // Handles Register, Login, and Logout page interactions & validation.
 // ============================================================================
+import { apiUrl, getFetchCredentials } from "./apiConfig.js";
+
 const USERNAME_RE = /^[a-zA-Z0-9_-]{3,24}$/;
 const EMAIL_RE = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/;
 
@@ -20,7 +22,7 @@ function hideBanner() {
 }
 
 async function fetchAuthState() {
-  const res = await fetch("/api/auth/me", { credentials: "same-origin" });
+  const res = await fetch(apiUrl("/api/auth/me"), { credentials: getFetchCredentials() });
   return res.json();
 }
 
@@ -77,10 +79,10 @@ async function handleRegisterPage() {
     submitBtn.textContent = "Creating Account...";
 
     try {
-      const res = await fetch("/api/auth/register", {
+      const res = await fetch(apiUrl("/api/auth/register"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        credentials: "same-origin",
+        credentials: getFetchCredentials(),
         body: JSON.stringify({ username, email, password, confirmPassword })
       });
       const data = await res.json();
@@ -146,10 +148,10 @@ async function handleLoginPage() {
     submitBtn.textContent = "Signing In...";
 
     try {
-      const res = await fetch("/api/auth/login", {
+      const res = await fetch(apiUrl("/api/auth/login"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        credentials: "same-origin",
+        credentials: getFetchCredentials(),
         body: JSON.stringify({ identifier, password })
       });
       const data = await res.json();
@@ -178,9 +180,9 @@ async function performLogout() {
   if (retryBtn) retryBtn.disabled = true;
 
   try {
-    const res = await fetch("/api/auth/logout", {
+    const res = await fetch(apiUrl("/api/auth/logout"), {
       method: "POST",
-      credentials: "same-origin"
+      credentials: getFetchCredentials()
     });
     const data = await res.json();
     if (res.ok && data.ok) {
