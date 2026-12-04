@@ -4,6 +4,7 @@
 import { CONFIG, MATERIAL_INFO, WORLD_REGIONS, WORLD_ROADS, WEAPON_STATS, COMPASS_CARDINALS } from "./config.js";
 import { gameState, keys, inputState, camState, refs, STORY_CHAPTERS, QUEST_DEFINITIONS } from "./state.js";
 import { SoundFX } from "./audio.js";
+import { showCombatToast } from "./effects.js";
 import { getTerrainHeight, getRegionWeights, getRegionAt, getRiverInfo, advanceTimeOfDay, smoothstep, isNightTime } from "./world.js";
 import { setActiveWeapon, tryJump, tryDodgeRoll, handlePrimaryAttack, handleSecondaryAttack, tryAttack, tryThrowSpear, isModalOpen, restartGame, getWeaponStatsSummary } from "./player.js";
 import { whistleForHorse, tryMountOrDismount, getChariotDriverPosition } from "./mounts.js";
@@ -769,6 +770,8 @@ export function setupInputAndCamera() {
       const chatInput = document.getElementById("mp-chat-input");
       if (chatInput) {
         e.preventDefault();
+        for (const k in keys) keys[k] = false;
+        inputState.rightMouseDown = false;
         if (document.pointerLockElement && document.exitPointerLock) {
           try { document.exitPointerLock(); } catch (_) {}
         }
@@ -856,7 +859,11 @@ export function setupInputAndCamera() {
       return;
     } else if (code === "KeyO") {
       SoundFX.uiClick();
-      advanceTimeOfDay(3);
+      if (refs.mp && refs.mp.isActive()) {
+        showCombatToast("Time is synchronized in Multiplayer rooms.", 1.5);
+      } else {
+        advanceTimeOfDay(3);
+      }
       return;
     }
 

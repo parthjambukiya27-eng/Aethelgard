@@ -9,9 +9,39 @@ export const MAX_HEALTH = 100;
 const WORLD_LIMIT = 600;
 const ROOM_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
+const MIRA_POS = { x: -95, z: 92 };
+const MIN_STATE_INTERVAL_MS = 32;
+const MIN_PROJ_FX_INTERVAL_MS = 180;
+const MIN_CAMP_INTERVAL_MS = 1200;
+const MIN_ROOM_OP_INTERVAL_MS = 700;
+const MAX_CAMP_PER_PLAYER = 8;
+const MAX_CAMP_PER_ROOM = 32;
+const ROLL_DURATION_MS = 680;
+const ROLL_COOLDOWN_MS = 950;
+const PROJECTILE_TTL_MS = 5500;
+
 const VALID_WEAPONS = new Set(["sword", "bow", "spear", "dualswords"]);
 const VALID_MOUNTS = new Set(["foot", "horse", "chariot", "bird"]);
 const VALID_CAMP_KINDS = new Set(["campfire", "tent", "palisade", "watchtower"]);
+
+const MOUNT_MAX_SPEED = {
+  foot: 16,
+  horse: 24,
+  chariot: 25,
+  bird: 30
+};
+
+const WAYSTONE_HUBS = [
+  [0, 0], [6, 6], [-95, 74], [0, -92], [-95, -78], [76, 62], [112, -96],
+  [215, 22], [-245, 162], [242, 185], [-245, -200], [254, -242], [-186, -165]
+];
+
+function isValidWaystoneDestination(x, z) {
+  for (let i = 0; i < WAYSTONE_HUBS.length; i++) {
+    if (Math.hypot(x - WAYSTONE_HUBS[i][0], z - WAYSTONE_HUBS[i][1]) <= 14) return true;
+  }
+  return false;
+}
 
 const WEAPON_DAMAGE = {
   sword: { light: 20, heavy: 45, arrow: 20, throw: 20, cooldownMs: 240 },
@@ -120,6 +150,17 @@ function makeChatPacket(senderId, username, text, system = false) {
   };
 }
 
+function isNearCampHealSpot(room, player) {
+  for (let i = 0; i < room.campStructures.length; i++) {
+    const s = room.campStructures[i];
+    if (s.kind !== "campfire" && s.kind !== "tent") continue;
+    if (Math.hypot(player.x - s.x, player.z - s.z) <= 11.0 && Math.abs(player.y - s.y) <= 5.0) {
+      return true;
+    }
+  }
+  return false;
+}
+
 export function createMultiplayerController(io) {
   const rooms = new Map();
   const socketToRoom = new Map();
@@ -172,34 +213,47 @@ export function createMultiplayerController(io) {
 
   function createPlayerRecord(socket, room, initial = {}) {
     const user = socket.data.user;
+    const now = Date.now();
     return {
       id: socket.id,
       userId: user.id,
       username: user.username,
       colorIndex: pickNextColorIndex(room),
-      x: clampNum(initial.x, -WORLD_LIMIT, WORLD_LIMIT, 0),
-      y: clampNum(initial.y, -20, 120, 0),
-      z: clampNum(initial.z, -WORLD_LIMIT, WORLD_LIMIT, 0),
+      x: clampNum(initial.x, -12, 12, 0),
+      y: clampNum(initial.y, -20, 40, 0),
+      z: clampNum(initial.z, -12, 12, 0),
       yaw: clampNum(initial.yaw, -Math.PI * 4, Math.PI * 4, Math.PI),
       pitch: clampNum(initial.pitch, -2, 2, 0),
       health: MAX_HEALTH,
       maxHealth: MAX_HEALTH,
       isDead: false,
       weapon: VALID_WEAPONS.has(initial.weapon) ? initial.weapon : "sword",
-      weaponLevel: Math.round(clampNum(initial.weaponLevel, 1, 4, 1)),
+      weaponLevel: 1, // Server-authoritative; cannot be spoofed via client state
       mount: VALID_MOUNTS.has(initial.mount) ? initial.mount : "foot",
       mountSpeed: 0,
       isFlying: false,
       isGrounded: true,
       isRolling: false,
+      rollExpiresAt: 0,
+      lastRollAt: 0,
       isBlocking: false,
       isAiming: false,
       attackType: null,
       attackSeq: 0,
       actionLabel: "IDLE",
+      rations: 3,
+      questHealed: false,
+      campCount: 0,
+      recentProjectiles: [],
+      lastStateAt: now,
+      lastFastTravelAt: 0,
+      lastProjFxAt: 0,
+      lastCampAt: 0,
       lastCombatAt: 0,
       lastPveAt: 0,
       lastHealAt: 0,
+      lastTonicAt: 0,
+      lastCraftAt: 0,
       lastStarveAt: 0,
       lastChatAt: 0
     };
@@ -222,6 +276,7 @@ export function createMultiplayerController(io) {
       return;
     }
     socket.data.user = user;
+    socket.data.lastRoomOpAt = 0;
 
     socket.on("room:create", (payload, ack) => {
       const cb = typeof ack === "function" ? ack : () => {};
@@ -229,6 +284,12 @@ export function createMultiplayerController(io) {
       if (!authedUser) {
         return cb({ ok: false, error: "Only logged-in users can create a room." });
       }
+      const now = Date.now();
+      if (now - socket.data.lastRoomOpAt < MIN_ROOM_OP_INTERVAL_MS) {
+        return cb({ ok: false, error: "Please wait a moment before creating another room." });
+      }
+      socket.data.lastRoomOpAt = now;
+
       if (payload && payload.mode && payload.mode !== "survival") {
         return cb({ ok: false, error: "Multiplayer is available in Survival / Adventure mode only." });
       }
@@ -239,11 +300,11 @@ export function createMultiplayerController(io) {
       const room = {
         code,
         hostId: socket.id,
-        createdAt: Date.now(),
+        createdAt: now,
         timeOfDay: clampNum(payload && payload.timeOfDay, 0, 1, 0.36),
         players: new Map(),
         campStructures: Array.isArray(payload && payload.campStructures)
-          ? payload.campStructures.slice(0, 24).filter((s) => s && VALID_CAMP_KINDS.has(s.kind)).map((s) => ({
+          ? payload.campStructures.slice(0, 12).filter((s) => s && VALID_CAMP_KINDS.has(s.kind)).map((s) => ({
             kind: s.kind,
             x: clampNum(s.x, -WORLD_LIMIT, WORLD_LIMIT, 0),
             y: clampNum(s.y, -20, 120, 0),
@@ -275,6 +336,12 @@ export function createMultiplayerController(io) {
       if (!authedUser) {
         return cb({ ok: false, error: "Only logged-in users can join a room." });
       }
+      const now = Date.now();
+      if (now - socket.data.lastRoomOpAt < MIN_ROOM_OP_INTERVAL_MS) {
+        return cb({ ok: false, error: "Please wait a moment before joining a room." });
+      }
+      socket.data.lastRoomOpAt = now;
+
       if (payload && payload.mode && payload.mode !== "survival") {
         return cb({ ok: false, error: "Multiplayer is available in Survival / Adventure mode only." });
       }
@@ -289,6 +356,17 @@ export function createMultiplayerController(io) {
       if (!room) {
         return cb({ ok: false, error: `Room "${code}" does not exist.` });
       }
+
+      // Prevent a single account from filling multiple seats in the same room
+      for (const existing of room.players.values()) {
+        if (existing.userId === authedUser.id && existing.id !== socket.id) {
+          return cb({
+            ok: false,
+            error: "This account is already in the room. Sign in with a second account to join together."
+          });
+        }
+      }
+
       if (room.players.size >= MAX_PLAYERS_PER_ROOM) {
         return cb({ ok: false, error: `Room "${code}" is full (max ${MAX_PLAYERS_PER_ROOM} players).` });
       }
@@ -296,7 +374,6 @@ export function createMultiplayerController(io) {
       leaveCurrentRoom(socket, "left");
 
       const player = createPlayerRecord(socket, room, payload && payload.initialState);
-      // Slight spawn offset so joining players do not stack exactly on (0,0,0)
       const angle = (room.players.size * Math.PI) / 2;
       player.x = Number((Math.cos(angle) * 2.8).toFixed(2));
       player.z = Number((Math.sin(angle) * 2.8).toFixed(2));
@@ -332,21 +409,53 @@ export function createMultiplayerController(io) {
       if (!ctx || !data || typeof data !== "object") return;
       const { room, player } = ctx;
 
-      player.x = clampNum(data.x, -WORLD_LIMIT, WORLD_LIMIT, player.x);
-      player.y = clampNum(data.y, -25, 160, player.y);
-      player.z = clampNum(data.z, -WORLD_LIMIT, WORLD_LIMIT, player.z);
+      const now = Date.now();
+      if (now - player.lastStateAt < MIN_STATE_INTERVAL_MS) return;
+
+      const elapsedSec = Math.max(0.05, (now - player.lastStateAt) / 1000);
+      player.lastStateAt = now;
+
+      const nextMount = VALID_MOUNTS.has(data.mount) ? data.mount : player.mount;
+      const nextX = clampNum(data.x, -WORLD_LIMIT, WORLD_LIMIT, player.x);
+      const nextY = clampNum(data.y, -25, 160, player.y);
+      const nextZ = clampNum(data.z, -WORLD_LIMIT, WORLD_LIMIT, player.z);
+
+      // Speed/teleport guard unless triggered via valid fast-travel jump
+      const maxSpeed = MOUNT_MAX_SPEED[nextMount] || MOUNT_MAX_SPEED.foot;
+      const maxAllowedDist = maxSpeed * elapsedSec + 5.5;
+      const movedXZ = Math.hypot(nextX - player.x, nextZ - player.z);
+      const movedY = Math.abs(nextY - player.y);
+      const fastTraveled = Boolean(data.fastTraveled) &&
+        (now - player.lastFastTravelAt >= 2000) &&
+        isValidWaystoneDestination(nextX, nextZ);
+
+      if (fastTraveled) {
+        player.lastFastTravelAt = now;
+      } else if (movedXZ > maxAllowedDist || movedY > (nextMount === "bird" ? 32 : 16)) {
+        socket.emit("player:correction", { x: player.x, y: player.y, z: player.z });
+        return;
+      }
+
+      player.x = nextX;
+      player.y = nextY;
+      player.z = nextZ;
       player.yaw = clampNum(data.yaw, -Math.PI * 8, Math.PI * 8, player.yaw);
       player.pitch = clampNum(data.pitch, -2.5, 2.5, player.pitch);
       if (VALID_WEAPONS.has(data.weapon)) player.weapon = data.weapon;
-      if (data.weaponLevel !== undefined) {
-        player.weaponLevel = Math.round(clampNum(data.weaponLevel, 1, 4, player.weaponLevel));
-      }
-      if (VALID_MOUNTS.has(data.mount)) player.mount = data.mount;
-      player.mountSpeed = clampNum(data.mountSpeed, 0, 45, 0);
-      player.isFlying = Boolean(data.isFlying);
+      player.mount = nextMount;
+      player.mountSpeed = clampNum(data.mountSpeed, 0, 35, 0);
+      player.isFlying = nextMount === "bird" && Boolean(data.isFlying);
       player.isGrounded = data.isGrounded !== undefined ? Boolean(data.isGrounded) : true;
-      player.isRolling = Boolean(data.isRolling);
-      player.isBlocking = Boolean(data.isBlocking);
+
+      // Bounded dodge-roll invulnerability window with server cooldown
+      const wantsRoll = Boolean(data.isRolling);
+      if (wantsRoll && !player.isRolling && (now - player.lastRollAt >= ROLL_COOLDOWN_MS)) {
+        player.lastRollAt = now;
+        player.rollExpiresAt = now + ROLL_DURATION_MS;
+      }
+      player.isRolling = wantsRoll && (now <= player.rollExpiresAt);
+
+      player.isBlocking = Boolean(data.isBlocking) && player.weapon === "sword";
       player.isAiming = Boolean(data.isAiming);
       player.attackType = typeof data.attackType === "string" ? data.attackType.slice(0, 16) : null;
       player.attackSeq = Math.max(0, Math.floor(clampNum(data.attackSeq, 0, 1e9, player.attackSeq)));
@@ -360,13 +469,23 @@ export function createMultiplayerController(io) {
       if (!ctx || !data || typeof data !== "object") return;
       const { room, player } = ctx;
       if (player.isDead) return;
+
+      const now = Date.now();
+      if (now - player.lastProjFxAt < MIN_PROJ_FX_INTERVAL_MS) return;
+      player.lastProjFxAt = now;
+
       const kind = data.kind === "spear" ? "spear" : "arrow";
+      player.recentProjectiles = player.recentProjectiles.filter((p) => now - p.ts < PROJECTILE_TTL_MS);
+      if (player.recentProjectiles.length < 8) {
+        player.recentProjectiles.push({ kind, ts: now });
+      }
+
       socket.to(room.code).emit("combat:projectile_fx", {
         senderId: player.id,
         kind,
-        ox: clampNum(data.ox, -WORLD_LIMIT, WORLD_LIMIT, player.x),
-        oy: clampNum(data.oy, -25, 160, player.y + 1.4),
-        oz: clampNum(data.oz, -WORLD_LIMIT, WORLD_LIMIT, player.z),
+        ox: clampNum(data.ox, player.x - 4, player.x + 4, player.x),
+        oy: clampNum(data.oy, player.y - 2, player.y + 5, player.y + 1.4),
+        oz: clampNum(data.oz, player.z - 4, player.z + 4, player.z),
         vx: clampNum(data.vx, -120, 120, 0),
         vy: clampNum(data.vy, -120, 120, 0),
         vz: clampNum(data.vz, -120, 120, 0)
@@ -408,11 +527,10 @@ export function createMultiplayerController(io) {
 
       let dodged = false;
       let blocked = false;
-      if (target.isRolling) {
+      if (now <= target.rollExpiresAt) {
         dodged = true;
         dmg = 0;
       } else if (target.isBlocking && target.weapon === "sword") {
-        // Check if target is facing generally toward attacker
         const len = Math.hypot(dx, dz) || 1;
         const toAttackerX = -dx / len;
         const toAttackerZ = -dz / len;
@@ -479,11 +597,28 @@ export function createMultiplayerController(io) {
       if (!target || target.id === attacker.id || target.isDead) return cb({ ok: false });
 
       const kind = data.kind === "spear" ? "spear" : "bow";
+      const projKind = kind === "spear" ? "spear" : "arrow";
       const specTable = WEAPON_DAMAGE[kind] || WEAPON_DAMAGE.bow;
       const now = Date.now();
       if (now - attacker.lastCombatAt < specTable.cooldownMs) {
         return cb({ ok: false, reason: "cooldown" });
       }
+
+      const dx = target.x - attacker.x;
+      const dz = target.z - attacker.z;
+      const distXZ = Math.hypot(dx, dz);
+      const maxRange = kind === "spear" ? 85 : 145;
+      if (distXZ > maxRange) {
+        return cb({ ok: false, reason: "out_of_range" });
+      }
+
+      // Verify a matching projectile was actually fired recently by this attacker
+      attacker.recentProjectiles = attacker.recentProjectiles.filter((p) => now - p.ts < PROJECTILE_TTL_MS);
+      const projIdx = attacker.recentProjectiles.findIndex((p) => p.kind === projKind);
+      if (projIdx === -1) {
+        return cb({ ok: false, reason: "no_projectile" });
+      }
+      attacker.recentProjectiles.splice(projIdx, 1);
       attacker.lastCombatAt = now;
 
       const isHeadshot = kind === "bow" && Boolean(data.isHeadshot);
@@ -491,11 +626,9 @@ export function createMultiplayerController(io) {
       const lvlMult = UPGRADE_DMG_MULT[attacker.weaponLevel] || 1.0;
       let dmg = Math.round(baseDmg * lvlMult * (isHeadshot ? WEAPON_DAMAGE.bow.headshotMult : 1));
 
-      const dx = target.x - attacker.x;
-      const dz = target.z - attacker.z;
       let dodged = false;
       let blocked = false;
-      if (target.isRolling) {
+      if (now <= target.rollExpiresAt) {
         dodged = true;
         dmg = 0;
       } else if (target.isBlocking && target.weapon === "sword" && !isHeadshot) {
@@ -549,7 +682,7 @@ export function createMultiplayerController(io) {
       return cb({ ok: true, damage: dmg, blocked, dodged, health: target.health });
     });
 
-    // Server-authoritative PvE damage (client reports enemy hit; server computes & applies HP loss)
+    // Server-authoritative PvE damage (server computes night bonus from room.timeOfDay & roll window)
     socket.on("combat:pve_hit", (data) => {
       const ctx = getRoomAndPlayer(socket);
       if (!ctx || !data || typeof data !== "object") return;
@@ -562,12 +695,13 @@ export function createMultiplayerController(io) {
 
       const enemyKind = typeof data.enemyKind === "string" ? data.enemyKind : "guardian";
       const base = PVE_DAMAGE[enemyKind] || PVE_DAMAGE.guardian;
-      const nightMult = data.isNight ? 1.45 : 1.0;
+      const isNightServer = room.timeOfDay < 0.23 || room.timeOfDay > 0.77;
+      const nightMult = isNightServer ? 1.45 : 1.0;
       let dmg = Math.round(base * nightMult);
 
       let dodged = false;
       let blocked = false;
-      if (player.isRolling || data.isRolling) {
+      if (now <= player.rollExpiresAt) {
         dodged = true;
         dmg = 0;
       } else if (player.isBlocking && data.frontalBlock) {
@@ -616,7 +750,7 @@ export function createMultiplayerController(io) {
       }
     });
 
-    // Server-authoritative healing, starvation, and respawn
+    // Server-authoritative healing (validated proximity, rations & cooldowns), starvation, and respawn
     socket.on("player:action", (data) => {
       const ctx = getRoomAndPlayer(socket);
       if (!ctx || !data || typeof data !== "object") return;
@@ -630,6 +764,7 @@ export function createMultiplayerController(io) {
         player.x = 0;
         player.y = 0;
         player.z = 0;
+        player.lastStateAt = now;
         io.to(room.code).emit("player:respawned", {
           playerId: player.id,
           health: player.health,
@@ -645,6 +780,13 @@ export function createMultiplayerController(io) {
       }
 
       if (player.isDead) return;
+
+      if (type === "craft_ration") {
+        if (now - player.lastCraftAt < 1200) return;
+        player.lastCraftAt = now;
+        player.rations = Math.min(12, player.rations + 2);
+        return;
+      }
 
       if (type === "starvation_tick") {
         if (now - player.lastStarveAt < 850) return;
@@ -663,12 +805,30 @@ export function createMultiplayerController(io) {
 
       if (now - player.lastHealAt < 750) return;
       let delta = 0;
-      if (type === "eat_ration") delta = 28;
-      else if (type === "drink_tonic") delta = 60;
-      else if (type === "campfire_tick") delta = 4;
-      else if (type === "rest_camp") delta = 45;
-      else if (type === "mira_heal" || type === "quest_heal") delta = MAX_HEALTH;
-      else return;
+      if (type === "eat_ration") {
+        if (player.rations <= 0) return;
+        player.rations -= 1;
+        delta = 28;
+      } else if (type === "drink_tonic") {
+        if (now - player.lastTonicAt < 15000) return;
+        player.lastTonicAt = now;
+        delta = 60;
+      } else if (type === "campfire_tick") {
+        if (!isNearCampHealSpot(room, player)) return;
+        delta = 4;
+      } else if (type === "rest_camp") {
+        if (!isNearCampHealSpot(room, player)) return;
+        delta = 45;
+      } else if (type === "mira_heal") {
+        if (Math.hypot(player.x - MIRA_POS.x, player.z - MIRA_POS.z) > 16.0) return;
+        delta = MAX_HEALTH;
+      } else if (type === "quest_heal") {
+        if (player.questHealed) return;
+        player.questHealed = true;
+        delta = MAX_HEALTH;
+      } else {
+        return;
+      }
 
       player.lastHealAt = now;
       player.health = Math.min(MAX_HEALTH, player.health + delta);
@@ -685,13 +845,17 @@ export function createMultiplayerController(io) {
       if (!ctx || !data || typeof data !== "object") return;
       const { room, player } = ctx;
       if (!VALID_CAMP_KINDS.has(data.kind)) return;
-      if (room.campStructures.length >= 36) return;
+      const now = Date.now();
+      if (now - player.lastCampAt < MIN_CAMP_INTERVAL_MS) return;
+      if (player.campCount >= MAX_CAMP_PER_PLAYER || room.campStructures.length >= MAX_CAMP_PER_ROOM) return;
+      player.lastCampAt = now;
+      player.campCount += 1;
 
       const struct = {
         kind: data.kind,
-        x: clampNum(data.x, -WORLD_LIMIT, WORLD_LIMIT, player.x),
-        y: clampNum(data.y, -20, 120, player.y),
-        z: clampNum(data.z, -WORLD_LIMIT, WORLD_LIMIT, player.z),
+        x: clampNum(data.x, player.x - 10, player.x + 10, player.x),
+        y: clampNum(data.y, player.y - 6, player.y + 6, player.y),
+        z: clampNum(data.z, player.z - 10, player.z + 10, player.z),
         yaw: clampNum(data.yaw, -Math.PI * 4, Math.PI * 4, 0)
       };
       room.campStructures.push(struct);

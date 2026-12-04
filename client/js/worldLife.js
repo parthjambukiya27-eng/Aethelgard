@@ -1001,6 +1001,10 @@ export async function saveGameToCloud(options) {
   const silent = Boolean(opts.silent);
   const toastMessage = opts.toastMessage || null;
 
+  if (refs.mp && refs.mp.isActive()) {
+    if (!silent) showCombatToast("Cloud Save/Load is disabled inside Multiplayer rooms.", 1.8);
+    return false;
+  }
   if (!authSession.authenticated) {
     if (!silent) showCombatToast("Log in (/login) to save progress to MongoDB!", 2.0);
     return false;
@@ -1082,6 +1086,7 @@ export function triggerCheckpointSave(reason, toastLabel) {
 }
 
 export function updateAutoSaveAndCheckpoints(dt) {
+  if (refs.mp && refs.mp.isActive()) return;
   if (gameState.screenMode !== "playing" || gameState.isDead || gameState.health <= 0) return;
   if (!refs.playerGroup) return;
 
@@ -1111,6 +1116,12 @@ export function updateAutoSaveAndCheckpoints(dt) {
 }
 
 export async function loadGameFromCloud(requestedMode, isStartup) {
+  if (refs.mp && refs.mp.isActive()) {
+    if (!isStartup && typeof requestedMode !== "boolean") {
+      showCombatToast("Cannot load solo saves inside a Multiplayer room.", 1.8);
+    }
+    return false;
+  }
   const mode = (requestedMode === "story" || requestedMode === "survival")
     ? requestedMode
     : (gameState.gameMode === "survival" ? "survival" : "story");
@@ -1163,11 +1174,30 @@ export async function loadGameFromCloud(requestedMode, isStartup) {
     gameState.arrows = typeof inv.arrows === "number" ? inv.arrows : CONFIG.maxArrows;
     gameState.gold = typeof inv.gold === "number" ? inv.gold : 0;
 
-    if (inv.materials) Object.assign(gameState.materials, inv.materials);
-    if (inv.materialsCollected) Object.assign(gameState.materialsCollected, inv.materialsCollected);
-    else if (inv.materials) Object.assign(gameState.materialsCollected, inv.materials);
+    if (inv.materials) {
+      gameState.materials.wood = Number(inv.materials.wood) || 0;
+      gameState.materials.ore = Number(inv.materials.ore) || 0;
+      gameState.materials.crystal = Number(inv.materials.crystal) || 0;
+      gameState.materials.core = Number(inv.materials.core) || 0;
+    }
+    if (inv.materialsCollected) {
+      gameState.materialsCollected.wood = Number(inv.materialsCollected.wood) || 0;
+      gameState.materialsCollected.ore = Number(inv.materialsCollected.ore) || 0;
+      gameState.materialsCollected.crystal = Number(inv.materialsCollected.crystal) || 0;
+      gameState.materialsCollected.core = Number(inv.materialsCollected.core) || 0;
+    } else if (inv.materials) {
+      gameState.materialsCollected.wood = gameState.materials.wood;
+      gameState.materialsCollected.ore = gameState.materials.ore;
+      gameState.materialsCollected.crystal = gameState.materials.crystal;
+      gameState.materialsCollected.core = gameState.materials.core;
+    }
 
-    if (weap.levels) Object.assign(gameState.weaponLevels, weap.levels);
+    if (weap.levels) {
+      gameState.weaponLevels.sword = Math.max(1, Math.min(4, Number(weap.levels.sword) || 1));
+      gameState.weaponLevels.bow = Math.max(1, Math.min(4, Number(weap.levels.bow) || 1));
+      gameState.weaponLevels.spear = Math.max(1, Math.min(4, Number(weap.levels.spear) || 1));
+      gameState.weaponLevels.dualswords = Math.max(1, Math.min(4, Number(weap.levels.dualswords) || 1));
+    }
     gameState.hasSpear = typeof weap.hasSpear === "boolean" ? weap.hasSpear : true;
     if (gameState.hasSpear && gameState.thrownSpear) {
       if (refs.scene && gameState.thrownSpear.mesh) refs.scene.remove(gameState.thrownSpear.mesh);
@@ -1289,6 +1319,10 @@ export async function loadGameFromCloud(requestedMode, isStartup) {
 }
 
 export async function clearSavedGame() {
+  if (refs.mp && refs.mp.isActive()) {
+    showCombatToast("Cloud Save management is disabled inside Multiplayer rooms.", 1.8);
+    return;
+  }
   if (!authSession.authenticated) {
     showCombatToast("Log in (/login) to manage your cloud save!", 1.8);
     return;
@@ -1350,7 +1384,13 @@ export function setupPhase9UIButtons() {
     hudRefs.clearSaveBtn.addEventListener("click", clearSavedGame);
   }
   if (hudRefs.advanceTimeBtn) {
-    hudRefs.advanceTimeBtn.addEventListener("click", function () { advanceTimeOfDay(3); });
+    hudRefs.advanceTimeBtn.addEventListener("click", function () {
+      if (refs.mp && refs.mp.isActive()) {
+        showCombatToast("Time is synchronized in Multiplayer rooms.", 1.5);
+        return;
+      }
+      advanceTimeOfDay(3);
+    });
   }
 }
 

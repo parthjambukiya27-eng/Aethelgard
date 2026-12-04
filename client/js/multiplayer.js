@@ -6,7 +6,7 @@ import { CONFIG } from "./config.js";
 import { gameState, refs } from "./state.js";
 import { authSession } from "./authClient.js";
 import { SoundFX } from "./audio.js";
-import { getTerrainHeight, updateDayNight } from "./world.js";
+import { getTerrainHeight, updateDayNight, resolveEntityCollisions } from "./world.js";
 import { spawnImpactSparks, spawnSlashArc, showCombatToast, triggerCameraShake } from "./effects.js";
 import { buildHeroVisual, spawnArrowProjectile, triggerGameOver } from "./player.js";
 import {
@@ -34,10 +34,31 @@ export const mpState = {
   remoteActors: new Map(),
   localAttackSeq: 0,
   syncTimer: 0,
+  idleHeartbeatTimer: 0,
+  lastStateKey: "",
+  fastTravelFlag: false,
   timeSyncTimer: 0,
   forceNextSync: false,
   hooksRegistered: false
 };
+
+function disposeObject3D(root) {
+  if (!root || !root.traverse) return;
+  root.traverse((node) => {
+    if (node.geometry && typeof node.geometry.dispose === "function") {
+      node.geometry.dispose();
+    }
+    if (node.material) {
+      if (Array.isArray(node.material)) {
+        for (let i = 0; i < node.material.length; i++) {
+          if (node.material[i] && typeof node.material[i].dispose === "function") node.material[i].dispose();
+        }
+      } else if (typeof node.material.dispose === "function") {
+        node.material.dispose();
+      }
+    }
+  });
+}
 
 const mpCallbacks = {
   onStartSurvivalRoom: null,
@@ -107,7 +128,16 @@ function createRemoteNameplate(data) {
   wrapper.appendChild(track);
   layer.appendChild(wrapper);
 
-  return { wrapper, nameRow, mountTag, fill };
+  return {
+    wrapper,
+    nameRow,
+    mountTag,
+    fill,
+    lastVisible: false,
+    lastName: "",
+    lastTag: null,
+    lastPct: ""
+  };
 }
 
 function spawnRemoteActor(data) {
@@ -123,29 +153,17 @@ function spawnRemoteActor(data) {
   applyRemoteWeaponVisibility(hero.parts, data.weapon);
   refs.scene.add(hero.group);
 
-  const horse = buildHorseModel();
-  horse.group.visible = false;
-  refs.scene.add(horse.group);
-
-  const chariot = buildChariotModel();
-  chariot.group.visible = false;
-  refs.scene.add(chariot.group);
-
-  const bird = buildBirdModel();
-  bird.group.visible = false;
-  refs.scene.add(bird.group);
-
   const actor = {
     id: data.id,
     userId: data.userId,
     username: data.username || "Adventurer",
     colorIndex: data.colorIndex || 0,
     hero: hero,
-    horse: horse,
+    horse: null,
     horseState: { isGrounded: true, animTime: 0 },
-    chariot: chariot,
+    chariot: null,
     chariotState: { speed: 0, animTime: 0 },
-    bird: bird,
+    bird: null,
     birdState: { isFlying: false, forwardSpeed: 0, flapTime: 0 },
     nameplate: createRemoteNameplate(data),
     targetX: data.x || 0,
@@ -177,11 +195,17 @@ function spawnRemoteActor(data) {
 function removeRemoteActor(id) {
   const actor = mpState.remoteActors.get(id);
   if (!actor) return;
-  if (refs.scene) {
-    if (actor.hero && actor.hero.group) refs.scene.remove(actor.hero.group);
-    if (actor.horse && actor.horse.group) refs.scene.remove(actor.horse.group);
-    if (actor.chariot && actor.chariot.group) refs.scene.remove(actor.chariot.group);
-    if (actor.bird && actor.bird.group) refs.scene.remove(actor.bird.group);
+  const groups = [
+    actor.hero && actor.hero.group,
+    actor.horse && actor.horse.group,
+    actor.chariot && actor.chariot.group,
+    actor.bird && actor.bird.group
+  ];
+  for (let i = 0; i < groups.length; i++) {
+    const g = groups[i];
+    if (!g) continue;
+    if (refs.scene) refs.scene.remove(g);
+    disposeObject3D(g);
   }
   if (actor.nameplate && actor.nameplate.wrapper && actor.nameplate.wrapper.parentNode) {
     actor.nameplate.wrapper.parentNode.removeChild(actor.nameplate.wrapper);
@@ -407,8 +431,12 @@ function attachSocketListeners(socket) {
         if (refs.playerGroup) {
           const fwd = new THREE.Vector3(Math.sin(refs.playerGroup.rotation.y), 0, Math.cos(refs.playerGroup.rotation.y));
           spawnImpactSparks(refs.playerGroup.position.clone().add(new THREE.Vector3(fwd.x * 0.65, 1.15, fwd.z * 0.65)), 0x6be8ff, 12);
+          const prevY = refs.playerGroup.position.y;
           refs.playerGroup.position.x += (data.knockX || 0) * 0.55;
           refs.playerGroup.position.z += (data.knockZ || 0) * 0.55;
+          if (refs.playerParts && refs.playerParts.velocity) {
+            resolveEntityCollisions(refs.playerGroup.position, prevY, refs.playerParts.velocity, CONFIG.playerRadius, CONFIG.playerHeight);
+          }
         }
         triggerCameraShake(0.14, 0.16);
         showCombatToast("BLOCKED!", 0.9);
@@ -430,8 +458,12 @@ function attachSocketListeners(socket) {
           0xff4242,
           12
         );
+        const prevY = refs.playerGroup.position.y;
         refs.playerGroup.position.x += (data.knockX || 0) * 0.85;
         refs.playerGroup.position.z += (data.knockZ || 0) * 0.85;
+        if (refs.playerParts && refs.playerParts.velocity) {
+          resolveEntityCollisions(refs.playerGroup.position, prevY, refs.playerParts.velocity, CONFIG.playerRadius, CONFIG.playerHeight);
+        }
       }
 
       if (gameState.health <= 0 && !gameState.isDead) {
@@ -465,6 +497,12 @@ function attachSocketListeners(socket) {
     }
   });
 
+  socket.on("player:correction", (data) => {
+    if (!data || !refs.playerGroup) return;
+    refs.playerGroup.position.set(Number(data.x) || 0, Number(data.y) || 0, Number(data.z) || 0);
+    if (refs.playerParts && refs.playerParts.velocity) refs.playerParts.velocity.set(0, 0, 0);
+  });
+
   socket.on("player:health", (data) => {
     if (!data) return;
     if (data.playerId === mpState.selfId) {
@@ -495,6 +533,15 @@ function attachSocketListeners(socket) {
       gameState.health = data.health || CONFIG.maxHealth;
       gameState.isDead = false;
       gameState.stamina = CONFIG.maxStamina;
+      if (refs.playerGroup) {
+        refs.playerGroup.position.set(0, getTerrainHeight(0, 0), 0);
+      }
+      if (refs.playerParts) {
+        refs.playerParts.rollPivot.rotation.set(0, 0, 0);
+        refs.playerParts.rollPivot.position.y = 0.9;
+      }
+      mpState.fastTravelFlag = true;
+      mpState.forceNextSync = true;
       showCombatToast("Respawned at Ancient Courtyard!", 1.8);
     } else {
       const target = mpState.remoteActors.get(data.playerId);
@@ -764,6 +811,10 @@ export function initMultiplayer() {
         mpState.localAttackSeq += 1;
         mpState.forceNextSync = true;
       },
+      notifyFastTravel: function () {
+        mpState.fastTravelFlag = true;
+        mpState.forceNextSync = true;
+      },
       leaveRoom: leaveMultiplayerRoom,
       isChatFocused: function () {
         const el = document.activeElement;
@@ -945,16 +996,28 @@ function updateRemoteMountVisuals(actor, dt) {
   const pos = actor.hero.group.position;
   const yaw = actor.hero.group.rotation.y;
 
-  actor.horse.group.visible = actor.mount === "horse";
-  actor.chariot.group.visible = actor.mount === "chariot";
-  actor.bird.group.visible = actor.mount === "bird";
+  // Lazy-build each mount only when the remote player actually rides it
+  if (actor.mount === "horse" && !actor.horse && refs.scene) {
+    actor.horse = buildHorseModel();
+    refs.scene.add(actor.horse.group);
+  } else if (actor.mount === "chariot" && !actor.chariot && refs.scene) {
+    actor.chariot = buildChariotModel();
+    refs.scene.add(actor.chariot.group);
+  } else if (actor.mount === "bird" && !actor.bird && refs.scene) {
+    actor.bird = buildBirdModel();
+    refs.scene.add(actor.bird.group);
+  }
 
-  if (actor.mount === "horse") {
+  if (actor.horse) actor.horse.group.visible = actor.mount === "horse";
+  if (actor.chariot) actor.chariot.group.visible = actor.mount === "chariot";
+  if (actor.bird) actor.bird.group.visible = actor.mount === "bird";
+
+  if (actor.mount === "horse" && actor.horse) {
     actor.horse.group.position.set(pos.x, pos.y - 1.04, pos.z);
     actor.horse.group.rotation.y = yaw;
     actor.horseState.isGrounded = actor.isGrounded;
     animateHorseParts(actor.horse.parts, actor.horseState, dt, actor.mountSpeed, actor.mountSpeed > 11);
-  } else if (actor.mount === "chariot") {
+  } else if (actor.mount === "chariot" && actor.chariot) {
     actor.chariot.group.position.set(
       pos.x + Math.sin(yaw) * 0.55,
       pos.y - 0.7,
@@ -962,11 +1025,18 @@ function updateRemoteMountVisuals(actor, dt) {
     );
     actor.chariot.group.rotation.y = yaw;
     animateChariotParts(actor.chariot.parts, actor.chariotState, dt, actor.mountSpeed);
-  } else if (actor.mount === "bird") {
+  } else if (actor.mount === "bird" && actor.bird) {
     actor.bird.group.position.set(pos.x, pos.y - 0.88, pos.z);
     actor.bird.group.rotation.y = yaw;
     actor.birdState.isFlying = actor.isFlying;
     animateBirdParts(actor.bird.parts, actor.birdState, dt, actor.mountSpeed, actor.isFlying && actor.mountSpeed < 17, actor.isFlying, false, 0);
+  }
+}
+
+function setNameplateVisible(np, visible) {
+  if (np.lastVisible !== visible) {
+    np.lastVisible = visible;
+    np.wrapper.classList.toggle("hidden", !visible);
   }
 }
 
@@ -975,14 +1045,14 @@ function updateRemoteNameplate(actor) {
   if (!np || !refs.camera) return;
 
   if (gameState.screenMode !== "playing") {
-    np.wrapper.classList.add("hidden");
+    setNameplateVisible(np, false);
     return;
   }
 
   const pos = actor.hero.group.position;
   const dist = refs.playerGroup ? pos.distanceTo(refs.playerGroup.position) : 0;
   if (dist > 145) {
-    np.wrapper.classList.add("hidden");
+    setNameplateVisible(np, false);
     return;
   }
 
@@ -991,7 +1061,7 @@ function updateRemoteNameplate(actor) {
   _mpProjVec.project(refs.camera);
 
   if (_mpProjVec.z > 1) {
-    np.wrapper.classList.add("hidden");
+    setNameplateVisible(np, false);
     return;
   }
 
@@ -999,21 +1069,31 @@ function updateRemoteNameplate(actor) {
   const sy = (-_mpProjVec.y * 0.5 + 0.5) * window.innerHeight;
   np.wrapper.style.left = sx.toFixed(1) + "px";
   np.wrapper.style.top = sy.toFixed(1) + "px";
-  np.wrapper.classList.remove("hidden");
+  setNameplateVisible(np, true);
 
   const hostBadge = actor.id === mpState.hostId ? " ★" : "";
-  np.nameRow.textContent = actor.username + hostBadge;
+  const fullName = actor.username + hostBadge;
+  if (np.lastName !== fullName) {
+    np.lastName = fullName;
+    np.nameRow.textContent = fullName;
+  }
 
   let tag = "";
   if (actor.isDead) tag = "DEFEATED";
   else if (actor.mount === "horse") tag = "RIDING HORSE";
   else if (actor.mount === "chariot") tag = "CHARIOT";
   else if (actor.mount === "bird") tag = actor.isFlying ? "FLYING BIRD" : "WOODEN BIRD";
-  np.mountTag.textContent = tag;
-  np.mountTag.classList.toggle("hidden", !tag);
+  if (np.lastTag !== tag) {
+    np.lastTag = tag;
+    np.mountTag.textContent = tag;
+    np.mountTag.classList.toggle("hidden", !tag);
+  }
 
-  const pct = Math.max(0, Math.min(100, (actor.health / (actor.maxHealth || 100)) * 100));
-  np.fill.style.width = pct.toFixed(1) + "%";
+  const pct = Math.max(0, Math.min(100, (actor.health / (actor.maxHealth || 100)) * 100)).toFixed(1) + "%";
+  if (np.lastPct !== pct) {
+    np.lastPct = pct;
+    np.fill.style.width = pct;
+  }
 }
 
 export function updateMultiplayer(dt) {
@@ -1037,34 +1117,54 @@ export function updateMultiplayer(dt) {
     updateRemoteNameplate(actor);
   }
 
-  // 2. Push local state to room (~18 Hz or on attack)
+  // 2. Push local state at 18 Hz when active/moving, or 2 Hz heartbeat when idle
   if (gameState.screenMode === "playing" && refs.playerGroup && mpState.socket) {
     mpState.syncTimer -= dt;
+    mpState.idleHeartbeatTimer -= dt;
     if (mpState.syncTimer <= 0 || mpState.forceNextSync) {
-      mpState.syncTimer = 0.055;
-      mpState.forceNextSync = false;
       const pPos = refs.playerGroup.position;
       const weapon = gameState.weapon || "sword";
-      mpState.socket.emit("player:state", {
-        x: Number(pPos.x.toFixed(3)),
-        y: Number(pPos.y.toFixed(3)),
-        z: Number(pPos.z.toFixed(3)),
-        yaw: Number(refs.playerGroup.rotation.y.toFixed(3)),
-        weapon: weapon,
-        weaponLevel: (gameState.weaponLevels && gameState.weaponLevels[weapon]) || 1,
-        mount: getLocalMountKind(),
-        mountSpeed: Number(getLocalMountSpeed().toFixed(2)),
-        isFlying: Boolean(gameState.isOnBird && refs.birdState && refs.birdState.isFlying),
-        isGrounded: gameState.isMounted
-          ? Boolean(refs.horseState && refs.horseState.isGrounded)
-          : gameState.isGrounded,
-        isRolling: Boolean(gameState.isRolling),
-        isBlocking: Boolean(gameState.isBlocking),
-        isAiming: Boolean(gameState.isAiming),
-        attackType: gameState.attackType || null,
-        attackSeq: mpState.localAttackSeq,
-        actionLabel: gameState.actionLabel || "IDLE"
-      });
+      const mount = getLocalMountKind();
+      const qx = pPos.x.toFixed(2);
+      const qy = pPos.y.toFixed(2);
+      const qz = pPos.z.toFixed(2);
+      const qYaw = refs.playerGroup.rotation.y.toFixed(2);
+      const stateKey = qx + "|" + qy + "|" + qz + "|" + qYaw + "|" + weapon + "|" + mount + "|" +
+        (gameState.isRolling ? 1 : 0) + "|" + (gameState.isBlocking ? 1 : 0) + "|" +
+        (gameState.isAiming ? 1 : 0) + "|" + mpState.localAttackSeq;
+
+      const changed = stateKey !== mpState.lastStateKey;
+      if (changed || mpState.idleHeartbeatTimer <= 0 || mpState.forceNextSync) {
+        mpState.lastStateKey = stateKey;
+        mpState.syncTimer = 0.055;
+        mpState.idleHeartbeatTimer = 0.5;
+        mpState.forceNextSync = false;
+        const fastTraveled = mpState.fastTravelFlag;
+        mpState.fastTravelFlag = false;
+
+        mpState.socket.emit("player:state", {
+          x: Number(pPos.x.toFixed(3)),
+          y: Number(pPos.y.toFixed(3)),
+          z: Number(pPos.z.toFixed(3)),
+          yaw: Number(refs.playerGroup.rotation.y.toFixed(3)),
+          weapon: weapon,
+          mount: mount,
+          mountSpeed: Number(getLocalMountSpeed().toFixed(2)),
+          isFlying: Boolean(gameState.isOnBird && refs.birdState && refs.birdState.isFlying),
+          isGrounded: gameState.isMounted
+            ? Boolean(refs.horseState && refs.horseState.isGrounded)
+            : gameState.isGrounded,
+          isRolling: Boolean(gameState.isRolling),
+          isBlocking: Boolean(gameState.isBlocking),
+          isAiming: Boolean(gameState.isAiming),
+          attackType: gameState.attackType || null,
+          attackSeq: mpState.localAttackSeq,
+          actionLabel: gameState.actionLabel || "IDLE",
+          fastTraveled: fastTraveled
+        });
+      } else {
+        mpState.syncTimer = 0.055;
+      }
     }
 
     if (mpState.hostId === mpState.selfId) {

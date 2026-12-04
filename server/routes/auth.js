@@ -74,7 +74,8 @@ function regenerateAndSaveSession(req, userPayload) {
 // GET /api/auth/me — current authenticated user + DB status
 router.get("/me", (req, res) => {
   const status = getDatabaseStatus();
-  const user = req.session && req.session.user ? req.session.user : null;
+  const rawUser = req.session && req.session.user ? req.session.user : null;
+  const user = rawUser ? { id: String(rawUser.id), username: String(rawUser.username) } : null;
   res.json({
     ok: true,
     authenticated: Boolean(user),
@@ -117,8 +118,7 @@ router.post("/register", registerRateLimiter, requireDatabase, async (req, res) 
 
     const sessionUser = {
       id: createdUser._id.toString(),
-      username: createdUser.username,
-      email: createdUser.email
+      username: createdUser.username
     };
 
     await regenerateAndSaveSession(req, sessionUser);
@@ -174,33 +174,35 @@ router.post("/login", loginRateLimiter, requireDatabase, async (req, res) => {
 
     const passwordMatches = await bcrypt.compare(password, user.passwordHash);
     if (!passwordMatches) {
-      user.failedLoginAttempts = (user.failedLoginAttempts || 0) + 1;
-      if (user.failedLoginAttempts >= MAX_ACCOUNT_FAILURES) {
-        user.lockUntil = new Date(Date.now() + ACCOUNT_LOCK_MS);
-        user.failedLoginAttempts = 0;
-        await user.save();
+      const updated = await User.findOneAndUpdate(
+        { _id: user._id },
+        { $inc: { failedLoginAttempts: 1 } },
+        { returnDocument: "after" }
+      );
+      if (updated && updated.failedLoginAttempts >= MAX_ACCOUNT_FAILURES) {
+        await User.updateOne(
+          { _id: user._id },
+          { $set: { lockUntil: new Date(Date.now() + ACCOUNT_LOCK_MS), failedLoginAttempts: 0 } }
+        );
         return res.status(423).json({
           ok: false,
           error: "Too many wrong passwords. This account is locked for 15 minutes."
         });
       }
-      await user.save();
-      const remaining = MAX_ACCOUNT_FAILURES - user.failedLoginAttempts;
       return res.status(401).json({
         ok: false,
-        error: `Invalid username/email or password. (${remaining} attempt${remaining === 1 ? "" : "s"} remaining before temporary lockout)`
+        error: "Invalid username/email or password."
       });
     }
 
-    user.failedLoginAttempts = 0;
-    user.lockUntil = null;
-    user.lastLoginAt = new Date();
-    await user.save();
+    await User.updateOne(
+      { _id: user._id },
+      { $set: { failedLoginAttempts: 0, lockUntil: null, lastLoginAt: new Date() } }
+    );
 
     const sessionUser = {
       id: user._id.toString(),
-      username: user.username,
-      email: user.email
+      username: user.username
     };
 
     await regenerateAndSaveSession(req, sessionUser);

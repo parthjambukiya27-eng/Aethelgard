@@ -395,6 +395,7 @@ export function craftSurvivalItem(recipeId) {
   spendMatCost(rec.cost);
   if (recipeId === "rations") {
     gameState.survival.rations += 2;
+    if (refs.mp && refs.mp.isActive()) refs.mp.onPlayerAction("craft_ration");
     showCombatToast("Crafted 2 Travel Rations! ([U] to Eat)", 1.6);
   } else if (recipeId === "arrows") {
     gameState.arrows = Math.min(CONFIG.maxArrows, gameState.arrows + 10);

@@ -85,6 +85,28 @@ if (dbInit.connected) {
 const sessionMiddleware = session(sessionConfig);
 app.use(sessionMiddleware);
 
+function isSameOriginRequest(req) {
+  const host = req.headers && req.headers.host;
+  const origin = req.headers && req.headers.origin;
+  if (!origin) return true;
+  if (!host) return false;
+  try {
+    return new URL(origin).host === host;
+  } catch (_) {
+    return false;
+  }
+}
+
+// Guard state-changing API routes against cross-origin browser submissions
+app.use("/api", (req, res, next) => {
+  if (req.method !== "GET" && req.method !== "HEAD" && req.method !== "OPTIONS") {
+    if (!isSameOriginRequest(req)) {
+      return res.status(403).json({ ok: false, error: "Forbidden: cross-origin request rejected." });
+    }
+  }
+  return next();
+});
+
 // Dedicated auth pages
 app.get("/login", (req, res) => {
   res.sendFile(path.join(clientDir, "login.html"));
@@ -130,6 +152,12 @@ const httpServer = http.createServer(app);
 const io = new SocketIOServer(httpServer, {
   cors: {
     origin: false
+  },
+  allowRequest: (req, cb) => {
+    if (!isSameOriginRequest(req)) {
+      return cb("Cross-origin WebSocket rejected.", false);
+    }
+    return cb(null, true);
   }
 });
 

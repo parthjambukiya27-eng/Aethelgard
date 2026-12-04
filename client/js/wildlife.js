@@ -370,6 +370,7 @@ export function fastTravelTo(waystoneId) {
   }
 
   if (refs.playerParts) refs.playerParts.velocity.set(0, 0, 0);
+  if (refs.mp && refs.mp.notifyFastTravel) refs.mp.notifyFastTravel();
 
   toggleFastTravelModal(false);
   updateWorldStreaming(true);

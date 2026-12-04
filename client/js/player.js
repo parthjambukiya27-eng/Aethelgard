@@ -1065,6 +1065,12 @@ export function getCameraAimPoint() {
 }
 
 export function spawnArrowProjectile(originPos, velocity, isFromPlayer, isRemoteVisual) {
+  if (refs.arrowsInFlight.length >= 90) {
+    const oldest = refs.arrowsInFlight.shift();
+    if (oldest && oldest.mesh && refs.scene) {
+      refs.scene.remove(oldest.mesh);
+    }
+  }
   const mesh = buildArrowMesh(!isFromPlayer);
   mesh.position.copy(originPos);
   const up = new THREE.Vector3(0, 1, 0);
