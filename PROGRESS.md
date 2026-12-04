@@ -182,6 +182,16 @@
 - **Mode 2 — Survival / Adventure (`client/js/modes.js`, `client/js/enemies.js`)**:
   - Free exploration with all weapons and rides unlocked, **Hunger** HUD bar (`[U]` Eat Ration), material gathering & crafting (`[K]`: Travel Rations, Arrows, Bird Fuel, Vitality Tonic), **3D Camp Building** (**Campfire**, **Traveler Tent**, **Wooden Palisade Wall**, **Beacon Watchtower** saved in MongoDB + Rest Until Dawn), and **Night Fury** enemies (`1.45x` damage, `1.28x` chase speed, `1.4x` notice range + bonus night loot).
 
+### Expanded 1200×1200 World, Dynamic Chunk Streaming, Object Pools & FPS HUD
+- **Dynamic Chunk Loading/Unloading & Object Reuse (`client/js/world.js`, `client/js/worldExtras.js`)**:
+  - Expanded the world from `440×440` (`worldHalfSize: 220`) to `1200×1200` (`worldHalfSize: 600`, `playableRadius: 560`) across a `20×20` grid of `60×60` chunks.
+  - Dynamically loads nearby chunks (max `2` queued builds per frame for smooth motion) and unloads distant chunks beyond `chunkUnloadRadius` — returning terrain tiles (`terrainTilePool`), water tiles (`waterTilePool`), prop meshes (`_meshPool`), and groups (`_groupPool`) for reuse with shared GPU geometries/materials and spatial collider cleanup.
+- **Rivers, Bridges, Roads, Caves, Temples, Ruins, Towns & Fast Travel**:
+  - Added winding **Silverflow River** & **Frostmelt River** with 4 road **Timber & Stone Bridges**, connected **10-segment Kingdom Road Network**, **3 Explorable Caves** (**Crystal Grotto**, **Frostpeak Cavern**, **Shadow Hollow**), **3 Grand Temples** (**Sun Temple**, **Moonlight Temple**, **Skywatch Temple**), **5 Outer Ruin Complexes**, and **2 Frontier Towns** (**Riverford Town** with Ferryman Corin & **Highwatch Town** with Ranger Astrid).
+  - Added **12 Fast-Travel Waystones** (`[N]` modal & minimap markers) that teleport player + active mount and immediately stream destination chunks.
+- **Pooled Wildlife & Live FPS Counter (`client/js/wildlife.js`, `client/js/main.js`, `client/js/ui.js`)**:
+  - Added a reusable 22-actor pool of **Deer**, **Boars**, **Foxes**, and soaring **Sky Hawks** recycling around the player, plus a live `#fps-counter` showing rolling FPS and active chunk count alongside an upgraded minimap drawing rivers, roads, and waystones.
+
 ## How to Run
 1. Install dependencies once: `npm install`
 2. Add your MongoDB Atlas connection string (`MONGODB_URI`) in `.env`
@@ -207,6 +217,7 @@
 - **Talk to Villager**: `T` (accept & turn in quests, heal at Herbalist Mira)
 - **Inventory, Quests & Weapon Upgrades**: `I`
 - **Survival Craft & Build Camp / Eat Ration**: `K` (Craft & Build Camp) / `U` (Eat Ration)
+- **Fast Travel (Waystones)**: `N` (or click **Fast Travel [N]** under minimap)
 - **Save / Load Game (MongoDB per user & mode)**: `P` (Save) / `L` (Load) — also auto-saves at checkpoints & every 3 minutes
 - **Advance Time (+3h Day/Night)**: `O`
 - **Toggle Minimap Zoom (Local / World)**: `M`

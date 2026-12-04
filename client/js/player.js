@@ -641,6 +641,7 @@ export function isModalOpen() {
     gameState.inventoryOpen ||
     gameState.cutsceneOpen ||
     gameState.survivalModalOpen ||
+    gameState.fastTravelOpen ||
     gameState.screenMode !== "playing"
   );
 }
@@ -1248,7 +1249,7 @@ export function restartGame() {
   resetAllEnemies();
   updateWeaponVisualGlow();
   updateDayNight(0, true);
-  updateWorldStreaming();
+  updateWorldStreaming(true);
   updateSunShadow();
   updateHUD();
 }

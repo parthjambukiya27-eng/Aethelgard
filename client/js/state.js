@@ -19,6 +19,14 @@ export const refs = {
   lastSavedRegion: "Ancient Courtyard",
   saveInFlight: false,
   campMeshes: [],
+  terrainTilePool: [],
+  waterTilePool: [],
+  loadedChunkMap: {},
+  chunkDescriptors: {},
+  chunkBuildQueue: [],
+  wildlifePool: [],
+  waystones: [],
+  lastStreamChunkKey: "",
   lastTimeOfDayForSurvival: 0.36,
   colliders: [], colliderGrid: {}, worldChunks: [], compassPips: [], minimapBgCanvas: null
 };
@@ -122,6 +130,8 @@ export const gameState = {
   bossDefeated: false,
   cutsceneOpen: false,
   survivalModalOpen: false,
+  fastTravelOpen: false,
+  fpsText: "60 FPS",
   storyProgress: {
     chapter: 1,
     unlockedWeapons: ["sword"],

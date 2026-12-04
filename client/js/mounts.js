@@ -1017,7 +1017,15 @@ export function createFuelCrystals() {
     [120, -105, 6.8],
     [120, -114, 8.2],
     [102, -88, 12.0],
-    [138, -90, 14.2]
+    [138, -90, 14.2],
+    // Outer Frontier: Caves, Towns & Temples
+    [-195, -175, 2.2],
+    [205, -180, 2.4],
+    [255, 195, 5.2],
+    [-255, -210, 4.8],
+    [265, -255, 4.5],
+    [225, 20, 4.0],
+    [-255, 165, 4.2]
   ];
 
   const crystalMat = new THREE.MeshStandardMaterial({

@@ -20,8 +20,9 @@ A 3D third-person action-adventure web game built with **Three.js**, **Node.js**
   - **Horse** (`G` mount, `V` whistle): Walk, gallop, jump, and mounted combat.
   - **Two-Horse Chariot** (`G` board): Wide turning physics, two-circle obstacle collision, and 360° chariot archery.
   - **Flying Wooden Bird** (`G` mount, `Space` take off/climb, release to glide, `C` descend): Fuelled by world Fuel Crystals, supports aerial archery.
-- **Five-Area Open World + Minimap & Compass**:
-  - Explore **Sunlit Village**, **Whispering Forest**, **Scorched Desert**, **Fortified City**, and **Frostpeak Mountains** with proximity-based spatial streaming, circular minimap (`M` Local/World zoom), and live compass ribbon.
+- **Expanded 1200×1200 Streaming Open World + Minimap & FPS HUD**:
+  - Dynamically loads and unloads `60×60` terrain/water/prop chunks around the player using reusable object, geometry, and tile pools, while displaying a live **FPS & Active Chunks** counter.
+  - Explore **Rivers & Bridges**, connected **Roads**, **Caves** (Crystal Grotto, Frostpeak Cavern, Shadow Hollow), **Temples** (Sun, Moonlight, Skywatch), **Outer Ruins**, **Towns** (Sunlit Village, Fortified City, Riverford, Highwatch), pooled **Wildlife** (deer, boars, foxes, hawks), and **12 Fast-Travel Waystones** (`N`).
 - **Quests, Villagers, Upgrades & Main Story**:
   - Speak with **6 villagers** (`T`), complete **5 side quests**, collect materials to upgrade weapons from **Lv. 1 → Lv. 4** (`I`), experience a dynamic **Day/Night cycle** (`O`), save/load per-user progress in **MongoDB Atlas** (`P` / `L`, plus checkpoint & 3-minute auto-saves), and defeat **Malakor, Iron Sovereign** across a **3-part Main Story**.
 - **Visuals, Audio & Settings**:
@@ -55,7 +56,10 @@ aethelgard/
 │       ├── main.js         # Entry point & animation loop
 │       ├── config.js       # World constants, weapons, story & quests
 │       ├── state.js        # Shared runtime state & DOM references
-│       ├── world.js        # Terrain, 5 biomes, day/night & streaming
+│       ├── world.js        # Terrain/water pools, rivers, roads & chunk streaming
+│       ├── worldExtras.js  # Bridges, caves, temples, towns, ruins & waystones
+│       ├── wildlife.js     # Pooled wildlife (deer/boar/fox/hawk) & Fast Travel
+│       ├── modes.js        # Story mode (chapters/cutscenes) & Survival mode
 │       ├── player.js       # Player controller, combat & physics
 │       ├── enemies.js      # Enemy types, boss AI & combat loops
 │       ├── mounts.js       # Horse, Two-Horse Chariot & Flying Bird
@@ -153,6 +157,7 @@ Then open:
 | `T` | Talk to Villager |
 | `I` | Open Inventory, Quests & Weapon Upgrades |
 | `K` / `U` | Survival Mode: Craft & Build Camp / Eat Ration |
+| `N` | Open Fast Travel Waystones menu |
 | `P` / `L` | Save / Load Mode Data (MongoDB per user) |
 | `O` | Advance Time (+3h Day/Night) |
 | `M` | Toggle Minimap Zoom (Local / World) |

@@ -48,9 +48,9 @@ function parsePoint(raw, required) {
     return null;
   }
   return {
-    x: clampNum(raw.x, -260, 260, 0),
-    y: clampNum(raw.y, -20, 120, 0),
-    z: clampNum(raw.z, -260, 260, 0),
+    x: clampNum(raw.x, -650, 650, 0),
+    y: clampNum(raw.y, -25, 160, 0),
+    z: clampNum(raw.z, -650, 650, 0),
     yaw: clampNum(raw.yaw, -100, 100, 0)
   };
 }

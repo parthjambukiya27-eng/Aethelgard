@@ -1532,4 +1532,59 @@ kbd {
   pointer-events: auto;
 }
 
+#fps-counter {
+  margin-bottom: 5px;
+  padding: 3px 9px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #88f7b8;
+  background: rgba(14, 16, 18, 0.82);
+  border: 1px solid rgba(136, 247, 184, 0.4);
+  border-radius: 6px;
+  text-align: center;
+}
+
+#fps-counter.fps-warn {
+  color: #ffd56b;
+  border-color: rgba(255, 213, 107, 0.5);
+}
+
+#fps-counter.fps-low {
+  color: #ff7a70;
+  border-color: rgba(255, 122, 112, 0.55);
+}
+
+.ft-btn {
+  margin-top: 4px;
+  color: #b7f4ff;
+  background: rgba(22, 54, 72, 0.88);
+  border-color: rgba(96, 224, 255, 0.55);
+}
+
+.ft-btn:hover {
+  background: rgba(32, 74, 98, 0.96);
+}
+
+#fast-travel-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 238;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 12, 18, 0.66);
+  backdrop-filter: blur(4px);
+  pointer-events: auto;
+}
+
+.ft-card {
+  width: min(560px, 94vw);
+}
+
+.ft-list {
+  max-height: 62vh;
+  overflow-y: auto;
+}
+
 

@@ -4,26 +4,50 @@
 import { setupErrorDisplay } from "./errors.js";
 import { gameState, camState, refs } from "./state.js";
 import { createSceneAndRenderer, createSkyAndLighting, createTerrain, createObstacles, updateDayNight, updateWorldStreaming, separateCharacters, updateSunShadow } from "./world.js";
+import { createExpandedWorld } from "./worldExtras.js";
+import { createWildlifePool, updateWildlife, updateWaystones, setupFastTravelUI } from "./wildlife.js";
 import { createCharacter, updateArrows, updateThrownSpear, updateCamera, updatePlayer, updateWeaponVisualGlow } from "./player.js";
 import { initAmbientMotes, updateAmbientMotes, updateEffects } from "./effects.js";
 import { createEnemies, updateEnemies } from "./enemies.js";
 import { createHorse, createChariot, createBird, createFuelCrystals, updateHorse, updateChariotIdle, updateBirdIdle, updateFuelCrystals, getChariotDriverPosition, getBirdSeatPosition } from "./mounts.js";
 import { createCollectables, createVillagers, updateCollectables, updateVillagers, updateMainStory, updateAutoSaveAndCheckpoints, setupPhase9UIButtons, setupPhase10Menus, loadGraphicsAndAudioPrefs, setupPhase11Settings, applyGraphicsSettings } from "./worldLife.js";
-import { initCompass, initMinimapBackground, setupInputAndCamera, updateHUD } from "./ui.js";
+import { hudRefs, initCompass, initMinimapBackground, setupInputAndCamera, updateHUD } from "./ui.js";
 import { initAccountBar } from "./authClient.js";
 import { updateSurvivalMode, setupModeOverlaysUI } from "./modes.js";
 
 setupErrorDisplay();
 
+let _fpsFrames = 0;
+let _fpsAccum = 0;
+
+function updateFpsDisplay(rawDt) {
+  _fpsFrames++;
+  _fpsAccum += rawDt;
+  if (_fpsAccum >= 0.4) {
+    const fps = Math.round(_fpsFrames / _fpsAccum);
+    const chunkCount = Object.keys(refs.loadedChunkMap || {}).length;
+    const el = hudRefs.fpsCounter;
+    if (el) {
+      el.textContent = fps + " FPS • " + chunkCount + " Chunks";
+      el.classList.toggle("fps-warn", fps >= 30 && fps < 50);
+      el.classList.toggle("fps-low", fps < 30);
+    }
+    _fpsFrames = 0;
+    _fpsAccum = 0;
+  }
+}
+
 function animate() {
   requestAnimationFrame(animate);
-  const dt = Math.min(0.05, refs.clock.getDelta());
+  const rawDt = Math.max(0.0001, refs.clock.getDelta());
+  const dt = Math.min(0.05, rawDt);
+  updateFpsDisplay(rawDt);
 
   if (gameState.screenMode === "start") {
     camState.yaw += dt * 0.14;
     updateDayNight(dt * 0.35, false);
     updateAmbientMotes(dt);
-    updateWorldStreaming();
+    updateWorldStreaming(false);
     updateSunShadow();
     updateCamera(dt);
     refs.minimapTimer = Math.max(0, refs.minimapTimer - dt);
@@ -49,6 +73,8 @@ function animate() {
   updateFuelCrystals(dt);
   updateCollectables(dt);
   updateVillagers(dt);
+  updateWildlife(dt);
+  updateWaystones();
   updateEnemies(dt);
   updateMainStory();
   updateSurvivalMode(dt);
@@ -68,7 +94,7 @@ function animate() {
   updateArrows(dt);
   updateThrownSpear(dt);
   updateEffects(dt);
-  updateWorldStreaming();
+  updateWorldStreaming(false);
   updateSunShadow();
   updateCamera(dt);
   updateHUD();
@@ -91,6 +117,7 @@ function init() {
     createSkyAndLighting();
     createTerrain();
     createObstacles();
+    createExpandedWorld();
     createCharacter();
     createHorse();
     createChariot();
@@ -99,6 +126,7 @@ function init() {
     createCollectables();
     createVillagers();
     createEnemies();
+    createWildlifePool();
     initAmbientMotes();
     initCompass();
     initMinimapBackground();
@@ -107,10 +135,11 @@ function init() {
     setupPhase10Menus();
     setupPhase11Settings();
     setupModeOverlaysUI();
+    setupFastTravelUI();
     initAccountBar();
     applyGraphicsSettings(gameState.graphicsQuality, true);
     updateWeaponVisualGlow();
-    updateWorldStreaming();
+    updateWorldStreaming(true);
     updateSunShadow();
     updateHUD();
     animate();

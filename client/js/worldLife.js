@@ -19,6 +19,7 @@ import {
   clearCampStructures,
   toggleSurvivalModal
 } from "./modes.js";
+import { toggleFastTravelModal } from "./wildlife.js";
 
 export function updateMainStory() {
   updateStoryProgression();
@@ -56,11 +57,21 @@ export function createCollectables() {
     { type: "crystal", x: 138, z: 68 },
     { type: "crystal", x: 28, z: 18 },
 
-    // Guardian Cores (Shrines, Peaks & Pyramid)
+    // Guardian Cores (Shrines, Peaks, Caves & Temples)
     { type: "core", x: -105, z: -90 },
     { type: "core", x: 120, z: -100 },
     { type: "core", x: 0, z: -138 },
-    { type: "core", x: 115, z: 108 }
+    { type: "core", x: 115, z: 108 },
+    // Outer Caves, Temples & Towns
+    { type: "ore", x: -195, z: -179 },
+    { type: "crystal", x: -193, z: -181 },
+    { type: "ore", x: 205, z: -185 },
+    { type: "core", x: -260, z: 221 },
+    { type: "crystal", x: 255, z: 185 },
+    { type: "crystal", x: -255, z: -200 },
+    { type: "ore", x: 265, z: -245 },
+    { type: "wood", x: -242, z: 175 },
+    { type: "wood", x: 232, z: 14 }
   ];
 
   const woodMat = new THREE.MeshStandardMaterial({ color: 0xb87435, emissive: 0x4f2a08, emissiveIntensity: 0.45, roughness: 0.65 });
@@ -251,6 +262,38 @@ export function createVillagers() {
       greeting: "You made it through the Gatehouse! A rogue Citadel Captain and Mountain Guardian threaten our borders.",
       activeLine: "Defeat 5 total enemies across the realm and bring me 1 Guardian Core as proof of victory.",
       doneLine: "You are a true champion of Aethelgard! Save your progress anytime with [P]."
+    },
+    {
+      id: "corin",
+      name: "Ferryman Corin",
+      role: "Riverford Guide",
+      x: 220.0,
+      z: 18.0,
+      yaw: -1.1,
+      cloakColor: 0x265f82,
+      tunicColor: 0xd4c3a3,
+      hatColor: 0x453123,
+      questId: null,
+      canHeal: true,
+      greeting: "Welcome to Riverford Town, where Silverflow and Frostmelt Rivers meet! Take the east bridge to the Grand Sun Temple, or use the Waystone [N] to travel fast.",
+      activeLine: "",
+      doneLine: ""
+    },
+    {
+      id: "astrid",
+      name: "Ranger Astrid",
+      role: "Highwatch Scout",
+      x: -251.0,
+      z: 168.0,
+      yaw: 0.9,
+      cloakColor: 0x5c3621,
+      tunicColor: 0x3b593f,
+      hatColor: 0x26211c,
+      questId: null,
+      canHeal: true,
+      greeting: "Highwatch guards the western frontier. Watch for Shadow Hollow cave to the south and Crystal Grotto north past the woods — wildlife thrives here!",
+      activeLine: "",
+      doneLine: ""
     }
   ];
 
@@ -1150,6 +1193,7 @@ export function openStartMenu() {
   closeDialogue();
   toggleInventoryModal(false);
   toggleSurvivalModal(false);
+  toggleFastTravelModal(false);
   releasePointerLockForUI();
   gameState.screenMode = "start";
   if (hudRefs.pauseOverlay) hudRefs.pauseOverlay.classList.add("hidden");
@@ -1164,6 +1208,7 @@ export function togglePauseMenu(forcePause) {
     closeDialogue();
     toggleInventoryModal(false);
     toggleSurvivalModal(false);
+    toggleFastTravelModal(false);
     releasePointerLockForUI();
     gameState.screenMode = "paused";
     if (hudRefs.pauseStorySummary) {
@@ -1311,6 +1356,9 @@ export function applyGraphicsSettings(qualityName, skipSave) {
 
   CONFIG.propDrawRadius = preset.propDrawRadius;
   CONFIG.landmarkDrawRadius = preset.landmarkDrawRadius;
+  if (preset.chunkLoadRadius) CONFIG.chunkLoadRadius = preset.chunkLoadRadius;
+  if (preset.chunkUnloadRadius) CONFIG.chunkUnloadRadius = preset.chunkUnloadRadius;
+  updateWorldStreaming(true);
 
   if (refs.renderer) {
     refs.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, preset.pixelRatioCap));

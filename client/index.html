@@ -131,6 +131,7 @@
       <li><kbd>T</kbd> — Talk to Villager</li>
       <li><kbd>I</kbd> — Inventory, Quests &amp; Upgrades</li>
       <li><kbd>K</kbd> / <kbd>U</kbd> — Survival: Craft &amp; Build Camp / Eat Ration</li>
+      <li><kbd>N</kbd> — Fast Travel (Waystones)</li>
       <li><kbd>P</kbd> / <kbd>L</kbd> — Save / Load Mode Data (MongoDB)</li>
       <li><kbd>O</kbd> — Advance Time (+3h Day/Night)</li>
       <li><kbd>M</kbd> — Toggle Minimap Zoom (Local / World)</li>
@@ -154,6 +155,7 @@
   </div>
 
   <div id="minimap-container">
+    <div id="fps-counter">60 FPS • 0 Chunks</div>
     <div class="minimap-frame">
       <canvas id="minimap-canvas" width="168" height="168"></canvas>
       <div class="minimap-north">N</div>
@@ -162,6 +164,7 @@
       <span id="minimap-coords">0, 0</span>
       <span id="minimap-mode">LOCAL [M]</span>
     </div>
+    <button id="minimap-ft-btn" type="button" class="hud-mini-btn ft-btn">Fast Travel [N]</button>
   </div>
 
   <!-- =======================================================================
@@ -361,6 +364,20 @@
     </div>
   </div>
 
+  <!-- FAST TRAVEL WAYSTONES MODAL -->
+  <div id="fast-travel-overlay" class="hidden">
+    <div class="inv-card ft-card">
+      <div class="inv-header">
+        <div>
+          <h2>FAST TRAVEL WAYSTONES</h2>
+          <span id="ft-status-text">Choose a destination</span>
+        </div>
+        <button id="ft-close-btn" type="button" class="dlg-btn">Close [N]</button>
+      </div>
+      <div id="ft-waystone-list" class="inv-list ft-list"></div>
+    </div>
+  </div>
+
   <div id="pause-overlay" class="hidden">
     <div class="menu-card">
       <h2>GAME PAUSED</h2>
@@ -369,6 +386,7 @@
         <button id="pause-resume-btn" type="button" class="dlg-btn primary">Resume Adventure [B]</button>
         <button id="pause-journal-btn" type="button" class="dlg-btn">Journal &amp; Upgrades [I]</button>
         <button id="pause-camp-btn" type="button" class="dlg-btn hidden">Craft &amp; Build Camp [K]</button>
+        <button id="pause-ft-btn" type="button" class="dlg-btn">Fast Travel [N]</button>
         <button id="pause-save-btn" type="button" class="dlg-btn">Save Game [P]</button>
         <button id="pause-load-btn" type="button" class="dlg-btn">Load Saved Game [L]</button>
         <button id="pause-title-btn" type="button" class="dlg-btn danger">Switch Mode / Start Menu</button>

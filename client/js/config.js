@@ -2,15 +2,17 @@
 // GAME CONFIGURATION, REGIONS, WEAPON STATS & GRAPHICS PRESETS
 // ============================================================================
 export const CONFIG = {
-  worldHalfSize: 220,
-  playableRadius: 205,
-  terrainSegments: 192,
-  chunkSize: 40,
-  propDrawRadius: 115,
-  landmarkDrawRadius: 185,
-  birdDrawBoost: 35,
-  enemyActiveRadius: 95,
-  crystalDrawRadius: 110,
+  worldHalfSize: 600,
+  playableRadius: 560,
+  terrainSegments: 16,
+  chunkSize: 60,
+  chunkLoadRadius: 185,
+  chunkUnloadRadius: 245,
+  propDrawRadius: 155,
+  landmarkDrawRadius: 215,
+  birdDrawBoost: 55,
+  enemyActiveRadius: 105,
+  crystalDrawRadius: 120,
   colliderCellSize: 32,
 
   playerRadius: 0.45,
@@ -154,7 +156,41 @@ export const WORLD_REGIONS = [
   { id: "village", name: "Sunlit Village", short: "VILLAGE", x: -95, z: 85, radius: 48, color: "#7ed45c" },
   { id: "forest", name: "Whispering Forest", short: "FOREST", x: -105, z: -85, radius: 56, color: "#3b9447" },
   { id: "desert", name: "Scorched Desert", short: "DESERT", x: 105, z: 85, radius: 58, color: "#ebc063" },
-  { id: "mountains", name: "Frostpeak Mountains", short: "PEAKS", x: 120, z: -105, radius: 62, color: "#d6ebfa" }
+  { id: "mountains", name: "Frostpeak Mountains", short: "PEAKS", x: 120, z: -105, radius: 62, color: "#d6ebfa" },
+  { id: "riverford", name: "Riverford Town", short: "RIVERFORD", x: 225, z: 20, radius: 54, color: "#70d6ff" },
+  { id: "highwatch", name: "Highwatch Town", short: "HIGHWATCH", x: -255, z: 165, radius: 54, color: "#f5b864" },
+  { id: "suntemple", name: "Sun Temple", short: "SUN TMPL", x: 255, z: 195, radius: 50, color: "#ffe066" },
+  { id: "moontemple", name: "Moonlight Temple", short: "MOON TMPL", x: -255, z: -210, radius: 52, color: "#80e8ff" },
+  { id: "skytemple", name: "Skywatch Temple", short: "SKY TMPL", x: 265, z: -255, radius: 52, color: "#e8f2ff" },
+  { id: "crystalgrotto", name: "Crystal Grotto Cave", short: "CAVE", x: -195, z: -175, radius: 36, color: "#55f7ff" }
+];
+
+export const WORLD_ROADS = [
+  [0, -14, 0, -104],          // Courtyard -> Fortified City
+  [-8, 8, -95, 85],           // Courtyard -> Sunlit Village
+  [-8, -8, -105, -85],        // Courtyard -> Whispering Forest
+  [8, 8, 95, 78],             // Courtyard -> Desert Oasis
+  [10, 0, 225, 20],           // Courtyard -> Riverford Town (crosses Silverflow Bridge)
+  [225, 20, 255, 195],        // Riverford -> Sun Temple
+  [-95, 85, -255, 165],       // Sunlit Village -> Highwatch Town
+  [-105, -85, -255, -210],    // Whispering Forest -> Moonlight Temple
+  [120, -105, 265, -255],     // Frostpeak -> Skywatch Temple
+  [0, -135, 120, -105]        // Fortified City -> Frostpeak Foothills
+];
+
+export const FAST_TRAVEL_WAYSTONES = [
+  { id: "courtyard", name: "Ancient Courtyard", area: "Central Ruins", x: 6, z: 6 },
+  { id: "village", name: "Sunlit Village", area: "Southwest Town", x: -95, z: 74 },
+  { id: "city", name: "Fortified City Gate", area: "Northern Citadel", x: 0, z: -92 },
+  { id: "forest", name: "Whispering Shrine", area: "Northwest Woods", x: -95, z: -78 },
+  { id: "desert", name: "Desert Oasis", area: "Southeast Dunes", x: 76, z: 62 },
+  { id: "mountains", name: "Frostpeak Summit", area: "Northeast Peaks", x: 112, z: -96 },
+  { id: "riverford", name: "Riverford Town", area: "East Riverside Town", x: 215, z: 22 },
+  { id: "highwatch", name: "Highwatch Town", area: "West Frontier Town", x: -245, z: 162 },
+  { id: "suntemple", name: "Grand Sun Temple", area: "Outer Southeast", x: 242, z: 185 },
+  { id: "moontemple", name: "Moonlight Temple", area: "Deep Northwest", x: -245, z: -200 },
+  { id: "skytemple", name: "Skywatch Temple", area: "Outer Northeast", x: 254, z: -242 },
+  { id: "crystalgrotto", name: "Crystal Grotto Cave", area: "Cavern Entrance", x: -186, z: -165 }
 ];
 
 // Per-weapon combat attributes: damage, speed (duration), reach & stamina cost
@@ -196,31 +232,40 @@ export const GRAPHICS_PRESETS = {
     pixelRatioCap: 1.0,
     shadows: false,
     shadowSize: 512,
-    propDrawRadius: 85,
-    landmarkDrawRadius: 135,
+    chunkLoadRadius: 135,
+    chunkUnloadRadius: 185,
+    propDrawRadius: 115,
+    landmarkDrawRadius: 155,
     particleScale: 0.45,
     moteCount: 0,
-    fogDensity: 0.0056
+    wildlifeMax: 10,
+    fogDensity: 0.0046
   },
   medium: {
     pixelRatioCap: 1.5,
     shadows: true,
     shadowSize: 1024,
-    propDrawRadius: 115,
-    landmarkDrawRadius: 185,
+    chunkLoadRadius: 185,
+    chunkUnloadRadius: 245,
+    propDrawRadius: 155,
+    landmarkDrawRadius: 215,
     particleScale: 0.85,
     moteCount: 24,
-    fogDensity: 0.0044
+    wildlifeMax: 16,
+    fogDensity: 0.0034
   },
   high: {
     pixelRatioCap: 2.0,
     shadows: true,
     shadowSize: 2048,
-    propDrawRadius: 142,
-    landmarkDrawRadius: 215,
+    chunkLoadRadius: 240,
+    chunkUnloadRadius: 310,
+    propDrawRadius: 210,
+    landmarkDrawRadius: 270,
     particleScale: 1.25,
     moteCount: 52,
-    fogDensity: 0.0038
+    wildlifeMax: 22,
+    fogDensity: 0.0028
   }
 };
 

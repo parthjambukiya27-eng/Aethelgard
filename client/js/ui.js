@@ -1,14 +1,15 @@
 // ============================================================================
 // HUD, COMPASS, MINIMAP & INPUT HANDLERS
 // ============================================================================
-import { CONFIG, MATERIAL_INFO, WORLD_REGIONS, WEAPON_STATS, COMPASS_CARDINALS } from "./config.js";
+import { CONFIG, MATERIAL_INFO, WORLD_REGIONS, WORLD_ROADS, WEAPON_STATS, COMPASS_CARDINALS } from "./config.js";
 import { gameState, keys, inputState, camState, refs, STORY_CHAPTERS, QUEST_DEFINITIONS } from "./state.js";
 import { SoundFX } from "./audio.js";
-import { getTerrainHeight, getRegionWeights, getRegionAt, advanceTimeOfDay, smoothstep, isNightTime } from "./world.js";
+import { getTerrainHeight, getRegionWeights, getRegionAt, getRiverInfo, advanceTimeOfDay, smoothstep, isNightTime } from "./world.js";
 import { setActiveWeapon, tryJump, tryDodgeRoll, handlePrimaryAttack, handleSecondaryAttack, tryAttack, tryThrowSpear, isModalOpen, restartGame, getWeaponStatsSummary } from "./player.js";
 import { whistleForHorse, tryMountOrDismount, getChariotDriverPosition } from "./mounts.js";
 import { getNearestVillager, tryTalkToNearestVillager, closeDialogue, handleDialoguePrimaryOrClose, toggleInventoryModal, saveGameToCloud, loadGameFromCloud, togglePauseMenu } from "./worldLife.js";
 import { isWeaponUnlocked, advanceCutscene, closeCutscene, toggleSurvivalModal, eatSurvivalRation } from "./modes.js";
+import { toggleFastTravelModal } from "./wildlife.js";
 
 export const hudRefs = {
   healthFill: document.getElementById("health-fill"),
@@ -94,6 +95,7 @@ export const hudRefs = {
   minimapCanvas: document.getElementById("minimap-canvas"),
   minimapCoords: document.getElementById("minimap-coords"),
   minimapMode: document.getElementById("minimap-mode"),
+  fpsCounter: document.getElementById("fps-counter"),
   stateBadge: document.getElementById("state-badge"),
   damageFlash: document.getElementById("damage-flash")
 };
@@ -172,7 +174,7 @@ export function updateCompass() {
 }
 
 export function initMinimapBackground() {
-  const size = 220;
+  const size = 260;
   const worldSpan = CONFIG.worldHalfSize * 2;
   const off = document.createElement("canvas");
   off.width = size;
@@ -187,15 +189,17 @@ export function initMinimapBackground() {
       const wx = (px / size - 0.5) * worldSpan;
       const h = getTerrainHeight(wx, wz);
       const w = getRegionWeights(wx, wz);
+      const rInfo = getRiverInfo(wx, wz);
 
       let r = 68;
       let g = 112;
       let b = 56;
 
-      if (w.village > 0.01) {
-        r += (104 - r) * w.village * 0.7;
-        g += (156 - g) * w.village * 0.7;
-        b += (68 - b) * w.village * 0.7;
+      if (w.village > 0.01 || w.highwatch > 0.01 || w.riverford > 0.01) {
+        const tw = Math.min(1, w.village + w.highwatch + w.riverford);
+        r += (104 - r) * tw * 0.7;
+        g += (156 - g) * tw * 0.7;
+        b += (68 - b) * tw * 0.7;
       }
       if (w.forest > 0.01) {
         r += (42 - r) * w.forest * 0.85;
@@ -220,6 +224,13 @@ export function initMinimapBackground() {
         b = b + (118 - b) * rockT + (248 - b) * snowT;
       }
 
+      if (rInfo.dist < 8.5 && rInfo.waterY > -50) {
+        const wb = 1 - smoothstep(4.5, 8.5, rInfo.dist);
+        r = r + (46 - r) * wb;
+        g = g + (166 - g) * wb;
+        b = b + (206 - b) * wb;
+      }
+
       const shade = Math.max(0.76, Math.min(1.18, 0.92 + h * 0.014));
       const idx = (py * size + px) * 4;
       data[idx] = Math.min(255, Math.max(0, r * shade));
@@ -237,15 +248,15 @@ export function initMinimapBackground() {
     };
   }
 
-  // Faint ancient roads radiating from central courtyard
-  ctx.strokeStyle = "rgba(182, 160, 114, 0.7)";
-  ctx.lineWidth = 2.4;
+  // Connected kingdom roads
+  ctx.strokeStyle = "rgba(196, 174, 126, 0.78)";
+  ctx.lineWidth = 2.0;
   ctx.beginPath();
-  const c0 = toBg(0, 0);
-  [[0, -104], [-95, 85], [-105, -85], [95, 78]].forEach(function (pt) {
-    const p = toBg(pt[0], pt[1]);
-    ctx.moveTo(c0.x, c0.y);
-    ctx.lineTo(p.x, p.y);
+  WORLD_ROADS.forEach(function (rd) {
+    const p1 = toBg(rd[0], rd[1]);
+    const p2 = toBg(rd[2], rd[3]);
+    ctx.moveTo(p1.x, p1.y);
+    ctx.lineTo(p2.x, p2.y);
   });
   ctx.stroke();
 
@@ -253,13 +264,13 @@ export function initMinimapBackground() {
   const oasis = toBg(82, 68);
   ctx.fillStyle = "#2ba8b8";
   ctx.beginPath();
-  ctx.arc(oasis.x, oasis.y, 4.2, 0, Math.PI * 2);
+  ctx.arc(oasis.x, oasis.y, 3.2, 0, Math.PI * 2);
   ctx.fill();
 
   // Fortified City outline
   const cityTopLeft = toBg(-36, -166);
   ctx.strokeStyle = "#ded7c8";
-  ctx.lineWidth = 2;
+  ctx.lineWidth = 1.6;
   ctx.strokeRect(cityTopLeft.x, cityTopLeft.y, (72 / worldSpan) * size, (62 / worldSpan) * size);
 
   refs.minimapBgCanvas = off;
@@ -279,7 +290,7 @@ export function updateMinimap() {
   const pz = refs.playerGroup.position.z;
   const worldSpan = CONFIG.worldHalfSize * 2;
   const isWorld = gameState.minimapWorldMode;
-  const scale = isWorld ? (radius * 1.92) / worldSpan : radius / 90;
+  const scale = isWorld ? (radius * 1.92) / worldSpan : radius / 120;
 
   function worldToMap(wx, wz) {
     if (isWorld) {
@@ -343,6 +354,21 @@ export function updateMinimap() {
     if (Math.hypot(pt.x - cx, pt.y - cy) > radius) continue;
     ctx.fillStyle = MATERIAL_INFO[colItem.type].color;
     ctx.fillRect(pt.x - 1.2, pt.y - 1.2, 2.4, 2.4);
+  }
+
+  // Fast Travel Waystone markers
+  if (refs.waystones) {
+    for (let i = 0; i < refs.waystones.length; i++) {
+      const ws = refs.waystones[i];
+      const pt = worldToMap(ws.x, ws.z);
+      if (Math.hypot(pt.x - cx, pt.y - cy) > radius) continue;
+      ctx.fillStyle = "#62f4ff";
+      ctx.save();
+      ctx.translate(pt.x, pt.y);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillRect(-2.4, -2.4, 4.8, 4.8);
+      ctx.restore();
+    }
   }
 
   // Friendly Villagers
@@ -753,7 +779,8 @@ export function setupInputAndCamera() {
     }
 
     if (code === "Escape") {
-      if (gameState.survivalModalOpen) toggleSurvivalModal(false);
+      if (gameState.fastTravelOpen) toggleFastTravelModal(false);
+      else if (gameState.survivalModalOpen) toggleSurvivalModal(false);
       else if (gameState.inventoryOpen) toggleInventoryModal(false);
       else if (gameState.activeDialogueNpc) closeDialogue();
       else if (gameState.screenMode === "playing" && !gameState.isDead) togglePauseMenu(true);
@@ -762,7 +789,7 @@ export function setupInputAndCamera() {
     }
 
     if (code === "KeyB" && !gameState.isDead) {
-      if (gameState.screenMode === "playing" && !gameState.inventoryOpen && !gameState.survivalModalOpen && !gameState.activeDialogueNpc) {
+      if (gameState.screenMode === "playing" && !gameState.inventoryOpen && !gameState.survivalModalOpen && !gameState.fastTravelOpen && !gameState.activeDialogueNpc) {
         togglePauseMenu(true);
       } else if (gameState.screenMode === "paused") {
         togglePauseMenu(false);
@@ -775,12 +802,20 @@ export function setupInputAndCamera() {
     if (code === "KeyI") {
       SoundFX.unlock();
       if (gameState.survivalModalOpen) toggleSurvivalModal(false);
+      if (gameState.fastTravelOpen) toggleFastTravelModal(false);
       toggleInventoryModal();
       return;
     } else if (code === "KeyK") {
       SoundFX.unlock();
       if (gameState.inventoryOpen) toggleInventoryModal(false);
+      if (gameState.fastTravelOpen) toggleFastTravelModal(false);
       toggleSurvivalModal();
+      return;
+    } else if (code === "KeyN") {
+      SoundFX.unlock();
+      if (gameState.inventoryOpen) toggleInventoryModal(false);
+      if (gameState.survivalModalOpen) toggleSurvivalModal(false);
+      toggleFastTravelModal();
       return;
     } else if (code === "KeyU") {
       SoundFX.unlock();
