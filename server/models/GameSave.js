@@ -1,11 +1,26 @@
 // ============================================================================
 // GAME SAVE MONGOOSE MODEL (/server/models/GameSave.js)
-// Stores one per-user cloud save document linked strictly via userId.
+// Stores separate per-user, per-mode ("story" | "survival") save documents.
 // ============================================================================
 import mongoose from "mongoose";
 
 const pointSchema = new mongoose.Schema(
   {
+    x: { type: Number, required: true },
+    y: { type: Number, required: true },
+    z: { type: Number, required: true },
+    yaw: { type: Number, default: 0 }
+  },
+  { _id: false }
+);
+
+const campStructureSchema = new mongoose.Schema(
+  {
+    kind: {
+      type: String,
+      enum: ["campfire", "tent", "palisade", "watchtower"],
+      required: true
+    },
     x: { type: Number, required: true },
     y: { type: Number, required: true },
     z: { type: Number, required: true },
@@ -20,8 +35,13 @@ const gameSaveSchema = new mongoose.Schema(
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
       required: true,
-      unique: true,
       index: true
+    },
+    mode: {
+      type: String,
+      enum: ["story", "survival"],
+      required: true,
+      default: "story"
     },
     position: {
       type: pointSchema,
@@ -88,10 +108,24 @@ const gameSaveSchema = new mongoose.Schema(
       q5: { type: String, enum: ["available", "active", "completed"], default: "available" }
     },
     world: {
-      storyPart: { type: Number, default: 1, min: 1, max: 4 },
+      storyPart: { type: Number, default: 1, min: 1, max: 5 },
       bossDefeated: { type: Boolean, default: false },
       enemiesDefeated: { type: Number, default: 0, min: 0 },
       timeOfDay: { type: Number, default: 0.36, min: 0, max: 1 }
+    },
+    story: {
+      chapter: { type: Number, default: 1, min: 1, max: 5 },
+      unlockedWeapons: { type: [String], default: ["sword"] },
+      unlockedMounts: { type: [String], default: [] },
+      bossesDefeated: { type: [String], default: [] },
+      seenCutscenes: { type: [Number], default: [] }
+    },
+    survival: {
+      hunger: { type: Number, default: 100, min: 0, max: 100 },
+      rations: { type: Number, default: 2, min: 0 },
+      daysSurvived: { type: Number, default: 0, min: 0 },
+      nightKills: { type: Number, default: 0, min: 0 },
+      campStructures: { type: [campStructureSchema], default: [] }
     },
     checkpointReason: {
       type: String,
@@ -107,6 +141,8 @@ const gameSaveSchema = new mongoose.Schema(
     timestamps: true
   }
 );
+
+gameSaveSchema.index({ userId: 1, mode: 1 }, { unique: true });
 
 const GameSave = mongoose.model("GameSave", gameSaveSchema);
 

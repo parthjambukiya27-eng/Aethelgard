@@ -11,6 +11,7 @@ import { createHorse, createChariot, createBird, createFuelCrystals, updateHorse
 import { createCollectables, createVillagers, updateCollectables, updateVillagers, updateMainStory, updateAutoSaveAndCheckpoints, setupPhase9UIButtons, setupPhase10Menus, loadGraphicsAndAudioPrefs, setupPhase11Settings, applyGraphicsSettings } from "./worldLife.js";
 import { initCompass, initMinimapBackground, setupInputAndCamera, updateHUD } from "./ui.js";
 import { initAccountBar } from "./authClient.js";
+import { updateSurvivalMode, setupModeOverlaysUI } from "./modes.js";
 
 setupErrorDisplay();
 
@@ -50,6 +51,7 @@ function animate() {
   updateVillagers(dt);
   updateEnemies(dt);
   updateMainStory();
+  updateSurvivalMode(dt);
   updateAutoSaveAndCheckpoints(dt);
   separateCharacters();
   if (gameState.isMounted && refs.horseGroup) {
@@ -104,6 +106,7 @@ function init() {
     setupPhase9UIButtons();
     setupPhase10Menus();
     setupPhase11Settings();
+    setupModeOverlaysUI();
     initAccountBar();
     applyGraphicsSettings(gameState.graphicsQuality, true);
     updateWeaponVisualGlow();

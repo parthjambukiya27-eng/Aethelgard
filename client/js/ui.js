@@ -4,10 +4,11 @@
 import { CONFIG, MATERIAL_INFO, WORLD_REGIONS, WEAPON_STATS, COMPASS_CARDINALS } from "./config.js";
 import { gameState, keys, inputState, camState, refs, STORY_CHAPTERS, QUEST_DEFINITIONS } from "./state.js";
 import { SoundFX } from "./audio.js";
-import { getTerrainHeight, getRegionWeights, getRegionAt, advanceTimeOfDay, smoothstep } from "./world.js";
+import { getTerrainHeight, getRegionWeights, getRegionAt, advanceTimeOfDay, smoothstep, isNightTime } from "./world.js";
 import { setActiveWeapon, tryJump, tryDodgeRoll, handlePrimaryAttack, handleSecondaryAttack, tryAttack, tryThrowSpear, isModalOpen, restartGame, getWeaponStatsSummary } from "./player.js";
 import { whistleForHorse, tryMountOrDismount, getChariotDriverPosition } from "./mounts.js";
 import { getNearestVillager, tryTalkToNearestVillager, closeDialogue, handleDialoguePrimaryOrClose, toggleInventoryModal, saveGameToCloud, loadGameFromCloud, togglePauseMenu } from "./worldLife.js";
+import { isWeaponUnlocked, advanceCutscene, closeCutscene, toggleSurvivalModal, eatSurvivalRation } from "./modes.js";
 
 export const hudRefs = {
   healthFill: document.getElementById("health-fill"),
@@ -66,16 +67,26 @@ export const hudRefs = {
   bossHealthFill: document.getElementById("boss-health-fill"),
   bossHpText: document.getElementById("boss-hp-text"),
   startOverlay: document.getElementById("start-overlay"),
-  startNewBtn: document.getElementById("start-new-btn"),
-  startContinueBtn: document.getElementById("start-continue-btn"),
+  startStoryNewBtn: document.getElementById("start-story-new-btn"),
+  startStoryContinueBtn: document.getElementById("start-story-continue-btn"),
+  startSurvivalNewBtn: document.getElementById("start-survival-new-btn"),
+  startSurvivalContinueBtn: document.getElementById("start-survival-continue-btn"),
   startControlsBtn: document.getElementById("start-controls-btn"),
   pauseOverlay: document.getElementById("pause-overlay"),
   pauseStorySummary: document.getElementById("pause-story-summary"),
   pauseResumeBtn: document.getElementById("pause-resume-btn"),
   pauseJournalBtn: document.getElementById("pause-journal-btn"),
+  pauseCampBtn: document.getElementById("pause-camp-btn"),
   pauseSaveBtn: document.getElementById("pause-save-btn"),
   pauseLoadBtn: document.getElementById("pause-load-btn"),
   pauseTitleBtn: document.getElementById("pause-title-btn"),
+  hungerRow: document.getElementById("hunger-row"),
+  hungerFill: document.getElementById("hunger-fill"),
+  hungerValue: document.getElementById("hunger-value"),
+  hungerTrack: document.getElementById("hunger-track"),
+  rationsBadge: document.getElementById("rations-badge"),
+  survivalNightBadge: document.getElementById("survival-night-badge"),
+  hudCampBtn: document.getElementById("hud-camp-btn"),
   endingOverlay: document.getElementById("ending-overlay"),
   endingStats: document.getElementById("ending-stats"),
   endingExploreBtn: document.getElementById("ending-explore-btn"),
@@ -362,6 +373,17 @@ export function updateMinimap() {
   drawMountDot(refs.chariotGroup, "#e88a38");
   drawMountDot(refs.birdGroup, "#5ad9ff");
 
+  // Survival camp structures on minimap
+  if (gameState.gameMode === "survival" && gameState.survival && gameState.survival.campStructures) {
+    for (let i = 0; i < gameState.survival.campStructures.length; i++) {
+      const cs = gameState.survival.campStructures[i];
+      const pt = worldToMap(cs.x, cs.z);
+      if (Math.hypot(pt.x - cx, pt.y - cy) > radius) continue;
+      ctx.fillStyle = cs.kind === "campfire" ? "#ff9233" : "#9af7a6";
+      ctx.fillRect(pt.x - 2.5, pt.y - 2.5, 5, 5);
+    }
+  }
+
   // Nearby live enemies
   for (let i = 0; i < refs.enemies.length; i++) {
     const en = refs.enemies[i];
@@ -423,10 +445,39 @@ export function updateHUD() {
     hudRefs.staminaTrack.classList.toggle("low-flash", gameState.lowStaminaFlashTimer > 0);
   }
 
-  if (hudRefs.slotSword) hudRefs.slotSword.classList.toggle("active", gameState.weapon === "sword");
-  if (hudRefs.slotBow) hudRefs.slotBow.classList.toggle("active", gameState.weapon === "bow");
-  if (hudRefs.slotSpear) hudRefs.slotSpear.classList.toggle("active", gameState.weapon === "spear");
-  if (hudRefs.slotDual) hudRefs.slotDual.classList.toggle("active", gameState.weapon === "dualswords");
+  if (hudRefs.slotSword) {
+    hudRefs.slotSword.classList.toggle("active", gameState.weapon === "sword");
+    hudRefs.slotSword.classList.toggle("locked", !isWeaponUnlocked("sword"));
+  }
+  if (hudRefs.slotBow) {
+    hudRefs.slotBow.classList.toggle("active", gameState.weapon === "bow");
+    hudRefs.slotBow.classList.toggle("locked", !isWeaponUnlocked("bow"));
+  }
+  if (hudRefs.slotSpear) {
+    hudRefs.slotSpear.classList.toggle("active", gameState.weapon === "spear");
+    hudRefs.slotSpear.classList.toggle("locked", !isWeaponUnlocked("spear"));
+  }
+  if (hudRefs.slotDual) {
+    hudRefs.slotDual.classList.toggle("active", gameState.weapon === "dualswords");
+    hudRefs.slotDual.classList.toggle("locked", !isWeaponUnlocked("dualswords"));
+  }
+
+  // Survival Mode Hunger, Night Fury & Craft/Camp HUD controls
+  const isSurvival = gameState.gameMode === "survival";
+  if (hudRefs.hungerRow) {
+    hudRefs.hungerRow.classList.toggle("hidden", !isSurvival);
+    if (isSurvival && gameState.survival) {
+      const hVal = Math.max(0, Math.min(100, gameState.survival.hunger));
+      if (hudRefs.hungerFill) hudRefs.hungerFill.style.width = hVal.toFixed(1) + "%";
+      if (hudRefs.hungerValue) hudRefs.hungerValue.textContent = Math.round(hVal) + " / 100";
+      if (hudRefs.rationsBadge) hudRefs.rationsBadge.textContent = "(Rations: " + gameState.survival.rations + " [U])";
+      if (hudRefs.hungerTrack) hudRefs.hungerTrack.classList.toggle("low-flash", hVal < 25);
+    }
+  }
+  if (hudRefs.hudCampBtn) hudRefs.hudCampBtn.classList.toggle("hidden", !isSurvival);
+  if (hudRefs.survivalNightBadge) {
+    hudRefs.survivalNightBadge.classList.toggle("hidden", !(isSurvival && isNightTime()));
+  }
 
   if (hudRefs.weaponStats && WEAPON_STATS[gameState.weapon]) {
     hudRefs.weaponStats.textContent = getWeaponStatsSummary(gameState.weapon);
@@ -557,11 +608,19 @@ export function updateHUD() {
     }
   }
 
-  // 3-Part Main Story Tracker
+  // 3-Part / Ordered Story Tracker vs Survival Mode Tracker
   if (hudRefs.storyChapterLabel && hudRefs.storyObjectiveLabel) {
-    const ch = STORY_CHAPTERS[gameState.storyPart] || STORY_CHAPTERS[1];
-    hudRefs.storyChapterLabel.textContent = ch.label;
-    hudRefs.storyObjectiveLabel.textContent = ch.getObjective();
+    if (gameState.gameMode === "survival") {
+      hudRefs.storyChapterLabel.textContent = "SURVIVAL / ADVENTURE";
+      const s = gameState.survival || { daysSurvived: 0, campStructures: [], nightKills: 0 };
+      hudRefs.storyObjectiveLabel.textContent =
+        "Days: " + s.daysSurvived + " • Camp: " + s.campStructures.length + " • Night Kills: " + s.nightKills + " • [K] Craft";
+    } else {
+      const chIdx = (gameState.storyProgress && gameState.storyProgress.chapter) || gameState.storyPart || 1;
+      const ch = STORY_CHAPTERS[chIdx] || STORY_CHAPTERS[1];
+      hudRefs.storyChapterLabel.textContent = ch.label;
+      hudRefs.storyObjectiveLabel.textContent = ch.getObjective();
+    }
   }
 
   // Boss Health Bar when inside / near Fortified City
@@ -683,8 +742,19 @@ export function setupInputAndCamera() {
       return;
     }
 
+    if (gameState.cutsceneOpen) {
+      if (code === "Space" || code === "Enter") {
+        e.preventDefault();
+        advanceCutscene();
+      } else if (code === "Escape") {
+        closeCutscene();
+      }
+      return;
+    }
+
     if (code === "Escape") {
-      if (gameState.inventoryOpen) toggleInventoryModal(false);
+      if (gameState.survivalModalOpen) toggleSurvivalModal(false);
+      else if (gameState.inventoryOpen) toggleInventoryModal(false);
       else if (gameState.activeDialogueNpc) closeDialogue();
       else if (gameState.screenMode === "playing" && !gameState.isDead) togglePauseMenu(true);
       else if (gameState.screenMode === "paused") togglePauseMenu(false);
@@ -692,7 +762,7 @@ export function setupInputAndCamera() {
     }
 
     if (code === "KeyB" && !gameState.isDead) {
-      if (gameState.screenMode === "playing" && !gameState.inventoryOpen && !gameState.activeDialogueNpc) {
+      if (gameState.screenMode === "playing" && !gameState.inventoryOpen && !gameState.survivalModalOpen && !gameState.activeDialogueNpc) {
         togglePauseMenu(true);
       } else if (gameState.screenMode === "paused") {
         togglePauseMenu(false);
@@ -704,7 +774,17 @@ export function setupInputAndCamera() {
 
     if (code === "KeyI") {
       SoundFX.unlock();
+      if (gameState.survivalModalOpen) toggleSurvivalModal(false);
       toggleInventoryModal();
+      return;
+    } else if (code === "KeyK") {
+      SoundFX.unlock();
+      if (gameState.inventoryOpen) toggleInventoryModal(false);
+      toggleSurvivalModal();
+      return;
+    } else if (code === "KeyU") {
+      SoundFX.unlock();
+      eatSurvivalRation();
       return;
     } else if (code === "KeyT") {
       SoundFX.unlock();

@@ -4,12 +4,13 @@
 import { CONFIG, WEAPON_STATS, WEAPON_UPGRADE_RECIPES } from "./config.js";
 import { gameState, keys, inputState, camState, refs } from "./state.js";
 import { SoundFX } from "./audio.js";
-import { getTerrainHeight, getNearbyColliders, resolveEntityCollisions, updateDayNight, updateWorldStreaming, updateSunShadow } from "./world.js";
+import { getTerrainHeight, getNearbyColliders, resolveEntityCollisions, updateDayNight, updateWorldStreaming, updateSunShadow, isNightTime } from "./world.js";
 import { spawnDustPuff, spawnImpactSparks, spawnSlashArc, showCombatToast, triggerCameraShake } from "./effects.js";
 import { damageEnemy, resetAllEnemies } from "./enemies.js";
 import { resetHorse, resetChariot, resetBird, resetFuelCrystals, updateHorseMovementMounted, updateChariotDriving, updateBirdFlight, getBirdSeatPosition, getChariotDriverPosition } from "./mounts.js";
 import { resetCollectables, closeDialogue, toggleInventoryModal } from "./worldLife.js";
 import { updateHUD } from "./ui.js";
+import { isWeaponUnlocked } from "./modes.js";
 
 export function createCharacter() {
   refs.playerGroup = new THREE.Group();
@@ -585,6 +586,10 @@ export function tryDodgeRoll() {
 export function setActiveWeapon(weaponName) {
   if (gameState.isDead || gameState.isRolling || gameState.attackType) return;
   if (!WEAPON_STATS[weaponName]) return;
+  if (!isWeaponUnlocked(weaponName)) {
+    showCombatToast("Locked in Story Mode! Complete earlier chapters to unlock " + WEAPON_STATS[weaponName].label + ".", 1.8);
+    return;
+  }
   if (gameState.weapon === weaponName) return;
 
   gameState.weapon = weaponName;
@@ -634,6 +639,8 @@ export function isModalOpen() {
   return Boolean(
     gameState.activeDialogueNpc ||
     gameState.inventoryOpen ||
+    gameState.cutsceneOpen ||
+    gameState.survivalModalOpen ||
     gameState.screenMode !== "playing"
   );
 }
@@ -1077,7 +1084,10 @@ export function updateArrows(dt) {
       const chestCenter = new THREE.Vector3(pPos.x, pPos.y + 1.05, pPos.z);
       const closestPlayer = closestPointOnSegment(prevPos, ar.pos, chestCenter);
       if (closestPlayer.distanceTo(chestCenter) <= 0.62) {
-        damagePlayer(CONFIG.archerArrowDamage, ar.originPos);
+        const archerDmg = (gameState.gameMode === "survival" && isNightTime())
+          ? Math.round(CONFIG.archerArrowDamage * 1.45)
+          : CONFIG.archerArrowDamage;
+        damagePlayer(archerDmg, ar.originPos);
         refs.scene.remove(ar.mesh);
         refs.arrowsInFlight.splice(i, 1);
         consumed = true;

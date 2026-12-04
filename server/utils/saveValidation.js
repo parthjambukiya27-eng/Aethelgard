@@ -1,10 +1,14 @@
 // ============================================================================
 // GAME SAVE VALIDATOR (/server/utils/saveValidation.js)
-// Strictly validates & normalizes per-user game save payloads.
+// Strictly validates & normalizes per-user, per-mode game save payloads.
 // ============================================================================
+export const VALID_GAME_MODES = new Set(["story", "survival"]);
 const VALID_WEAPONS = new Set(["sword", "bow", "spear", "dualswords"]);
+const VALID_MOUNTS = new Set(["horse", "chariot", "bird"]);
 const VALID_RIDES = new Set(["foot", "horse", "chariot", "bird"]);
 const VALID_QUEST_STATES = new Set(["available", "active", "completed"]);
+const VALID_BOSSES = new Set(["forest_stalker", "desert_brute", "mountain_brute", "malakor"]);
+const VALID_CAMP_KINDS = new Set(["campfire", "tent", "palisade", "watchtower"]);
 const VALID_REASONS = new Set([
   "manual",
   "autosave",
@@ -13,7 +17,8 @@ const VALID_REASONS = new Set([
   "story_chapter",
   "weapon_upgrade",
   "boss_defeated",
-  "region_checkpoint"
+  "region_checkpoint",
+  "camp_built"
 ]);
 
 function isPlainObject(val) {
@@ -50,9 +55,36 @@ function parsePoint(raw, required) {
   };
 }
 
+function filterStringSet(arr, allowedSet, ensureItem) {
+  const out = [];
+  if (Array.isArray(arr)) {
+    for (const item of arr) {
+      if (typeof item === "string" && allowedSet.has(item) && !out.includes(item)) {
+        out.push(item);
+      }
+    }
+  }
+  if (ensureItem && !out.includes(ensureItem)) {
+    out.unshift(ensureItem);
+  }
+  return out;
+}
+
+export function normalizeGameMode(rawMode) {
+  if (typeof rawMode === "string" && VALID_GAME_MODES.has(rawMode)) {
+    return rawMode;
+  }
+  return null;
+}
+
 export function validateGameSavePayload(body) {
   if (!isPlainObject(body)) {
     return { ok: false, error: "Invalid save payload." };
+  }
+
+  const mode = body.mode === undefined ? "story" : normalizeGameMode(body.mode);
+  if (!mode) {
+    return { ok: false, error: "Invalid game mode. Expected 'story' or 'survival'." };
   }
 
   const position = parsePoint(body.position, true);
@@ -122,10 +154,51 @@ export function validateGameSavePayload(body) {
 
   const worldRaw = isPlainObject(body.world) ? body.world : {};
   const world = {
-    storyPart: clampInt(worldRaw.storyPart, 1, 4, 1),
+    storyPart: clampInt(worldRaw.storyPart, 1, 5, 1),
     bossDefeated: Boolean(worldRaw.bossDefeated),
     enemiesDefeated: clampInt(worldRaw.enemiesDefeated, 0, 999999, 0),
     timeOfDay: clampNum(worldRaw.timeOfDay, 0, 1, 0.36)
+  };
+
+  const storyRaw = isPlainObject(body.story) ? body.story : {};
+  const seenCutscenes = [];
+  if (Array.isArray(storyRaw.seenCutscenes)) {
+    for (const num of storyRaw.seenCutscenes) {
+      if (typeof num === "number" && Number.isInteger(num) && num >= 1 && num <= 5 && !seenCutscenes.includes(num)) {
+        seenCutscenes.push(num);
+      }
+    }
+  }
+  const story = {
+    chapter: clampInt(storyRaw.chapter, 1, 5, world.storyPart),
+    unlockedWeapons: filterStringSet(
+      storyRaw.unlockedWeapons,
+      VALID_WEAPONS,
+      "sword"
+    ),
+    unlockedMounts: filterStringSet(storyRaw.unlockedMounts, VALID_MOUNTS, null),
+    bossesDefeated: filterStringSet(storyRaw.bossesDefeated, VALID_BOSSES, null),
+    seenCutscenes
+  };
+
+  const survRaw = isPlainObject(body.survival) ? body.survival : {};
+  const campStructures = [];
+  if (Array.isArray(survRaw.campStructures)) {
+    for (let i = 0; i < Math.min(24, survRaw.campStructures.length); i++) {
+      const item = survRaw.campStructures[i];
+      if (!isPlainObject(item) || typeof item.kind !== "string" || !VALID_CAMP_KINDS.has(item.kind)) continue;
+      const pt = parsePoint(item, true);
+      if (pt) {
+        campStructures.push({ kind: item.kind, ...pt });
+      }
+    }
+  }
+  const survival = {
+    hunger: clampNum(survRaw.hunger, 0, 100, 100),
+    rations: clampInt(survRaw.rations, 0, 999, 2),
+    daysSurvived: clampInt(survRaw.daysSurvived, 0, 99999, 0),
+    nightKills: clampInt(survRaw.nightKills, 0, 999999, 0),
+    campStructures
   };
 
   const checkpointReason =
@@ -136,6 +209,7 @@ export function validateGameSavePayload(body) {
   return {
     ok: true,
     data: {
+      mode,
       position,
       health,
       stamina,
@@ -144,6 +218,8 @@ export function validateGameSavePayload(body) {
       rides,
       quests,
       world,
+      story,
+      survival,
       checkpointReason
     }
   };

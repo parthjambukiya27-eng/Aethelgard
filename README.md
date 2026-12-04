@@ -6,6 +6,10 @@ A 3D third-person action-adventure web game built with **Three.js**, **Node.js**
 
 ## Features
 
+### Game Modes (Separate Per-User MongoDB Saves)
+- **1. Story Mode**: Ordered chapters (`1–4` + Epilogue) with text cutscenes, NPC quests, sequential regional bosses, and ordered weapon/mount unlocks (Sword → Bow & Horse → Spear & Chariot → Double Swords & Flying Bird → Malakor).
+- **2. Survival / Adventure Mode**: Free exploration with all gear unlocked, Hunger survival (`[U]` Eat Ration), gathering & crafting (`[K]`), 3D camp building (**Campfire**, **Tent**, **Palisade**, **Watchtower**, plus Rest Until Dawn), and stronger night enemies (`+45%` damage, faster chase & wider detection).
+
 ### Gameplay & World
 - **Four Distinct Weapon Classes**:
   - `[1]` **Sword & Shield**: Light slash, heavy stagger cleave, and frontal shield block.
@@ -148,7 +152,8 @@ Then open:
 | `Q` | Crystal Sight Zoom (with Bow) |
 | `T` | Talk to Villager |
 | `I` | Open Inventory, Quests & Weapon Upgrades |
-| `P` / `L` | Save / Load Game (MongoDB per user) |
+| `K` / `U` | Survival Mode: Craft & Build Camp / Eat Ration |
+| `P` / `L` | Save / Load Mode Data (MongoDB per user) |
 | `O` | Advance Time (+3h Day/Night) |
 | `M` | Toggle Minimap Zoom (Local / World) |
 | `B` | Pause Menu |

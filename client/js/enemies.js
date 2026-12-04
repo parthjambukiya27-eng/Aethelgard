@@ -4,10 +4,11 @@
 import { CONFIG } from "./config.js";
 import { gameState, refs, addCollectedMaterial } from "./state.js";
 import { SoundFX } from "./audio.js";
-import { getTerrainHeight, resolveEntityCollisions } from "./world.js";
+import { getTerrainHeight, resolveEntityCollisions, isNightTime } from "./world.js";
 import { spawnImpactSparks, showCombatToast, triggerCameraShake } from "./effects.js";
 import { spawnArrowProjectile, damagePlayer } from "./player.js";
 import { openEndingScreen, triggerCheckpointSave } from "./worldLife.js";
+import { getNightEnemyMultipliers, recordStoryEnemyDefeat } from "./modes.js";
 
 export function createEnemyHUDElement(name) {
   const layer = document.getElementById("enemy-hud-layer");
@@ -531,27 +532,40 @@ export function damageEnemy(en, amount, isHeavy, attackerPos, isHeadshot) {
     gameState.enemiesDefeated += 1;
     addCollectedMaterial("core", en.isBoss ? 3 : 1);
     gameState.gold += en.isBoss ? 300 : 25;
+    if (gameState.gameMode === "survival" && isNightTime()) {
+      gameState.survival.nightKills += 1;
+      gameState.gold += 40;
+      const bonusTypes = ["wood", "ore", "crystal"];
+      addCollectedMaterial(bonusTypes[gameState.enemiesDefeated % bonusTypes.length], 1);
+    }
     if (en.parts.telegraphMesh) en.parts.telegraphMesh.material.emissive.setHex(0x000000);
     spawnImpactSparks(new THREE.Vector3(ePos.x, ePos.y + 1.2, ePos.z), 0xff5522, en.isBoss ? 40 : 24);
 
     if (en.isBoss) {
       gameState.bossDefeated = true;
-      gameState.storyPart = 4;
+      gameState.storyPart = 5;
       SoundFX.victory();
       showCombatToast("MALAKOR DEFEATED! The Sun Crown is Restored!", 4.0);
-      triggerCheckpointSave("boss_defeated", "Checkpoint Saved (Victory!)");
-      setTimeout(function () {
-        if (!gameState.isDead && gameState.bossDefeated) {
-          openEndingScreen();
-        }
-      }, 1500);
+      if (gameState.gameMode === "story") {
+        recordStoryEnemyDefeat(en);
+      } else {
+        triggerCheckpointSave("boss_defeated", "Checkpoint Saved (Victory!)");
+        setTimeout(function () {
+          if (!gameState.isDead && gameState.bossDefeated) {
+            openEndingScreen();
+          }
+        }, 1500);
+      }
     } else {
       const allDead = refs.enemies.every(function (other) { return other.state === "DEAD"; });
       if (allDead) {
         showCombatToast("All Enemies Defeated! (+1 Core, +25g) Press R to Reset", 4.0);
+      } else if (gameState.gameMode === "survival" && isNightTime()) {
+        showCombatToast("Night Slayer! " + en.name + " Defeated (+65g, +1 Core & Mat)", 2.5);
       } else {
         showCombatToast((isHeadshot ? "HEADSHOT! " : "") + en.name + " Defeated! (+1 Core, +25g)", 2.5);
       }
+      recordStoryEnemyDefeat(en);
     }
     return;
   }
@@ -636,17 +650,19 @@ export function updateSingleEnemy(en, dt) {
   const distToPlayer = Math.hypot(dx, dz);
   let moveSpeed = 0;
 
+  const night = getNightEnemyMultipliers();
+
   if (en.type !== "archer") {
     // --- MELEE ENEMIES (GUARDIAN, BRUTE, STALKER & BOSS) ---
     const patSpeed = en.patrolSpeed || CONFIG.enemyPatrolSpeed;
-    const chSpeed = en.chaseSpeed || CONFIG.enemyChaseSpeed;
+    const chSpeed = (en.chaseSpeed || CONFIG.enemyChaseSpeed) * night.speedMult;
     const atkRange = en.attackRange || CONFIG.enemyAttackRange;
     const stkRange = en.strikeRange || CONFIG.enemyAttackStrikeRange;
-    const atkDmg = en.attackDamage || CONFIG.enemyAttackDamage;
-    const wDur = en.windupDuration || 0.56;
+    const atkDmg = Math.round((en.attackDamage || CONFIG.enemyAttackDamage) * night.damageMult);
+    const wDur = (en.windupDuration || 0.56) * night.windupMult;
     const rDur = en.recoverDuration || 0.72;
-    const nRange = en.noticeRange || CONFIG.enemyNoticeRange;
-    const lRange = en.loseRange || CONFIG.enemyLoseRange;
+    const nRange = (en.noticeRange || CONFIG.enemyNoticeRange) * night.noticeMult;
+    const lRange = (en.loseRange || CONFIG.enemyLoseRange) * night.noticeMult;
 
     if (en.isBoss && en.state === "CHASE") {
       en.bossSlamCooldown = Math.max(0, (en.bossSlamCooldown || 0) - dt);

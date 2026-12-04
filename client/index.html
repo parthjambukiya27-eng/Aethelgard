@@ -64,6 +64,16 @@
         <span id="arrow-value">20 / 20</span>
       </div>
 
+      <div class="stat-row hidden" id="hunger-row">
+        <div class="stat-label">
+          <span>HUNGER <small id="rations-badge">(Rations: 2 [U])</small></span>
+          <span id="hunger-value">100 / 100</span>
+        </div>
+        <div class="bar-track" id="hunger-track">
+          <div id="hunger-fill" class="bar-fill hunger-fill" style="width: 100%;"></div>
+        </div>
+      </div>
+
       <div class="stat-row hidden" id="bird-fuel-row">
         <div class="stat-label">
           <span>BIRD FUEL</span>
@@ -75,6 +85,8 @@
       </div>
 
       <div id="state-badge">IDLE</div>
+      <div id="survival-night-badge" class="hidden">NIGHT FURY: ENEMIES +45% DMG</div>
+      <button id="hud-camp-btn" type="button" class="hud-mini-btn hidden">Craft &amp; Camp [K]</button>
     </div>
 
     <div id="quest-tracker">
@@ -118,7 +130,8 @@
       <li><kbd>Esc</kbd> — Release Mouse Cursor</li>
       <li><kbd>T</kbd> — Talk to Villager</li>
       <li><kbd>I</kbd> — Inventory, Quests &amp; Upgrades</li>
-      <li><kbd>P</kbd> / <kbd>L</kbd> — Save / Load Game</li>
+      <li><kbd>K</kbd> / <kbd>U</kbd> — Survival: Craft &amp; Build Camp / Eat Ration</li>
+      <li><kbd>P</kbd> / <kbd>L</kbd> — Save / Load Mode Data (MongoDB)</li>
       <li><kbd>O</kbd> — Advance Time (+3h Day/Night)</li>
       <li><kbd>M</kbd> — Toggle Minimap Zoom (Local / World)</li>
       <li><kbd>B</kbd> — Pause Menu</li>
@@ -258,15 +271,39 @@
   </div>
 
   <div id="start-overlay">
-    <div class="menu-card start-card">
+    <div class="menu-card start-card wide-mode-card">
       <div class="menu-eyebrow">ANCIENT FANTASY ACTION ADVENTURE</div>
       <h1>AETHELGARD</h1>
+      <div id="start-account-bar" class="account-bar top-account-bar"></div>
       <p class="menu-subtitle">
-        Roam five ancient lands, forge mythic weapons, soar on the Wooden Bird, and overthrow the Iron Sovereign in the northern Fortified City.
+        Choose your path below. Story and Survival keep separate MongoDB saves per account.
       </p>
-      <div class="menu-actions">
-        <button id="start-new-btn" type="button" class="dlg-btn primary">Start New Adventure</button>
-        <button id="start-continue-btn" type="button" class="dlg-btn hidden">Continue Saved Game</button>
+
+      <div class="mode-grid">
+        <div class="mode-option-card" data-mode-card="story">
+          <div class="mode-badge">1. STORY MODE</div>
+          <h3>Chapters &amp; Legends</h3>
+          <p>Play chapters in order with text cutscenes, NPC quests, sequential bosses, and progressive weapon &amp; mount unlocks.</p>
+          <div class="mode-card-actions">
+            <button id="start-story-new-btn" type="button" class="dlg-btn primary">Start New Story</button>
+            <button id="start-story-continue-btn" type="button" class="dlg-btn hidden">Continue Story</button>
+          </div>
+          <div id="story-save-meta" class="mode-save-meta">No cloud save yet</div>
+        </div>
+
+        <div class="mode-option-card survival-card" data-mode-card="survival">
+          <div class="mode-badge survival">2. SURVIVAL / ADVENTURE</div>
+          <h3>Wilds &amp; Campcraft</h3>
+          <p>Free exploration with all gear unlocked, manage Hunger, gather materials, craft items, build a 3D camp, and survive stronger night foes.</p>
+          <div class="mode-card-actions">
+            <button id="start-survival-new-btn" type="button" class="dlg-btn primary">Start New Survival</button>
+            <button id="start-survival-continue-btn" type="button" class="dlg-btn hidden">Continue Survival</button>
+          </div>
+          <div id="survival-save-meta" class="mode-save-meta">No cloud save yet</div>
+        </div>
+      </div>
+
+      <div class="menu-actions compact-actions">
         <button id="start-controls-btn" type="button" class="dlg-btn">Toggle Controls [H]</button>
       </div>
       <div class="gfx-bar">
@@ -276,7 +313,51 @@
         <button type="button" class="gfx-btn" data-gfx="high">High</button>
         <button type="button" id="start-sound-btn" class="gfx-btn active">Sound: ON</button>
       </div>
-      <div id="start-account-bar" class="account-bar"></div>
+    </div>
+  </div>
+
+  <!-- STORY CUTSCENE OVERLAY -->
+  <div id="cutscene-overlay" class="hidden">
+    <div class="cutscene-letterbox top"></div>
+    <div class="cutscene-card">
+      <div class="menu-eyebrow" id="cutscene-eyebrow">CHAPTER 1</div>
+      <h2 id="cutscene-title">Shadows Over the Courtyard</h2>
+      <p id="cutscene-text"></p>
+      <div class="cutscene-footer">
+        <span id="cutscene-step">1 / 2</span>
+        <div class="cutscene-btns">
+          <button id="cutscene-skip-btn" type="button" class="dlg-btn">Skip</button>
+          <button id="cutscene-next-btn" type="button" class="dlg-btn primary">Continue [Space]</button>
+        </div>
+      </div>
+    </div>
+    <div class="cutscene-letterbox bottom"></div>
+  </div>
+
+  <!-- SURVIVAL CRAFTING & CAMP BUILDING MODAL -->
+  <div id="survival-overlay" class="hidden">
+    <div class="inv-card">
+      <div class="inv-header">
+        <div>
+          <h2>SURVIVAL CAMP &amp; CRAFTING</h2>
+          <span id="surv-stats-summary">Hunger: 100/100</span>
+        </div>
+        <button id="surv-close-btn" type="button" class="dlg-btn">Close [K]</button>
+      </div>
+      <div class="inv-grid">
+        <div class="inv-section">
+          <h3>CRAFTING</h3>
+          <div id="surv-craft-list" class="inv-list"></div>
+        </div>
+        <div class="inv-section">
+          <h3>BUILD A CAMP (PLACES 3D STRUCTURE)</h3>
+          <div id="surv-camp-list" class="inv-list"></div>
+        </div>
+      </div>
+      <div class="inv-footer">
+        <button id="surv-eat-btn" type="button" class="dlg-btn primary">Eat Ration [U]</button>
+        <button id="surv-rest-btn" type="button" class="dlg-btn">Rest at Camp Until Dawn</button>
+      </div>
     </div>
   </div>
 
@@ -287,9 +368,10 @@
       <div class="menu-actions">
         <button id="pause-resume-btn" type="button" class="dlg-btn primary">Resume Adventure [B]</button>
         <button id="pause-journal-btn" type="button" class="dlg-btn">Journal &amp; Upgrades [I]</button>
+        <button id="pause-camp-btn" type="button" class="dlg-btn hidden">Craft &amp; Build Camp [K]</button>
         <button id="pause-save-btn" type="button" class="dlg-btn">Save Game [P]</button>
         <button id="pause-load-btn" type="button" class="dlg-btn">Load Saved Game [L]</button>
-        <button id="pause-title-btn" type="button" class="dlg-btn danger">Return to Start Menu</button>
+        <button id="pause-title-btn" type="button" class="dlg-btn danger">Switch Mode / Start Menu</button>
       </div>
       <div class="gfx-bar">
         <span class="gfx-label">GRAPHICS:</span>

@@ -18,6 +18,8 @@ export const refs = {
   regionCheckpointCooldown: 0,
   lastSavedRegion: "Ancient Courtyard",
   saveInFlight: false,
+  campMeshes: [],
+  lastTimeOfDayForSurvival: 0.36,
   colliders: [], colliderGrid: {}, worldChunks: [], compassPips: [], minimapBgCanvas: null
 };
 
@@ -115,8 +117,25 @@ export const gameState = {
   lastSaveLabel: "Not saved yet",
 
   screenMode: "start", // "start" | "playing" | "paused" | "ending"
-  storyPart: 1,        // 1 | 2 | 3 | 4 (completed)
+  gameMode: "story",   // "story" | "survival"
+  storyPart: 1,        // 1 | 2 | 3 | 4 | 5 (epilogue)
   bossDefeated: false,
+  cutsceneOpen: false,
+  survivalModalOpen: false,
+  storyProgress: {
+    chapter: 1,
+    unlockedWeapons: ["sword"],
+    unlockedMounts: [],
+    bossesDefeated: [],
+    seenCutscenes: []
+  },
+  survival: {
+    hunger: 100,
+    rations: 2,
+    daysSurvived: 0,
+    nightKills: 0,
+    campStructures: []
+  },
   materialsCollected: {
     wood: 0,
     ore: 0,
@@ -226,27 +245,36 @@ export const QUEST_DEFINITIONS = [
 
 export const STORY_CHAPTERS = {
   1: {
-    label: "PART I: SHADOWS OVER RUINS",
+    label: "CHAPTER 1: SHADOWS OVER RUINS",
     getObjective: function () {
-      return "Defeat 2 enemies (" + Math.min(2, gameState.enemiesDefeated) + " / 2)";
+      return "Defeat 2 Ruins enemies (" + Math.min(2, gameState.enemiesDefeated) + " / 2) to unlock Bow & Horse";
     }
   },
   2: {
-    label: "PART II: RELICS OF THREE LANDS",
+    label: "CHAPTER 2: FOREST & DUNES",
     getObjective: function () {
+      const hasForest = gameState.storyProgress.bossesDefeated.includes("forest_stalker") ? 1 : 0;
+      const hasDesert = gameState.storyProgress.bossesDefeated.includes("desert_brute") ? 1 : 0;
       const w = Math.min(2, gameState.materialsCollected.wood);
       const o = Math.min(2, gameState.materialsCollected.ore);
       const c = Math.min(2, gameState.materialsCollected.crystal);
-      return "Gather Wood " + w + "/2 • Ore " + o + "/2 • Crystal " + c + "/2";
+      return "Bosses " + (hasForest + hasDesert) + "/2 • Wood " + w + "/2 Ore " + o + "/2 Crys " + c + "/2";
     }
   },
   3: {
-    label: "PART III: THE FINAL FORTRESS",
+    label: "CHAPTER 3: ASCENT OF FROSTPEAK",
     getObjective: function () {
-      return "Defeat Malakor inside Fortified City (North)";
+      const done = gameState.storyProgress.bossesDefeated.includes("mountain_brute") ? 1 : 0;
+      return "Defeat Summit Obsidian Brute (NE Peaks) (" + done + " / 1) to unlock Bird & Dual Swords";
     }
   },
   4: {
+    label: "CHAPTER 4: THE FINAL FORTRESS",
+    getObjective: function () {
+      return "Storm Fortified City (North) & defeat Malakor, Iron Sovereign";
+    }
+  },
+  5: {
     label: "EPILOGUE: SUN CROWN RESTORED",
     getObjective: function () {
       return "Peace restored across Aethelgard!";

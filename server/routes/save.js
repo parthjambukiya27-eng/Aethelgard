@@ -1,17 +1,18 @@
 // ============================================================================
-// PER-USER CLOUD SAVE ROUTES (/server/routes/save.js)
-// Enforces session auth, rate limits, and strict per-user ownership checks.
+// PER-USER, PER-MODE CLOUD SAVE ROUTES (/server/routes/save.js)
+// Enforces session auth, separate Story/Survival saves, and strict ownership.
 // ============================================================================
 import express from "express";
 import rateLimit from "express-rate-limit";
 import GameSave from "../models/GameSave.js";
 import { getDatabaseStatus, isDatabaseConnected } from "../db.js";
-import { validateGameSavePayload } from "../utils/saveValidation.js";
+import { validateGameSavePayload, normalizeGameMode } from "../utils/saveValidation.js";
 
 function sanitizeSaveDoc(doc) {
   if (!doc) return null;
   const plain = typeof doc.toObject === "function" ? doc.toObject() : doc;
   return {
+    mode: plain.mode || "story",
     position: plain.position,
     health: plain.health,
     stamina: plain.stamina,
@@ -20,6 +21,8 @@ function sanitizeSaveDoc(doc) {
     rides: plain.rides,
     quests: plain.quests,
     world: plain.world,
+    story: plain.story,
+    survival: plain.survival,
     checkpointReason: plain.checkpointReason,
     savedAt: plain.savedAt
   };
@@ -32,10 +35,9 @@ export function createSaveRouter({
 } = {}) {
   const router = express.Router();
 
-  // Prevent accidental per-frame save floods against MongoDB Atlas
   const saveRateLimiter = rateLimit({
     windowMs: 60 * 1000,
-    max: 30,
+    max: 35,
     standardHeaders: true,
     legacyHeaders: false,
     message: {
@@ -68,7 +70,6 @@ export function createSaveRouter({
     return next();
   }
 
-  // Defense-in-depth: explicitly block any attempt to reference another user's ID
   function rejectCrossUserAccess(req, res, next) {
     const ownerId = req.session.user.id;
     const requestedIds = [
@@ -103,24 +104,52 @@ export function createSaveRouter({
     });
   });
 
-  // GET /api/save — read ONLY the logged-in user's own save
+  // GET /api/save — read ONLY the logged-in user's save(s), isolated per mode
   router.get("/", saveRateLimiter, requireAuth, rejectCrossUserAccess, requireDatabase, async (req, res) => {
     try {
       const ownerId = req.session.user.id;
-      const doc = await SaveModel.findOne({ userId: ownerId });
-      if (!doc) {
-        return res.json({ ok: true, hasSave: false, save: null });
-      }
-      if (String(doc.userId) !== String(ownerId)) {
-        return res.status(403).json({
+      const requestedMode = req.query && req.query.mode !== undefined ? normalizeGameMode(req.query.mode) : null;
+
+      if (req.query && req.query.mode !== undefined && !requestedMode) {
+        return res.status(400).json({
           ok: false,
-          error: "Forbidden: ownership check failed."
+          error: "Invalid mode query parameter. Expected 'story' or 'survival'."
         });
       }
+
+      const docs = await SaveModel.find({ userId: ownerId });
+      const byMode = { story: null, survival: null };
+
+      for (const doc of docs) {
+        if (String(doc.userId) !== String(ownerId)) {
+          return res.status(403).json({ ok: false, error: "Forbidden: ownership check failed." });
+        }
+        const m = doc.mode === "survival" ? "survival" : "story";
+        byMode[m] = sanitizeSaveDoc(doc);
+      }
+
+      const modesSummary = {
+        story: {
+          hasSave: Boolean(byMode.story),
+          savedAt: byMode.story ? byMode.story.savedAt : null,
+          chapter: byMode.story && byMode.story.story ? byMode.story.story.chapter : 1
+        },
+        survival: {
+          hasSave: Boolean(byMode.survival),
+          savedAt: byMode.survival ? byMode.survival.savedAt : null,
+          daysSurvived: byMode.survival && byMode.survival.survival ? byMode.survival.survival.daysSurvived : 0
+        }
+      };
+
+      const activeMode = requestedMode || "story";
+      const activeSave = byMode[activeMode];
+
       return res.json({
         ok: true,
-        hasSave: true,
-        save: sanitizeSaveDoc(doc)
+        mode: requestedMode,
+        hasSave: requestedMode ? Boolean(activeSave) : (Boolean(byMode.story) || Boolean(byMode.survival)),
+        save: requestedMode ? activeSave : null,
+        modes: modesSummary
       });
     } catch (err) {
       console.error("[Save Load Error]", err);
@@ -128,7 +157,7 @@ export function createSaveRouter({
     }
   });
 
-  // PUT /api/save (and POST alias) — save ONLY the logged-in user's own data
+  // PUT /api/save (and POST alias) — save ONLY the logged-in user's data for the chosen mode
   async function handleUpsertSave(req, res) {
     try {
       const ownerId = req.session.user.id;
@@ -137,7 +166,8 @@ export function createSaveRouter({
         return res.status(400).json({ ok: false, error: check.error });
       }
 
-      const existing = await SaveModel.findOne({ userId: ownerId });
+      const mode = check.data.mode;
+      const existing = await SaveModel.findOne({ userId: ownerId, mode });
       if (existing && String(existing.userId) !== String(ownerId)) {
         return res.status(403).json({
           ok: false,
@@ -148,11 +178,12 @@ export function createSaveRouter({
       const updateFields = {
         ...check.data,
         userId: ownerId,
+        mode,
         savedAt: new Date()
       };
 
       const saved = await SaveModel.findOneAndUpdate(
-        { userId: ownerId },
+        { userId: ownerId, mode },
         { $set: updateFields },
         { new: true, upsert: true, runValidators: true }
       );
@@ -166,6 +197,7 @@ export function createSaveRouter({
 
       return res.json({
         ok: true,
+        mode,
         save: sanitizeSaveDoc(saved)
       });
     } catch (err) {
@@ -177,20 +209,32 @@ export function createSaveRouter({
   router.put("/", saveRateLimiter, requireAuth, rejectCrossUserAccess, requireDatabase, handleUpsertSave);
   router.post("/", saveRateLimiter, requireAuth, rejectCrossUserAccess, requireDatabase, handleUpsertSave);
 
-  // DELETE /api/save — delete ONLY the logged-in user's own save
+  // DELETE /api/save?mode=story|survival — delete ONLY the logged-in user's save for that mode
   router.delete("/", saveRateLimiter, requireAuth, rejectCrossUserAccess, requireDatabase, async (req, res) => {
     try {
       const ownerId = req.session.user.id;
-      const existing = await SaveModel.findOne({ userId: ownerId });
+      const rawMode = (req.query && req.query.mode) || (req.body && req.body.mode);
+      const mode = rawMode !== undefined ? normalizeGameMode(rawMode) : "story";
+
+      if (!mode) {
+        return res.status(400).json({
+          ok: false,
+          error: "Invalid mode. Expected 'story' or 'survival'."
+        });
+      }
+
+      const existing = await SaveModel.findOne({ userId: ownerId, mode });
       if (existing && String(existing.userId) !== String(ownerId)) {
         return res.status(403).json({
           ok: false,
           error: "Forbidden: ownership check failed."
         });
       }
-      const result = await SaveModel.deleteOne({ userId: ownerId });
+
+      const result = await SaveModel.deleteOne({ userId: ownerId, mode });
       return res.json({
         ok: true,
+        mode,
         deletedCount: result && typeof result.deletedCount === "number" ? result.deletedCount : 0
       });
     } catch (err) {

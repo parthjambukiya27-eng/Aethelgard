@@ -1,42 +1,88 @@
 // ============================================================================
-// IN-GAME ACCOUNT BAR & SESSION STATE (/client/js/authClient.js)
-// Syncs Start & Pause menus with /api/auth/me and /api/save availability.
+// IN-GAME ACCOUNT BAR & PER-MODE SESSION STATE (/client/js/authClient.js)
+// Syncs Start & Pause menus with /api/auth/me and /api/save per mode.
 // ============================================================================
+import { gameState } from "./state.js";
+
 export const authSession = {
   checked: false,
   authenticated: false,
   dbConnected: false,
   dbConfigured: false,
   user: null,
-  hasCloudSave: false,
-  lastSavedAt: null
+  modes: {
+    story: { hasSave: false, savedAt: null, chapter: 1 },
+    survival: { hasSave: false, savedAt: null, daysSurvived: 0 }
+  }
 };
 
-function updateSaveButtonsAvailability() {
-  const startCont = document.getElementById("start-continue-btn");
+export function updateSaveButtonsAvailability() {
+  const storyCont = document.getElementById("start-story-continue-btn");
+  const survCont = document.getElementById("start-survival-continue-btn");
+  const storyMeta = document.getElementById("story-save-meta");
+  const survMeta = document.getElementById("survival-save-meta");
   const pauseLoad = document.getElementById("pause-load-btn");
   const invStatus = document.getElementById("inv-save-status");
 
-  if (startCont) {
-    startCont.classList.toggle("hidden", !(authSession.authenticated && authSession.hasCloudSave));
+  const storySave = authSession.modes.story;
+  const survSave = authSession.modes.survival;
+
+  if (storyCont) {
+    storyCont.classList.toggle("hidden", !(authSession.authenticated && storySave.hasSave));
   }
+  if (survCont) {
+    survCont.classList.toggle("hidden", !(authSession.authenticated && survSave.hasSave));
+  }
+
+  if (storyMeta) {
+    if (!authSession.authenticated) {
+      storyMeta.textContent = "Log in to save Story progress";
+    } else if (storySave.hasSave) {
+      const t = storySave.savedAt ? new Date(storySave.savedAt).toLocaleTimeString() : "saved";
+      storyMeta.textContent = "Chapter " + (storySave.chapter || 1) + " • Saved " + t;
+    } else {
+      storyMeta.textContent = "No Story cloud save yet";
+    }
+  }
+
+  if (survMeta) {
+    if (!authSession.authenticated) {
+      survMeta.textContent = "Log in to save Survival progress";
+    } else if (survSave.hasSave) {
+      const t = survSave.savedAt ? new Date(survSave.savedAt).toLocaleTimeString() : "saved";
+      survMeta.textContent = "Days: " + (survSave.daysSurvived || 0) + " • Saved " + t;
+    } else {
+      survMeta.textContent = "No Survival cloud save yet";
+    }
+  }
+
+  const activeMode = gameState.gameMode === "survival" ? "survival" : "story";
+  const activeModeSave = authSession.modes[activeMode];
+
   if (pauseLoad) {
-    pauseLoad.disabled = !(authSession.authenticated && authSession.hasCloudSave);
+    pauseLoad.disabled = !(authSession.authenticated && activeModeSave.hasSave);
   }
   if (invStatus && authSession.checked) {
     if (!authSession.authenticated) {
       invStatus.textContent = "Log in (/login) to save to MongoDB";
-    } else if (authSession.lastSavedAt) {
-      invStatus.textContent = "Cloud saved (" + new Date(authSession.lastSavedAt).toLocaleTimeString() + ")";
-    } else if (!authSession.hasCloudSave) {
-      invStatus.textContent = "No cloud save yet";
+    } else if (activeModeSave.savedAt) {
+      invStatus.textContent = activeMode.toUpperCase() + " saved (" + new Date(activeModeSave.savedAt).toLocaleTimeString() + ")";
+    } else if (!activeModeSave.hasSave) {
+      invStatus.textContent = "No " + activeMode.toUpperCase() + " cloud save yet";
     }
   }
 }
 
-export function setCloudSavePresence(hasSave, savedAt) {
-  authSession.hasCloudSave = Boolean(hasSave);
-  authSession.lastSavedAt = savedAt || null;
+export function setCloudSavePresence(mode, hasSave, savedAt, extra) {
+  const m = mode === "survival" ? "survival" : "story";
+  authSession.modes[m].hasSave = Boolean(hasSave);
+  authSession.modes[m].savedAt = savedAt || null;
+  if (extra && m === "story" && typeof extra.chapter === "number") {
+    authSession.modes.story.chapter = extra.chapter;
+  }
+  if (extra && m === "survival" && typeof extra.daysSurvived === "number") {
+    authSession.modes.survival.daysSurvived = extra.daysSurvived;
+  }
   updateSaveButtonsAvailability();
 }
 
@@ -51,7 +97,8 @@ function renderAccountBar(el, data) {
   linksDiv.className = "account-links";
 
   if (data && data.authenticated && data.user) {
-    statusSpan.textContent = "Hero: " + data.user.username + (data.hasCloudSave ? " (Save Ready)" : "");
+    const anySave = authSession.modes.story.hasSave || authSession.modes.survival.hasSave;
+    statusSpan.textContent = "Signed in: " + data.user.username + (anySave ? " • Choose a mode below" : " • Select Story or Survival");
     statusSpan.classList.add("signed-in");
 
     const logoutLink = document.createElement("a");
@@ -65,7 +112,7 @@ function renderAccountBar(el, data) {
         ? "Atlas offline (check .env)"
         : "Guest (Atlas .env pending)";
     } else {
-      statusSpan.textContent = "Guest (Log in to save)";
+      statusSpan.textContent = "Guest Mode (Log in for separate cloud saves)";
     }
 
     const loginLink = document.createElement("a");
@@ -88,8 +135,8 @@ function renderAccountBar(el, data) {
 
 export async function refreshCloudSaveStatus() {
   if (!authSession.authenticated || !authSession.dbConnected) {
-    authSession.hasCloudSave = false;
-    authSession.lastSavedAt = null;
+    authSession.modes.story = { hasSave: false, savedAt: null, chapter: 1 };
+    authSession.modes.survival = { hasSave: false, savedAt: null, daysSurvived: 0 };
     updateSaveButtonsAvailability();
     return;
   }
@@ -97,8 +144,22 @@ export async function refreshCloudSaveStatus() {
     const res = await fetch("/api/save", { credentials: "same-origin" });
     if (res.ok) {
       const saveData = await res.json();
-      authSession.hasCloudSave = Boolean(saveData && saveData.hasSave);
-      authSession.lastSavedAt = saveData && saveData.save ? saveData.save.savedAt : null;
+      if (saveData && saveData.modes) {
+        if (saveData.modes.story) {
+          authSession.modes.story = {
+            hasSave: Boolean(saveData.modes.story.hasSave),
+            savedAt: saveData.modes.story.savedAt || null,
+            chapter: saveData.modes.story.chapter || 1
+          };
+        }
+        if (saveData.modes.survival) {
+          authSession.modes.survival = {
+            hasSave: Boolean(saveData.modes.survival.hasSave),
+            savedAt: saveData.modes.survival.savedAt || null,
+            daysSurvived: saveData.modes.survival.daysSurvived || 0
+          };
+        }
+      }
     }
   } catch (_) {}
   updateSaveButtonsAvailability();
@@ -121,17 +182,12 @@ export async function initAccountBar() {
 
     await refreshCloudSaveStatus();
 
-    const uiState = {
-      ...data,
-      hasCloudSave: authSession.hasCloudSave
-    };
-    renderAccountBar(startBar, uiState);
-    renderAccountBar(pauseBar, uiState);
+    renderAccountBar(startBar, data);
+    renderAccountBar(pauseBar, data);
   } catch (_) {
     authSession.checked = true;
     authSession.authenticated = false;
-    authSession.hasCloudSave = false;
-    const fallback = { authenticated: false, dbConnected: true, user: null, hasCloudSave: false };
+    const fallback = { authenticated: false, dbConnected: true, user: null };
     renderAccountBar(startBar, fallback);
     renderAccountBar(pauseBar, fallback);
     updateSaveButtonsAvailability();

@@ -2,6 +2,7 @@
 // MONGODB ATLAS CONNECTION HELPER (/server/db.js)
 // ============================================================================
 import mongoose from "mongoose";
+import GameSave from "./models/GameSave.js";
 
 let lastDbError = null;
 
@@ -74,6 +75,7 @@ export async function connectToDatabase() {
       serverSelectionTimeoutMS: 6000
     });
     lastDbError = null;
+    await GameSave.syncIndexes().catch(() => {});
     console.log("[MongoDB] Connected to MongoDB Atlas cleanly.");
     return { connected: true };
   } catch (err) {

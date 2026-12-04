@@ -14,6 +14,10 @@ export function smoothstep(edge0, edge1, x) {
   return t * t * (3 - 2 * t);
 }
 
+export function isNightTime() {
+  return gameState.timeOfDay < 0.23 || gameState.timeOfDay > 0.77;
+}
+
 export function getRegionWeights(x, z) {
   const villageW = 1 - smoothstep(32, 68, Math.hypot(x + 95, z - 85));
   const forestW = 1 - smoothstep(36, 74, Math.hypot(x + 105, z + 85));
@@ -568,8 +572,8 @@ export function addCylinderCollider(x, z, radius, bottomY, topY) {
   registerColliderInGrid(col, x - radius, x + radius, z - radius, z + radius);
 }
 
-export function addBoxCollider(cx, cz, width, depth, bottomY, topY) {
-  const col = {
+export function addBoxCollider(cx, cz, width, depth, bottomY, topY, extra) {
+  const col = Object.assign({
     type: "box",
     minX: cx - width / 2,
     maxX: cx + width / 2,
@@ -578,9 +582,33 @@ export function addBoxCollider(cx, cz, width, depth, bottomY, topY) {
     bottomY: bottomY,
     topY: topY,
     _stamp: 0
-  };
+  }, extra || {});
   refs.colliders.push(col);
   registerColliderInGrid(col, col.minX, col.maxX, col.minZ, col.maxZ);
+  return col;
+}
+
+export function addCampCylinderCollider(x, z, radius, bottomY, topY) {
+  const col = {
+    type: "cylinder",
+    x: x,
+    z: z,
+    radius: radius,
+    bottomY: bottomY,
+    topY: topY,
+    isCampCollider: true,
+    _stamp: 0
+  };
+  refs.colliders.push(col);
+  registerColliderInGrid(col, x - radius, x + radius, z - radius, z + radius);
+  return col;
+}
+
+export function clearCampColliders() {
+  refs.colliders = refs.colliders.filter(function (c) { return !c.isCampCollider; });
+  for (const key in refs.colliderGrid) {
+    refs.colliderGrid[key] = refs.colliderGrid[key].filter(function (c) { return !c.isCampCollider; });
+  }
 }
 
 export function createObstacles() {

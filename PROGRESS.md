@@ -174,6 +174,14 @@
   - Replaced `localStorage` save/load functions with MongoDB cloud save/load (`[P]` Save, `[L]` Load, Start Menu Continue, Pause Menu Load, Journal Clear Save).
   - Automatically saves at discrete checkpoints (quest accepted/completed, story chapter advance, weapon upgrade, boss defeat, and region transitions with 45s cooldown) and every 3 minutes (`180s`) during gameplay — never every frame.
 
+### Two Game Modes (Story & Survival / Adventure) with Separate Cloud Saves
+- **Mode Selection Menu (`client/index.html`, `client/js/authClient.js`, `client/js/worldLife.js`)**:
+  - After login (and on the Start Menu), players choose between **1. Story Mode** and **2. Survival / Adventure**, each with its own **New** and **Continue** controls and separate `(userId, mode)` MongoDB save document (`server/models/GameSave.js`, `server/routes/save.js`).
+- **Mode 1 — Story (`client/js/modes.js`)**:
+  - **4 Ordered Chapters + Epilogue** with cinematic text cutscenes (`#cutscene-overlay`), NPC quests, sequential bosses (**Ruins Patrol**, **Forest Shadow Stalker**, **Desert Obsidian Brute**, **Summit Obsidian Brute**, and **Malakor, Iron Sovereign**), and chapter-ordered unlocks: start with Sword (`[1]`), unlock Bow (`[2]`) & Warhorse after Ch.1, Spear (`[3]`) & Two-Horse Chariot after Ch.2, Double Swords (`[4]`) & Flying Wooden Bird after Ch.3.
+- **Mode 2 — Survival / Adventure (`client/js/modes.js`, `client/js/enemies.js`)**:
+  - Free exploration with all weapons and rides unlocked, **Hunger** HUD bar (`[U]` Eat Ration), material gathering & crafting (`[K]`: Travel Rations, Arrows, Bird Fuel, Vitality Tonic), **3D Camp Building** (**Campfire**, **Traveler Tent**, **Wooden Palisade Wall**, **Beacon Watchtower** saved in MongoDB + Rest Until Dawn), and **Night Fury** enemies (`1.45x` damage, `1.28x` chase speed, `1.4x` notice range + bonus night loot).
+
 ## How to Run
 1. Install dependencies once: `npm install`
 2. Add your MongoDB Atlas connection string (`MONGODB_URI`) in `.env`
@@ -198,7 +206,8 @@
 - **Restart / Reset**: `R` (on Game Over or after defeating all enemies) or click Restart button
 - **Talk to Villager**: `T` (accept & turn in quests, heal at Herbalist Mira)
 - **Inventory, Quests & Weapon Upgrades**: `I`
-- **Save / Load Game (MongoDB per user)**: `P` (Save) / `L` (Load) — also auto-saves at checkpoints & every 3 minutes
+- **Survival Craft & Build Camp / Eat Ration**: `K` (Craft & Build Camp) / `U` (Eat Ration)
+- **Save / Load Game (MongoDB per user & mode)**: `P` (Save) / `L` (Load) — also auto-saves at checkpoints & every 3 minutes
 - **Advance Time (+3h Day/Night)**: `O`
 - **Toggle Minimap Zoom (Local / World)**: `M`
 - **Pause Menu**: `B` (or click **Pause [B]**)

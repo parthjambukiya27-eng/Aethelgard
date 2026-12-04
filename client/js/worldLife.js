@@ -9,33 +9,19 @@ import { spawnImpactSparks, showCombatToast } from "./effects.js";
 import { setActiveWeapon, restartGame, getWeaponUpgradeMults, updateWeaponVisualGlow } from "./player.js";
 import { turnToward } from "./enemies.js";
 import { hudRefs } from "./ui.js";
-import { authSession, setCloudSavePresence } from "./authClient.js";
+import { authSession, setCloudSavePresence, updateSaveButtonsAvailability } from "./authClient.js";
+import {
+  registerModeHooks,
+  playCutscene,
+  updateStoryProgression,
+  getBossKeyForEnemy,
+  rebuildCampStructures,
+  clearCampStructures,
+  toggleSurvivalModal
+} from "./modes.js";
 
 export function updateMainStory() {
-  if (gameState.screenMode !== "playing" || gameState.isDead) return;
-
-  if (gameState.storyPart === 1 && gameState.enemiesDefeated >= 2) {
-    gameState.storyPart = 2;
-    gameState.gold += 75;
-    addCollectedMaterial("ore", 1);
-    SoundFX.questComplete();
-    showCombatToast("Story Part II: Relics of Three Lands! (+75g, +1 Ore)", 3.2);
-    triggerCheckpointSave("story_chapter", "Checkpoint Saved (Story Part II)");
-  } else if (gameState.storyPart === 2) {
-    const mc = gameState.materialsCollected;
-    const hasWood = Math.max(mc.wood, gameState.materials.wood) >= 2;
-    const hasOre = Math.max(mc.ore, gameState.materials.ore) >= 2;
-    const hasCrystal = Math.max(mc.crystal, gameState.materials.crystal) >= 2;
-    if (hasWood && hasOre && hasCrystal) {
-      gameState.storyPart = 3;
-      gameState.gold += 150;
-      addCollectedMaterial("core", 2);
-      gameState.health = CONFIG.maxHealth;
-      SoundFX.questComplete();
-      showCombatToast("Story Part III: Storm Fortified City & Defeat Malakor!", 3.6);
-      triggerCheckpointSave("story_chapter", "Checkpoint Saved (Story Part III)");
-    }
-  }
+  updateStoryProgression();
 }
 
 export function createCollectables() {
@@ -537,6 +523,7 @@ export function toggleInventoryModal(forceOpen) {
   gameState.inventoryOpen = next;
   if (next) {
     closeDialogue();
+    toggleSurvivalModal(false);
     gameState.isAiming = false;
     gameState.isBlocking = false;
     releasePointerLockForUI();
@@ -691,6 +678,7 @@ function buildCloudSavePayload(reason) {
   }
 
   return {
+    mode: gameState.gameMode === "survival" ? "survival" : "story",
     position: pointOf(refs.playerGroup),
     health: Math.max(1, gameState.health),
     stamina: gameState.stamina,
@@ -718,6 +706,20 @@ function buildCloudSavePayload(reason) {
       bossDefeated: Boolean(gameState.bossDefeated),
       enemiesDefeated: gameState.enemiesDefeated,
       timeOfDay: gameState.timeOfDay
+    },
+    story: {
+      chapter: gameState.storyProgress.chapter,
+      unlockedWeapons: gameState.storyProgress.unlockedWeapons.slice(),
+      unlockedMounts: gameState.storyProgress.unlockedMounts.slice(),
+      bossesDefeated: gameState.storyProgress.bossesDefeated.slice(),
+      seenCutscenes: gameState.storyProgress.seenCutscenes.slice()
+    },
+    survival: {
+      hunger: gameState.survival.hunger,
+      rations: gameState.survival.rations,
+      daysSurvived: gameState.survival.daysSurvived,
+      nightKills: gameState.survival.nightKills,
+      campStructures: gameState.survival.campStructures.slice()
     },
     checkpointReason: reason || "manual"
   };
@@ -758,7 +760,8 @@ export async function saveGameToCloud(options) {
 
     if (res.status === 401) {
       authSession.authenticated = false;
-      setCloudSavePresence(false, null);
+      setCloudSavePresence("story", false, null);
+      setCloudSavePresence("survival", false, null);
       if (!silent) showCombatToast("Session expired — please log in again to save.", 2.2);
       return false;
     }
@@ -768,13 +771,21 @@ export async function saveGameToCloud(options) {
       return false;
     }
 
+    const savedMode = data.save.mode === "survival" ? "survival" : "story";
     const savedTime = new Date(data.save.savedAt || Date.now()).toLocaleTimeString();
-    gameState.lastSaveLabel = "Cloud saved at " + savedTime;
+    gameState.lastSaveLabel = savedMode.toUpperCase() + " saved at " + savedTime;
     refs.autoSaveTimer = CONFIG.autoSaveIntervalSec;
-    setCloudSavePresence(true, data.save.savedAt);
+    setCloudSavePresence(
+      savedMode,
+      true,
+      data.save.savedAt,
+      savedMode === "story"
+        ? { chapter: gameState.storyProgress.chapter }
+        : { daysSurvived: gameState.survival.daysSurvived }
+    );
 
     if (!silent) {
-      const msg = toastMessage || ("Saved to MongoDB (" + (authSession.user ? authSession.user.username : "Account") + ")!");
+      const msg = toastMessage || ("Saved " + savedMode.toUpperCase() + " to MongoDB (" + (authSession.user ? authSession.user.username : "Account") + ")!");
       showCombatToast(msg, 1.6);
     }
     if (gameState.inventoryOpen) renderInventoryModal();
@@ -829,35 +840,41 @@ export function updateAutoSaveAndCheckpoints(dt) {
   }
 }
 
-export async function loadGameFromCloud(isStartup) {
+export async function loadGameFromCloud(requestedMode, isStartup) {
+  const mode = (requestedMode === "story" || requestedMode === "survival")
+    ? requestedMode
+    : (gameState.gameMode === "survival" ? "survival" : "story");
+  const startupFlag = typeof requestedMode === "boolean" ? requestedMode : Boolean(isStartup);
+
   if (!authSession.authenticated) {
-    if (!isStartup) showCombatToast("Log in (/login) to load your MongoDB save!", 2.0);
+    if (!startupFlag) showCombatToast("Log in (/login) to load your MongoDB save!", 2.0);
     return false;
   }
   if (!authSession.dbConnected) {
-    if (!isStartup) showCombatToast("MongoDB Atlas offline — check .env connection string.", 2.2);
+    if (!startupFlag) showCombatToast("MongoDB Atlas offline — check .env connection string.", 2.2);
     return false;
   }
 
   try {
-    const res = await fetch("/api/save", { credentials: "same-origin" });
+    const res = await fetch("/api/save?mode=" + encodeURIComponent(mode), { credentials: "same-origin" });
     const result = await res.json();
 
     if (res.status === 401) {
       authSession.authenticated = false;
-      setCloudSavePresence(false, null);
-      if (!isStartup) showCombatToast("Session expired — please log in again.", 2.0);
+      setCloudSavePresence("story", false, null);
+      setCloudSavePresence("survival", false, null);
+      if (!startupFlag) showCombatToast("Session expired — please log in again.", 2.0);
       return false;
     }
 
     if (!res.ok || !result.ok) {
-      if (!isStartup) showCombatToast("Load failed: " + (result.error || "server error"), 2.0);
+      if (!startupFlag) showCombatToast("Load failed: " + (result.error || "server error"), 2.0);
       return false;
     }
 
     if (!result.hasSave || !result.save) {
-      setCloudSavePresence(false, null);
-      if (!isStartup) showCombatToast("No MongoDB save found yet. Press [P] to Save!", 1.6);
+      setCloudSavePresence(mode, false, null);
+      if (!startupFlag) showCombatToast("No " + mode.toUpperCase() + " save found yet. Press [P] to Save!", 1.6);
       return false;
     }
 
@@ -866,7 +883,10 @@ export async function loadGameFromCloud(isStartup) {
     const weap = data.weapons || {};
     const rides = data.rides || {};
     const world = data.world || {};
+    const story = data.story || {};
+    const surv = data.survival || {};
 
+    gameState.gameMode = mode;
     gameState.isDead = false;
     gameState.health = typeof data.health === "number" ? Math.max(1, Math.min(CONFIG.maxHealth, data.health)) : CONFIG.maxHealth;
     gameState.stamina = typeof data.stamina === "number" ? Math.max(0, Math.min(CONFIG.maxStamina, data.stamina)) : CONFIG.maxStamina;
@@ -889,14 +909,45 @@ export async function loadGameFromCloud(isStartup) {
     gameState.storyPart = typeof world.storyPart === "number" ? world.storyPart : 1;
     gameState.enemiesDefeated = typeof world.enemiesDefeated === "number" ? world.enemiesDefeated : 0;
     gameState.timeOfDay = typeof world.timeOfDay === "number" ? world.timeOfDay : 0.36;
+    refs.lastTimeOfDayForSurvival = gameState.timeOfDay;
     gameState.bossDefeated = Boolean(world.bossDefeated);
-    if (gameState.bossDefeated) {
-      for (let i = 0; i < refs.enemies.length; i++) {
-        if (refs.enemies[i].isBoss) {
-          refs.enemies[i].state = "DEAD";
-          refs.enemies[i].health = 0;
-          refs.enemies[i].group.visible = false;
-        }
+
+    if (mode === "story") {
+      gameState.storyProgress = {
+        chapter: typeof story.chapter === "number" ? story.chapter : gameState.storyPart,
+        unlockedWeapons: Array.isArray(story.unlockedWeapons) && story.unlockedWeapons.length ? story.unlockedWeapons.slice() : ["sword"],
+        unlockedMounts: Array.isArray(story.unlockedMounts) ? story.unlockedMounts.slice() : [],
+        bossesDefeated: Array.isArray(story.bossesDefeated) ? story.bossesDefeated.slice() : [],
+        seenCutscenes: Array.isArray(story.seenCutscenes) ? story.seenCutscenes.slice() : []
+      };
+      gameState.storyPart = gameState.storyProgress.chapter;
+      gameState.survival = { hunger: 100, rations: 2, daysSurvived: 0, nightKills: 0, campStructures: [] };
+    } else {
+      gameState.storyProgress = {
+        chapter: 1,
+        unlockedWeapons: ["sword", "bow", "spear", "dualswords"],
+        unlockedMounts: ["horse", "chariot", "bird"],
+        bossesDefeated: [],
+        seenCutscenes: []
+      };
+      gameState.survival = {
+        hunger: typeof surv.hunger === "number" ? surv.hunger : 100,
+        rations: typeof surv.rations === "number" ? surv.rations : 2,
+        daysSurvived: typeof surv.daysSurvived === "number" ? surv.daysSurvived : 0,
+        nightKills: typeof surv.nightKills === "number" ? surv.nightKills : 0,
+        campStructures: Array.isArray(surv.campStructures) ? surv.campStructures.slice() : []
+      };
+    }
+
+    for (let i = 0; i < refs.enemies.length; i++) {
+      const en = refs.enemies[i];
+      const bKey = getBossKeyForEnemy(en);
+      const isDefeated = (en.isBoss && gameState.bossDefeated) ||
+        (mode === "story" && bKey && gameState.storyProgress.bossesDefeated.includes(bKey));
+      if (isDefeated) {
+        en.state = "DEAD";
+        en.health = 0;
+        en.group.visible = false;
       }
     }
 
@@ -938,6 +989,8 @@ export async function loadGameFromCloud(isStartup) {
       setActiveWeapon(weap.active);
     }
 
+    rebuildCampStructures();
+
     const overlay = document.getElementById("gameover-overlay");
     if (overlay) overlay.classList.add("hidden");
 
@@ -946,14 +999,21 @@ export async function loadGameFromCloud(isStartup) {
     updateWorldStreaming();
     updateSunShadow();
     refs.autoSaveTimer = CONFIG.autoSaveIntervalSec;
-    setCloudSavePresence(true, data.savedAt);
+    setCloudSavePresence(
+      mode,
+      true,
+      data.savedAt,
+      mode === "story"
+        ? { chapter: gameState.storyProgress.chapter }
+        : { daysSurvived: gameState.survival.daysSurvived }
+    );
     const savedTime = data.savedAt ? new Date(data.savedAt).toLocaleTimeString() : "cloud";
-    gameState.lastSaveLabel = "Loaded (" + savedTime + ")";
+    gameState.lastSaveLabel = mode.toUpperCase() + " loaded (" + savedTime + ")";
     if (gameState.inventoryOpen) renderInventoryModal();
-    showCombatToast(isStartup ? "Resumed Cloud Save! ([P] Save, [I] Journal)" : "Loaded Save from MongoDB!", 2.0);
+    showCombatToast("Loaded " + mode.toUpperCase() + " Save from MongoDB!", 2.0);
     return true;
   } catch (err) {
-    if (!isStartup) showCombatToast("Load failed: " + (err && err.message ? err.message : "network error"), 2.0);
+    if (!startupFlag) showCombatToast("Load failed: " + (err && err.message ? err.message : "network error"), 2.0);
     return false;
   }
 }
@@ -963,8 +1023,9 @@ export async function clearSavedGame() {
     showCombatToast("Log in (/login) to manage your cloud save!", 1.8);
     return;
   }
+  const mode = gameState.gameMode === "survival" ? "survival" : "story";
   try {
-    const res = await fetch("/api/save", {
+    const res = await fetch("/api/save?mode=" + encodeURIComponent(mode), {
       method: "DELETE",
       credentials: "same-origin"
     });
@@ -973,9 +1034,9 @@ export async function clearSavedGame() {
       showCombatToast("Clear failed: " + (data.error || "server error"), 1.8);
       return;
     }
-    setCloudSavePresence(false, null);
-    gameState.lastSaveLabel = "Cloud save cleared";
-    showCombatToast("MongoDB cloud save cleared", 1.4);
+    setCloudSavePresence(mode, false, null);
+    gameState.lastSaveLabel = mode.toUpperCase() + " save cleared";
+    showCombatToast("Cleared " + mode.toUpperCase() + " MongoDB save", 1.4);
     if (gameState.inventoryOpen) renderInventoryModal();
   } catch (_) {
     showCombatToast("Failed to clear MongoDB save", 1.6);
@@ -1019,42 +1080,81 @@ export function setupPhase9UIButtons() {
   }
 }
 
-export function hasSavedGame() {
-  return Boolean(authSession.authenticated && authSession.hasCloudSave);
+export function hasSavedGame(mode) {
+  const m = (mode === "story" || mode === "survival") ? mode : (gameState.gameMode === "survival" ? "survival" : "story");
+  return Boolean(authSession.authenticated && authSession.modes && authSession.modes[m] && authSession.modes[m].hasSave);
 }
 
-export function startNewAdventure() {
+export function startNewMode(mode) {
+  const targetMode = mode === "survival" ? "survival" : "story";
+  gameState.gameMode = targetMode;
   gameState.gold = 0;
   gameState.enemiesDefeated = 0;
   gameState.storyPart = 1;
   gameState.bossDefeated = false;
-  gameState.materials = { wood: 0, ore: 0, crystal: 0, core: 0 };
-  gameState.materialsCollected = { wood: 0, ore: 0, crystal: 0, core: 0 };
+  gameState.materials = targetMode === "survival"
+    ? { wood: 3, ore: 1, crystal: 1, core: 0 }
+    : { wood: 0, ore: 0, crystal: 0, core: 0 };
+  gameState.materialsCollected = Object.assign({}, gameState.materials);
   gameState.weaponLevels = { sword: 1, bow: 1, spear: 1, dualswords: 1 };
   gameState.quests = { q1: "available", q2: "available", q3: "available", q4: "available", q5: "available" };
   gameState.timeOfDay = 0.36;
+  refs.lastTimeOfDayForSurvival = 0.36;
   gameState.screenMode = "playing";
   refs.autoSaveTimer = CONFIG.autoSaveIntervalSec;
   refs.regionCheckpointCooldown = CONFIG.regionCheckpointCooldownSec;
   refs.lastSavedRegion = "Ancient Courtyard";
 
+  if (targetMode === "story") {
+    gameState.storyProgress = {
+      chapter: 1,
+      unlockedWeapons: ["sword"],
+      unlockedMounts: [],
+      bossesDefeated: [],
+      seenCutscenes: []
+    };
+    gameState.survival = { hunger: 100, rations: 2, daysSurvived: 0, nightKills: 0, campStructures: [] };
+  } else {
+    gameState.storyProgress = {
+      chapter: 1,
+      unlockedWeapons: ["sword", "bow", "spear", "dualswords"],
+      unlockedMounts: ["horse", "chariot", "bird"],
+      bossesDefeated: [],
+      seenCutscenes: []
+    };
+    gameState.survival = { hunger: 100, rations: 3, daysSurvived: 0, nightKills: 0, campStructures: [] };
+  }
+
+  gameState.weapon = "";
+  setActiveWeapon("sword");
+  clearCampStructures();
   restartGame();
+  updateSaveButtonsAvailability();
+
   if (hudRefs.startOverlay) hudRefs.startOverlay.classList.add("hidden");
   if (hudRefs.pauseOverlay) hudRefs.pauseOverlay.classList.add("hidden");
   if (hudRefs.endingOverlay) hudRefs.endingOverlay.classList.add("hidden");
-  showCombatToast("Chapter I: Defeat 2 enemies in the Ancient Ruins!", 2.8);
+
+  if (targetMode === "story") {
+    playCutscene(1);
+  } else {
+    showCombatToast("Survival Mode: Gather, Craft [K], Eat [U], & Survive Stronger Night Foes!", 3.2);
+  }
+}
+
+export function startNewAdventure() {
+  startNewMode(gameState.gameMode || "story");
 }
 
 export function openStartMenu() {
   closeDialogue();
   toggleInventoryModal(false);
+  toggleSurvivalModal(false);
   releasePointerLockForUI();
   gameState.screenMode = "start";
   if (hudRefs.pauseOverlay) hudRefs.pauseOverlay.classList.add("hidden");
   if (hudRefs.endingOverlay) hudRefs.endingOverlay.classList.add("hidden");
-  if (hudRefs.startContinueBtn) {
-    hudRefs.startContinueBtn.classList.toggle("hidden", !hasSavedGame());
-  }
+  updateSaveButtonsAvailability();
   if (hudRefs.startOverlay) hudRefs.startOverlay.classList.remove("hidden");
 }
 
@@ -1063,13 +1163,24 @@ export function togglePauseMenu(forcePause) {
   if (shouldPause) {
     closeDialogue();
     toggleInventoryModal(false);
+    toggleSurvivalModal(false);
     releasePointerLockForUI();
     gameState.screenMode = "paused";
     if (hudRefs.pauseStorySummary) {
-      const ch = STORY_CHAPTERS[gameState.storyPart] || STORY_CHAPTERS[1];
-      hudRefs.pauseStorySummary.textContent = ch.label + " — " + ch.getObjective();
+      if (gameState.gameMode === "survival") {
+        const s = gameState.survival;
+        hudRefs.pauseStorySummary.textContent =
+          "SURVIVAL MODE — Days: " + s.daysSurvived + " • Hunger: " + Math.round(s.hunger) + "% • Camp Built: " + s.campStructures.length;
+      } else {
+        const chIdx = (gameState.storyProgress && gameState.storyProgress.chapter) || gameState.storyPart || 1;
+        const ch = STORY_CHAPTERS[chIdx] || STORY_CHAPTERS[1];
+        hudRefs.pauseStorySummary.textContent = "STORY MODE — " + ch.label + " — " + ch.getObjective();
+      }
     }
-    if (hudRefs.pauseLoadBtn) hudRefs.pauseLoadBtn.disabled = !hasSavedGame();
+    if (hudRefs.pauseCampBtn) {
+      hudRefs.pauseCampBtn.classList.toggle("hidden", gameState.gameMode !== "survival");
+    }
+    updateSaveButtonsAvailability();
     if (hudRefs.pauseOverlay) hudRefs.pauseOverlay.classList.remove("hidden");
   } else {
     gameState.screenMode = "playing";
@@ -1105,6 +1216,12 @@ export function openEndingScreen() {
 }
 
 export function setupPhase10Menus() {
+  registerModeHooks({
+    onCheckpoint: triggerCheckpointSave,
+    onEnding: openEndingScreen,
+    onInventoryRefresh: renderInventoryModal
+  });
+
   if (hudRefs.pauseMenuBtn) {
     hudRefs.pauseMenuBtn.addEventListener("click", function (e) {
       e.stopPropagation();
@@ -1112,12 +1229,23 @@ export function setupPhase10Menus() {
       else if (gameState.screenMode === "paused") togglePauseMenu(false);
     });
   }
-  if (hudRefs.startNewBtn) {
-    hudRefs.startNewBtn.addEventListener("click", startNewAdventure);
+  if (hudRefs.startStoryNewBtn) {
+    hudRefs.startStoryNewBtn.addEventListener("click", function () { startNewMode("story"); });
   }
-  if (hudRefs.startContinueBtn) {
-    hudRefs.startContinueBtn.addEventListener("click", async function () {
-      if (await loadGameFromCloud(false)) {
+  if (hudRefs.startStoryContinueBtn) {
+    hudRefs.startStoryContinueBtn.addEventListener("click", async function () {
+      if (await loadGameFromCloud("story", false)) {
+        gameState.screenMode = "playing";
+        if (hudRefs.startOverlay) hudRefs.startOverlay.classList.add("hidden");
+      }
+    });
+  }
+  if (hudRefs.startSurvivalNewBtn) {
+    hudRefs.startSurvivalNewBtn.addEventListener("click", function () { startNewMode("survival"); });
+  }
+  if (hudRefs.startSurvivalContinueBtn) {
+    hudRefs.startSurvivalContinueBtn.addEventListener("click", async function () {
+      if (await loadGameFromCloud("survival", false)) {
         gameState.screenMode = "playing";
         if (hudRefs.startOverlay) hudRefs.startOverlay.classList.add("hidden");
       }
@@ -1143,12 +1271,19 @@ export function setupPhase10Menus() {
       toggleInventoryModal(true);
     });
   }
+  if (hudRefs.pauseCampBtn) {
+    hudRefs.pauseCampBtn.addEventListener("click", function () {
+      gameState.screenMode = "playing";
+      if (hudRefs.pauseOverlay) hudRefs.pauseOverlay.classList.add("hidden");
+      toggleSurvivalModal(true);
+    });
+  }
   if (hudRefs.pauseSaveBtn) {
     hudRefs.pauseSaveBtn.addEventListener("click", function () { saveGameToCloud({ reason: "manual" }); });
   }
   if (hudRefs.pauseLoadBtn) {
     hudRefs.pauseLoadBtn.addEventListener("click", async function () {
-      if (await loadGameFromCloud(false)) {
+      if (await loadGameFromCloud(gameState.gameMode, false)) {
         togglePauseMenu(false);
       }
     });
@@ -1166,9 +1301,7 @@ export function setupPhase10Menus() {
     hudRefs.endingRestartBtn.addEventListener("click", startNewAdventure);
   }
 
-  if (hudRefs.startContinueBtn) {
-    hudRefs.startContinueBtn.classList.toggle("hidden", !hasSavedGame());
-  }
+  updateSaveButtonsAvailability();
 }
 
 export function applyGraphicsSettings(qualityName, skipSave) {

@@ -7,6 +7,7 @@ import { SoundFX } from "./audio.js";
 import { getTerrainHeight, getNearbyColliders, resolveEntityCollisions } from "./world.js";
 import { spawnDustPuff, spawnImpactSparks, showCombatToast, triggerCameraShake } from "./effects.js";
 import { turnToward } from "./enemies.js";
+import { isMountUnlocked } from "./modes.js";
 
 export function createHorse() {
   refs.horseGroup = new THREE.Group();
@@ -186,6 +187,10 @@ export function spawnWhistleRing(pos) {
 
 export function whistleForHorse() {
   if (gameState.isDead || !refs.horseGroup) return;
+  if (!isMountUnlocked("horse")) {
+    showCombatToast("Warhorse unlocks after Chapter 1 in Story Mode!", 1.8);
+    return;
+  }
   if (gameState.isMounted) {
     showCombatToast("Already riding your horse!", 1.0);
     return;
@@ -296,6 +301,10 @@ export function tryMountOrDismount() {
   const canMountBird = birdDist <= 4.0 && Math.abs(refs.playerGroup.position.y - refs.birdGroup.position.y) <= 2.8;
 
   if (canMountBird && (!canMountHorse || birdDist <= horseDist) && (!canBoardChariot || birdDist <= chariotDist)) {
+    if (!isMountUnlocked("bird")) {
+      showCombatToast("Flying Wooden Bird unlocks in Chapter 4 of Story Mode!", 2.0);
+      return;
+    }
     gameState.isOnBird = true;
     gameState.isRolling = false;
     gameState.isBlocking = false;
@@ -306,6 +315,10 @@ export function tryMountOrDismount() {
   }
 
   if (canBoardChariot && (!canMountHorse || chariotDist <= horseDist)) {
+    if (!isMountUnlocked("chariot")) {
+      showCombatToast("Two-Horse Chariot unlocks in Chapter 3 of Story Mode!", 2.0);
+      return;
+    }
     gameState.isInChariot = true;
     gameState.isRolling = false;
     gameState.isBlocking = false;
@@ -317,6 +330,10 @@ export function tryMountOrDismount() {
   }
 
   if (canMountHorse) {
+    if (!isMountUnlocked("horse")) {
+      showCombatToast("Chestnut Warhorse unlocks in Chapter 2 of Story Mode!", 2.0);
+      return;
+    }
     gameState.isMounted = true;
     gameState.isRolling = false;
     gameState.isBlocking = false;
