@@ -14,6 +14,10 @@ export const refs = {
   arrowsInFlight: [], dustParticles: [], sparkParticles: [], slashEffects: [], ambientMotes: [],
   sharedDustGeo: null, sharedSparkGeo: null, sharedMoteGeo: null,
   minimapTimer: 0, colliderStamp: 0,
+  autoSaveTimer: CONFIG.autoSaveIntervalSec,
+  regionCheckpointCooldown: 0,
+  lastSavedRegion: "Ancient Courtyard",
+  saveInFlight: false,
   colliders: [], colliderGrid: {}, worldChunks: [], compassPips: [], minimapBgCanvas: null
 };
 

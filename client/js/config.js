@@ -130,7 +130,8 @@ export const CONFIG = {
   birdCameraHeightBoost: 0.28,
 
   dayCycleSeconds: 180,
-  saveStorageKey: "aethelgard_save_v1"
+  autoSaveIntervalSec: 180,
+  regionCheckpointCooldownSec: 45
 };
 
 export const MATERIAL_INFO = {

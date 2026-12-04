@@ -4,11 +4,12 @@
 import { CONFIG, MATERIAL_INFO, WEAPON_STATS, WEAPON_UPGRADE_RECIPES, GRAPHICS_PRESETS } from "./config.js";
 import { gameState, refs, addCollectedMaterial, STORY_CHAPTERS, QUEST_DEFINITIONS } from "./state.js";
 import { SoundFX } from "./audio.js";
-import { getTerrainHeight, updateDayNight, advanceTimeOfDay, updateWorldStreaming, updateSunShadow, addCylinderCollider } from "./world.js";
+import { getTerrainHeight, getRegionAt, updateDayNight, advanceTimeOfDay, updateWorldStreaming, updateSunShadow, addCylinderCollider } from "./world.js";
 import { spawnImpactSparks, showCombatToast } from "./effects.js";
 import { setActiveWeapon, restartGame, getWeaponUpgradeMults, updateWeaponVisualGlow } from "./player.js";
 import { turnToward } from "./enemies.js";
 import { hudRefs } from "./ui.js";
+import { authSession, setCloudSavePresence } from "./authClient.js";
 
 export function updateMainStory() {
   if (gameState.screenMode !== "playing" || gameState.isDead) return;
@@ -19,6 +20,7 @@ export function updateMainStory() {
     addCollectedMaterial("ore", 1);
     SoundFX.questComplete();
     showCombatToast("Story Part II: Relics of Three Lands! (+75g, +1 Ore)", 3.2);
+    triggerCheckpointSave("story_chapter", "Checkpoint Saved (Story Part II)");
   } else if (gameState.storyPart === 2) {
     const mc = gameState.materialsCollected;
     const hasWood = Math.max(mc.wood, gameState.materials.wood) >= 2;
@@ -31,6 +33,7 @@ export function updateMainStory() {
       gameState.health = CONFIG.maxHealth;
       SoundFX.questComplete();
       showCombatToast("Story Part III: Storm Fortified City & Defeat Malakor!", 3.6);
+      triggerCheckpointSave("story_chapter", "Checkpoint Saved (Story Part III)");
     }
   }
 }
@@ -506,6 +509,7 @@ export function handleDialoguePrimaryOrClose() {
   if (q && st === "available") {
     gameState.quests[q.id] = "active";
     showCombatToast("Quest Accepted: " + q.title, 1.8);
+    triggerCheckpointSave("quest_accepted");
     if (isQuestReadyToComplete(q)) {
       renderDialogueBox();
       return;
@@ -520,6 +524,7 @@ export function handleDialoguePrimaryOrClose() {
     SoundFX.questComplete();
     spawnImpactSparks(refs.playerGroup.position.clone().add(new THREE.Vector3(0, 1.4, 0)), 0xffdf6b, 22);
     showCombatToast("Quest Complete: " + q.title + " (" + q.rewardText + ")", 2.8);
+    triggerCheckpointSave("quest_completed", "Checkpoint Saved (Quest Complete!)");
     renderDialogueBox();
     return;
   }
@@ -577,6 +582,7 @@ export function tryUpgradeWeapon(weaponKey) {
   SoundFX.questComplete();
   spawnImpactSparks(refs.playerGroup.position.clone().add(new THREE.Vector3(0, 1.3, 0)), 0xffcf55, 20);
   showCombatToast(WEAPON_STATS[weaponKey].label + " upgraded to Lv." + nextLvl + "!", 2.0);
+  triggerCheckpointSave("weapon_upgrade", "Checkpoint Saved (Weapon Lv." + nextLvl + ")");
   renderInventoryModal();
 }
 
@@ -669,78 +675,221 @@ export function renderInventoryModal() {
   }
 }
 
-export function saveGameToStorage() {
-  try {
-    const payload = {
-      version: 1,
-      savedAt: new Date().toLocaleTimeString(),
-      player: {
-        x: refs.playerGroup.position.x,
-        y: refs.playerGroup.position.y,
-        z: refs.playerGroup.position.z,
-        yaw: refs.playerGroup.rotation.y
-      },
-      state: {
-        health: gameState.health,
-        stamina: gameState.stamina,
-        weapon: gameState.weapon,
-        arrows: gameState.arrows,
-        birdFuel: gameState.birdFuel,
-        timeOfDay: gameState.timeOfDay,
-        gold: gameState.gold,
-        enemiesDefeated: gameState.enemiesDefeated,
-        materials: Object.assign({}, gameState.materials),
-        materialsCollected: Object.assign({}, gameState.materialsCollected),
-        weaponLevels: Object.assign({}, gameState.weaponLevels),
-        quests: Object.assign({}, gameState.quests),
-        storyPart: gameState.storyPart,
-        bossDefeated: gameState.bossDefeated,
-        isMounted: gameState.isMounted,
-        isInChariot: gameState.isInChariot,
-        isOnBird: gameState.isOnBird
-      },
-      mounts: {
-        horse: refs.horseGroup ? [refs.horseGroup.position.x, refs.horseGroup.position.y, refs.horseGroup.position.z, refs.horseGroup.rotation.y] : null,
-        chariot: refs.chariotGroup ? [refs.chariotGroup.position.x, refs.chariotGroup.position.y, refs.chariotGroup.position.z, refs.chariotGroup.rotation.y] : null,
-        bird: refs.birdGroup ? [refs.birdGroup.position.x, refs.birdGroup.position.y, refs.birdGroup.position.z, refs.birdGroup.rotation.y] : null
-      }
+function buildCloudSavePayload(reason) {
+  const activeRide = gameState.isOnBird
+    ? "bird"
+    : (gameState.isInChariot ? "chariot" : (gameState.isMounted ? "horse" : "foot"));
+
+  function pointOf(group) {
+    if (!group) return null;
+    return {
+      x: group.position.x,
+      y: group.position.y,
+      z: group.position.z,
+      yaw: group.rotation.y
     };
-    localStorage.setItem(CONFIG.saveStorageKey, JSON.stringify(payload));
-    gameState.lastSaveLabel = "Saved at " + payload.savedAt;
-    showCombatToast("Game Saved to localStorage!", 1.4);
+  }
+
+  return {
+    position: pointOf(refs.playerGroup),
+    health: Math.max(1, gameState.health),
+    stamina: gameState.stamina,
+    inventory: {
+      gold: gameState.gold,
+      arrows: gameState.arrows,
+      materials: Object.assign({}, gameState.materials),
+      materialsCollected: Object.assign({}, gameState.materialsCollected)
+    },
+    weapons: {
+      active: gameState.weapon,
+      hasSpear: Boolean(gameState.hasSpear),
+      levels: Object.assign({}, gameState.weaponLevels)
+    },
+    rides: {
+      active: activeRide,
+      birdFuel: gameState.birdFuel,
+      horse: pointOf(refs.horseGroup),
+      chariot: pointOf(refs.chariotGroup),
+      bird: pointOf(refs.birdGroup)
+    },
+    quests: Object.assign({}, gameState.quests),
+    world: {
+      storyPart: gameState.storyPart,
+      bossDefeated: Boolean(gameState.bossDefeated),
+      enemiesDefeated: gameState.enemiesDefeated,
+      timeOfDay: gameState.timeOfDay
+    },
+    checkpointReason: reason || "manual"
+  };
+}
+
+export async function saveGameToCloud(options) {
+  const opts = options || {};
+  const reason = opts.reason || "manual";
+  const silent = Boolean(opts.silent);
+  const toastMessage = opts.toastMessage || null;
+
+  if (!authSession.authenticated) {
+    if (!silent) showCombatToast("Log in (/login) to save progress to MongoDB!", 2.0);
+    return false;
+  }
+  if (!authSession.dbConnected) {
+    if (!silent) showCombatToast("MongoDB Atlas offline — check .env connection string.", 2.2);
+    return false;
+  }
+  if (!refs.playerGroup || gameState.isDead || gameState.health <= 0) {
+    if (!silent) showCombatToast("Cannot save while defeated!", 1.6);
+    return false;
+  }
+  if (refs.saveInFlight) {
+    return false;
+  }
+
+  refs.saveInFlight = true;
+  try {
+    const payload = buildCloudSavePayload(reason);
+    const res = await fetch("/api/save", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin",
+      body: JSON.stringify(payload)
+    });
+    const data = await res.json();
+
+    if (res.status === 401) {
+      authSession.authenticated = false;
+      setCloudSavePresence(false, null);
+      if (!silent) showCombatToast("Session expired — please log in again to save.", 2.2);
+      return false;
+    }
+
+    if (!res.ok || !data.ok || !data.save) {
+      if (!silent) showCombatToast("Save failed: " + (data.error || "server error"), 2.0);
+      return false;
+    }
+
+    const savedTime = new Date(data.save.savedAt || Date.now()).toLocaleTimeString();
+    gameState.lastSaveLabel = "Cloud saved at " + savedTime;
+    refs.autoSaveTimer = CONFIG.autoSaveIntervalSec;
+    setCloudSavePresence(true, data.save.savedAt);
+
+    if (!silent) {
+      const msg = toastMessage || ("Saved to MongoDB (" + (authSession.user ? authSession.user.username : "Account") + ")!");
+      showCombatToast(msg, 1.6);
+    }
     if (gameState.inventoryOpen) renderInventoryModal();
+    return true;
   } catch (err) {
-    showCombatToast("Save failed: " + (err && err.message ? err.message : "storage blocked"), 2.0);
+    if (!silent) {
+      showCombatToast("Cloud save failed: " + (err && err.message ? err.message : "network error"), 2.0);
+    }
+    return false;
+  } finally {
+    refs.saveInFlight = false;
   }
 }
 
-export function loadGameFromStorage(isStartup) {
+export function triggerCheckpointSave(reason, toastLabel) {
+  if (!authSession.authenticated || !authSession.dbConnected) return;
+  if (gameState.isDead || gameState.health <= 0) return;
+  refs.autoSaveTimer = CONFIG.autoSaveIntervalSec;
+  saveGameToCloud({
+    reason: reason,
+    silent: !toastLabel,
+    toastMessage: toastLabel || null
+  });
+}
+
+export function updateAutoSaveAndCheckpoints(dt) {
+  if (gameState.screenMode !== "playing" || gameState.isDead || gameState.health <= 0) return;
+  if (!refs.playerGroup) return;
+
+  refs.regionCheckpointCooldown = Math.max(0, refs.regionCheckpointCooldown - dt);
+  refs.autoSaveTimer -= dt;
+
+  if (refs.autoSaveTimer <= 0) {
+    refs.autoSaveTimer = CONFIG.autoSaveIntervalSec;
+    if (authSession.authenticated && authSession.dbConnected) {
+      saveGameToCloud({
+        reason: "autosave",
+        silent: false,
+        toastMessage: "Auto-saved progress to MongoDB!"
+      });
+    }
+    return;
+  }
+
+  if (refs.regionCheckpointCooldown <= 0 && !gameState.isOnBird) {
+    const curRegion = getRegionAt(refs.playerGroup.position.x, refs.playerGroup.position.z);
+    if (curRegion && curRegion !== refs.lastSavedRegion) {
+      refs.lastSavedRegion = curRegion;
+      refs.regionCheckpointCooldown = CONFIG.regionCheckpointCooldownSec;
+      triggerCheckpointSave("region_checkpoint", "Checkpoint: " + curRegion);
+    }
+  }
+}
+
+export async function loadGameFromCloud(isStartup) {
+  if (!authSession.authenticated) {
+    if (!isStartup) showCombatToast("Log in (/login) to load your MongoDB save!", 2.0);
+    return false;
+  }
+  if (!authSession.dbConnected) {
+    if (!isStartup) showCombatToast("MongoDB Atlas offline — check .env connection string.", 2.2);
+    return false;
+  }
+
   try {
-    const raw = localStorage.getItem(CONFIG.saveStorageKey);
-    if (!raw) {
-      if (!isStartup) showCombatToast("No saved game found yet. Press [P] to Save!", 1.5);
+    const res = await fetch("/api/save", { credentials: "same-origin" });
+    const result = await res.json();
+
+    if (res.status === 401) {
+      authSession.authenticated = false;
+      setCloudSavePresence(false, null);
+      if (!isStartup) showCombatToast("Session expired — please log in again.", 2.0);
       return false;
     }
-    const data = JSON.parse(raw);
-    if (!data || !data.state || !data.player) return false;
 
-    const s = data.state;
+    if (!res.ok || !result.ok) {
+      if (!isStartup) showCombatToast("Load failed: " + (result.error || "server error"), 2.0);
+      return false;
+    }
+
+    if (!result.hasSave || !result.save) {
+      setCloudSavePresence(false, null);
+      if (!isStartup) showCombatToast("No MongoDB save found yet. Press [P] to Save!", 1.6);
+      return false;
+    }
+
+    const data = result.save;
+    const inv = data.inventory || {};
+    const weap = data.weapons || {};
+    const rides = data.rides || {};
+    const world = data.world || {};
+
     gameState.isDead = false;
-    gameState.health = typeof s.health === "number" ? Math.max(1, Math.min(CONFIG.maxHealth, s.health)) : CONFIG.maxHealth;
-    gameState.stamina = typeof s.stamina === "number" ? Math.max(0, Math.min(CONFIG.maxStamina, s.stamina)) : CONFIG.maxStamina;
-    gameState.arrows = typeof s.arrows === "number" ? s.arrows : CONFIG.maxArrows;
-    gameState.birdFuel = typeof s.birdFuel === "number" ? s.birdFuel : CONFIG.birdMaxFuel;
-    gameState.timeOfDay = typeof s.timeOfDay === "number" ? s.timeOfDay : 0.36;
-    gameState.gold = typeof s.gold === "number" ? s.gold : 0;
-    gameState.enemiesDefeated = typeof s.enemiesDefeated === "number" ? s.enemiesDefeated : 0;
+    gameState.health = typeof data.health === "number" ? Math.max(1, Math.min(CONFIG.maxHealth, data.health)) : CONFIG.maxHealth;
+    gameState.stamina = typeof data.stamina === "number" ? Math.max(0, Math.min(CONFIG.maxStamina, data.stamina)) : CONFIG.maxStamina;
+    gameState.arrows = typeof inv.arrows === "number" ? inv.arrows : CONFIG.maxArrows;
+    gameState.gold = typeof inv.gold === "number" ? inv.gold : 0;
 
-    if (s.materials) Object.assign(gameState.materials, s.materials);
-    if (s.materialsCollected) Object.assign(gameState.materialsCollected, s.materialsCollected);
-    else if (s.materials) Object.assign(gameState.materialsCollected, s.materials);
-    if (s.weaponLevels) Object.assign(gameState.weaponLevels, s.weaponLevels);
-    if (s.quests) Object.assign(gameState.quests, s.quests);
-    gameState.storyPart = typeof s.storyPart === "number" ? s.storyPart : 1;
-    gameState.bossDefeated = Boolean(s.bossDefeated);
+    if (inv.materials) Object.assign(gameState.materials, inv.materials);
+    if (inv.materialsCollected) Object.assign(gameState.materialsCollected, inv.materialsCollected);
+    else if (inv.materials) Object.assign(gameState.materialsCollected, inv.materials);
+
+    if (weap.levels) Object.assign(gameState.weaponLevels, weap.levels);
+    gameState.hasSpear = typeof weap.hasSpear === "boolean" ? weap.hasSpear : true;
+    if (gameState.hasSpear && gameState.thrownSpear) {
+      if (refs.scene && gameState.thrownSpear.mesh) refs.scene.remove(gameState.thrownSpear.mesh);
+      gameState.thrownSpear = null;
+    }
+
+    if (data.quests) Object.assign(gameState.quests, data.quests);
+
+    gameState.storyPart = typeof world.storyPart === "number" ? world.storyPart : 1;
+    gameState.enemiesDefeated = typeof world.enemiesDefeated === "number" ? world.enemiesDefeated : 0;
+    gameState.timeOfDay = typeof world.timeOfDay === "number" ? world.timeOfDay : 0.36;
+    gameState.bossDefeated = Boolean(world.bossDefeated);
     if (gameState.bossDefeated) {
       for (let i = 0; i < refs.enemies.length; i++) {
         if (refs.enemies[i].isBoss) {
@@ -751,39 +900,42 @@ export function loadGameFromStorage(isStartup) {
       }
     }
 
-    gameState.isMounted = Boolean(s.isMounted);
-    gameState.isInChariot = Boolean(s.isInChariot);
-    gameState.isOnBird = Boolean(s.isOnBird);
+    gameState.birdFuel = typeof rides.birdFuel === "number" ? rides.birdFuel : CONFIG.birdMaxFuel;
+    gameState.isMounted = rides.active === "horse";
+    gameState.isInChariot = rides.active === "chariot";
+    gameState.isOnBird = rides.active === "bird";
     gameState.mountBlend = gameState.isMounted ? 1 : 0;
     gameState.chariotBlend = gameState.isInChariot ? 1 : 0;
     gameState.birdBlend = gameState.isOnBird ? 1 : 0;
 
-    if (data.mounts) {
-      if (data.mounts.horse && refs.horseGroup) {
-        refs.horseGroup.position.set(data.mounts.horse[0], data.mounts.horse[1], data.mounts.horse[2]);
-        refs.horseGroup.rotation.y = data.mounts.horse[3] || 0;
-        refs.horseGroup.visible = true;
-      }
-      if (data.mounts.chariot && refs.chariotGroup) {
-        refs.chariotGroup.position.set(data.mounts.chariot[0], data.mounts.chariot[1], data.mounts.chariot[2]);
-        refs.chariotGroup.rotation.y = data.mounts.chariot[3] || 0;
-        refs.chariotGroup.visible = true;
-      }
-      if (data.mounts.bird && refs.birdGroup) {
-        refs.birdGroup.position.set(data.mounts.bird[0], data.mounts.bird[1], data.mounts.bird[2]);
-        refs.birdGroup.rotation.y = data.mounts.bird[3] || 0;
-        refs.birdGroup.visible = true;
-        refs.birdState.isFlying = false;
-      }
+    if (rides.horse && refs.horseGroup) {
+      refs.horseGroup.position.set(rides.horse.x, rides.horse.y, rides.horse.z);
+      refs.horseGroup.rotation.y = rides.horse.yaw || 0;
+      refs.horseGroup.visible = true;
+    }
+    if (rides.chariot && refs.chariotGroup) {
+      refs.chariotGroup.position.set(rides.chariot.x, rides.chariot.y, rides.chariot.z);
+      refs.chariotGroup.rotation.y = rides.chariot.yaw || 0;
+      refs.chariotGroup.visible = true;
+      if (refs.chariotState) refs.chariotState.speed = 0;
+    }
+    if (rides.bird && refs.birdGroup) {
+      refs.birdGroup.position.set(rides.bird.x, rides.bird.y, rides.bird.z);
+      refs.birdGroup.rotation.y = rides.bird.yaw || 0;
+      refs.birdGroup.visible = true;
+      if (refs.birdState) refs.birdState.isFlying = false;
     }
 
-    refs.playerGroup.position.set(data.player.x, data.player.y, data.player.z);
-    refs.playerGroup.rotation.y = data.player.yaw || 0;
-    refs.playerParts.velocity.set(0, 0, 0);
+    if (data.position && refs.playerGroup) {
+      refs.playerGroup.position.set(data.position.x, data.position.y, data.position.z);
+      refs.playerGroup.rotation.y = data.position.yaw || 0;
+      refs.playerParts.velocity.set(0, 0, 0);
+      refs.lastSavedRegion = getRegionAt(data.position.x, data.position.z);
+    }
 
-    if (s.weapon && WEAPON_STATS[s.weapon]) {
+    if (weap.active && WEAPON_STATS[weap.active]) {
       gameState.weapon = "";
-      setActiveWeapon(s.weapon);
+      setActiveWeapon(weap.active);
     }
 
     const overlay = document.getElementById("gameover-overlay");
@@ -793,23 +945,41 @@ export function loadGameFromStorage(isStartup) {
     updateDayNight(0, true);
     updateWorldStreaming();
     updateSunShadow();
-    gameState.lastSaveLabel = "Loaded (" + (data.savedAt || "saved") + ")";
+    refs.autoSaveTimer = CONFIG.autoSaveIntervalSec;
+    setCloudSavePresence(true, data.savedAt);
+    const savedTime = data.savedAt ? new Date(data.savedAt).toLocaleTimeString() : "cloud";
+    gameState.lastSaveLabel = "Loaded (" + savedTime + ")";
     if (gameState.inventoryOpen) renderInventoryModal();
-    showCombatToast(isStartup ? "Resumed Saved Adventure! ([P] Save, [I] Journal)" : "Loaded Saved Game!", 2.0);
+    showCombatToast(isStartup ? "Resumed Cloud Save! ([P] Save, [I] Journal)" : "Loaded Save from MongoDB!", 2.0);
     return true;
   } catch (err) {
-    if (!isStartup) showCombatToast("Load failed: " + (err && err.message ? err.message : "corrupt save"), 2.0);
+    if (!isStartup) showCombatToast("Load failed: " + (err && err.message ? err.message : "network error"), 2.0);
     return false;
   }
 }
 
-export function clearSavedGame() {
+export async function clearSavedGame() {
+  if (!authSession.authenticated) {
+    showCombatToast("Log in (/login) to manage your cloud save!", 1.8);
+    return;
+  }
   try {
-    localStorage.removeItem(CONFIG.saveStorageKey);
-    gameState.lastSaveLabel = "Save cleared";
-    showCombatToast("Saved data cleared", 1.3);
+    const res = await fetch("/api/save", {
+      method: "DELETE",
+      credentials: "same-origin"
+    });
+    const data = await res.json();
+    if (!res.ok || !data.ok) {
+      showCombatToast("Clear failed: " + (data.error || "server error"), 1.8);
+      return;
+    }
+    setCloudSavePresence(false, null);
+    gameState.lastSaveLabel = "Cloud save cleared";
+    showCombatToast("MongoDB cloud save cleared", 1.4);
     if (gameState.inventoryOpen) renderInventoryModal();
-  } catch (_) {}
+  } catch (_) {
+    showCombatToast("Failed to clear MongoDB save", 1.6);
+  }
 }
 
 export function setupPhase9UIButtons() {
@@ -836,10 +1006,10 @@ export function setupPhase9UIButtons() {
     hudRefs.invCloseBtn.addEventListener("click", function () { toggleInventoryModal(false); });
   }
   if (hudRefs.saveGameBtn) {
-    hudRefs.saveGameBtn.addEventListener("click", saveGameToStorage);
+    hudRefs.saveGameBtn.addEventListener("click", function () { saveGameToCloud({ reason: "manual" }); });
   }
   if (hudRefs.loadGameBtn) {
-    hudRefs.loadGameBtn.addEventListener("click", function () { loadGameFromStorage(false); });
+    hudRefs.loadGameBtn.addEventListener("click", function () { loadGameFromCloud(false); });
   }
   if (hudRefs.clearSaveBtn) {
     hudRefs.clearSaveBtn.addEventListener("click", clearSavedGame);
@@ -850,11 +1020,7 @@ export function setupPhase9UIButtons() {
 }
 
 export function hasSavedGame() {
-  try {
-    return Boolean(localStorage.getItem(CONFIG.saveStorageKey));
-  } catch (_) {
-    return false;
-  }
+  return Boolean(authSession.authenticated && authSession.hasCloudSave);
 }
 
 export function startNewAdventure() {
@@ -868,6 +1034,9 @@ export function startNewAdventure() {
   gameState.quests = { q1: "available", q2: "available", q3: "available", q4: "available", q5: "available" };
   gameState.timeOfDay = 0.36;
   gameState.screenMode = "playing";
+  refs.autoSaveTimer = CONFIG.autoSaveIntervalSec;
+  refs.regionCheckpointCooldown = CONFIG.regionCheckpointCooldownSec;
+  refs.lastSavedRegion = "Ancient Courtyard";
 
   restartGame();
   if (hudRefs.startOverlay) hudRefs.startOverlay.classList.add("hidden");
@@ -947,8 +1116,8 @@ export function setupPhase10Menus() {
     hudRefs.startNewBtn.addEventListener("click", startNewAdventure);
   }
   if (hudRefs.startContinueBtn) {
-    hudRefs.startContinueBtn.addEventListener("click", function () {
-      if (loadGameFromStorage(false)) {
+    hudRefs.startContinueBtn.addEventListener("click", async function () {
+      if (await loadGameFromCloud(false)) {
         gameState.screenMode = "playing";
         if (hudRefs.startOverlay) hudRefs.startOverlay.classList.add("hidden");
       }
@@ -975,11 +1144,11 @@ export function setupPhase10Menus() {
     });
   }
   if (hudRefs.pauseSaveBtn) {
-    hudRefs.pauseSaveBtn.addEventListener("click", saveGameToStorage);
+    hudRefs.pauseSaveBtn.addEventListener("click", function () { saveGameToCloud({ reason: "manual" }); });
   }
   if (hudRefs.pauseLoadBtn) {
-    hudRefs.pauseLoadBtn.addEventListener("click", function () {
-      if (loadGameFromStorage(false)) {
+    hudRefs.pauseLoadBtn.addEventListener("click", async function () {
+      if (await loadGameFromCloud(false)) {
         togglePauseMenu(false);
       }
     });

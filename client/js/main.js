@@ -8,7 +8,7 @@ import { createCharacter, updateArrows, updateThrownSpear, updateCamera, updateP
 import { initAmbientMotes, updateAmbientMotes, updateEffects } from "./effects.js";
 import { createEnemies, updateEnemies } from "./enemies.js";
 import { createHorse, createChariot, createBird, createFuelCrystals, updateHorse, updateChariotIdle, updateBirdIdle, updateFuelCrystals, getChariotDriverPosition, getBirdSeatPosition } from "./mounts.js";
-import { createCollectables, createVillagers, updateCollectables, updateVillagers, updateMainStory, setupPhase9UIButtons, setupPhase10Menus, loadGraphicsAndAudioPrefs, setupPhase11Settings, applyGraphicsSettings } from "./worldLife.js";
+import { createCollectables, createVillagers, updateCollectables, updateVillagers, updateMainStory, updateAutoSaveAndCheckpoints, setupPhase9UIButtons, setupPhase10Menus, loadGraphicsAndAudioPrefs, setupPhase11Settings, applyGraphicsSettings } from "./worldLife.js";
 import { initCompass, initMinimapBackground, setupInputAndCamera, updateHUD } from "./ui.js";
 import { initAccountBar } from "./authClient.js";
 
@@ -50,6 +50,7 @@ function animate() {
   updateVillagers(dt);
   updateEnemies(dt);
   updateMainStory();
+  updateAutoSaveAndCheckpoints(dt);
   separateCharacters();
   if (gameState.isMounted && refs.horseGroup) {
     refs.playerGroup.position.set(

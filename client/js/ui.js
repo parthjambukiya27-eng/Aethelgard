@@ -7,7 +7,7 @@ import { SoundFX } from "./audio.js";
 import { getTerrainHeight, getRegionWeights, getRegionAt, advanceTimeOfDay, smoothstep } from "./world.js";
 import { setActiveWeapon, tryJump, tryDodgeRoll, handlePrimaryAttack, handleSecondaryAttack, tryAttack, tryThrowSpear, isModalOpen, restartGame, getWeaponStatsSummary } from "./player.js";
 import { whistleForHorse, tryMountOrDismount, getChariotDriverPosition } from "./mounts.js";
-import { getNearestVillager, tryTalkToNearestVillager, closeDialogue, handleDialoguePrimaryOrClose, toggleInventoryModal, saveGameToStorage, loadGameFromStorage, togglePauseMenu } from "./worldLife.js";
+import { getNearestVillager, tryTalkToNearestVillager, closeDialogue, handleDialoguePrimaryOrClose, toggleInventoryModal, saveGameToCloud, loadGameFromCloud, togglePauseMenu } from "./worldLife.js";
 
 export const hudRefs = {
   healthFill: document.getElementById("health-fill"),
@@ -713,11 +713,11 @@ export function setupInputAndCamera() {
       return;
     } else if (code === "KeyP") {
       SoundFX.uiClick();
-      saveGameToStorage();
+      saveGameToCloud({ reason: "manual" });
       return;
     } else if (code === "KeyL") {
       SoundFX.uiClick();
-      loadGameFromStorage(false);
+      loadGameFromCloud(false);
       return;
     } else if (code === "KeyO") {
       SoundFX.uiClick();

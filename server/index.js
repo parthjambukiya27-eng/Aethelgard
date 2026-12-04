@@ -12,6 +12,7 @@ import MongoStore from "connect-mongo";
 import mongoose from "mongoose";
 import { connectToDatabase, getDatabaseStatus } from "./db.js";
 import authRouter, { SESSION_COOKIE_NAME } from "./routes/auth.js";
+import saveRouter from "./routes/save.js";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -95,6 +96,7 @@ app.get("/logout", (req, res) => {
 
 // API endpoints
 app.use("/api/auth", authRouter);
+app.use("/api/save", saveRouter);
 
 app.get("/api/health", (req, res) => {
   const dbStatus = getDatabaseStatus();

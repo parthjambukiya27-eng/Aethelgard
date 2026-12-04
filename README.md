@@ -19,13 +19,14 @@ A 3D third-person action-adventure web game built with **Three.js**, **Node.js**
 - **Five-Area Open World + Minimap & Compass**:
   - Explore **Sunlit Village**, **Whispering Forest**, **Scorched Desert**, **Fortified City**, and **Frostpeak Mountains** with proximity-based spatial streaming, circular minimap (`M` Local/World zoom), and live compass ribbon.
 - **Quests, Villagers, Upgrades & Main Story**:
-  - Speak with **6 villagers** (`T`), complete **5 side quests**, collect materials to upgrade weapons from **Lv. 1 → Lv. 4** (`I`), experience a dynamic **Day/Night cycle** (`O`), save/load progress locally via `localStorage` (`P` / `L`), and defeat **Malakor, Iron Sovereign** across a **3-part Main Story**.
+  - Speak with **6 villagers** (`T`), complete **5 side quests**, collect materials to upgrade weapons from **Lv. 1 → Lv. 4** (`I`), experience a dynamic **Day/Night cycle** (`O`), save/load per-user progress in **MongoDB Atlas** (`P` / `L`, plus checkpoint & 3-minute auto-saves), and defeat **Malakor, Iron Sovereign** across a **3-part Main Story**.
 - **Visuals, Audio & Settings**:
   - Start Menu, Pause Menu (`B`), Ending Screen, procedural **Web Audio API** sound effects, and **Low / Medium / High** graphics presets.
 
 ### Backend & Authentication Security
 - **Express Web Server** (`/server/index.js`) serving the modular ES client from `/client`.
-- **MongoDB Atlas + Mongoose** (`User` schema in `/server/models/User.js`).
+- **MongoDB Atlas + Mongoose** (`User` schema in `/server/models/User.js`, `GameSave` schema in `/server/models/GameSave.js`).
+- **Per-User Cloud Saves & Ownership Isolation** (`/api/save`): Stores position, health, inventory, weapons, rides, and quests per authenticated account at checkpoints and every 3 minutes, enforcing strict session ownership checks (`401`/`403`).
 - **Dedicated Auth Pages**: `/register`, `/login`, and `/logout`, synced with an in-game account status bar.
 - **Security Controls**:
   - Passwords hashed with **bcrypt** (`12` rounds).
@@ -64,9 +65,15 @@ aethelgard/
 ├── server/
 │   ├── index.js            # Express server, session store & route wiring
 │   ├── db.js               # MongoDB Atlas connection & safe URI hints
-│   ├── models/User.js      # Mongoose User model
-│   ├── routes/auth.js      # /api/auth/* routes + rate limiters
-│   └── utils/validation.js # Registration & login payload validation
+│   ├── models/
+│   │   ├── User.js       # Mongoose User model
+│   │   └── GameSave.js   # Per-user MongoDB save schema
+│   ├── routes/
+│   │   ├── auth.js       # /api/auth/* routes + rate limiters
+│   │   └── save.js       # User-scoped /api/save routes
+│   └── utils/
+│       ├── validation.js     # Registration & login payload validation
+│       └── saveValidation.js # Game save payload validator
 ├── .env.example            # Environment variable template
 ├── .gitignore              # Ignores .env and node_modules/
 ├── package.json            # Scripts & dependencies
@@ -118,6 +125,9 @@ Then open:
 | `POST` | `/api/auth/register` | Validates input, hashes password with bcrypt, creates user & session |
 | `POST` | `/api/auth/login` | Rate-limited login with bcrypt verification & account lockout |
 | `POST` | `/api/auth/logout` | Destroys session and clears `aethelgard.sid` cookie |
+| `GET` | `/api/save` | Loads the signed-in user's own MongoDB save |
+| `PUT` | `/api/save` | Validates and upserts the signed-in user's own save |
+| `DELETE` | `/api/save` | Deletes only the signed-in user's own save |
 
 ---
 
@@ -138,7 +148,7 @@ Then open:
 | `Q` | Crystal Sight Zoom (with Bow) |
 | `T` | Talk to Villager |
 | `I` | Open Inventory, Quests & Weapon Upgrades |
-| `P` / `L` | Save / Load Game (`localStorage`) |
+| `P` / `L` | Save / Load Game (MongoDB per user) |
 | `O` | Advance Time (+3h Day/Night) |
 | `M` | Toggle Minimap Zoom (Local / World) |
 | `B` | Pause Menu |

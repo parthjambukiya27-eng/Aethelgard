@@ -7,7 +7,7 @@ import { SoundFX } from "./audio.js";
 import { getTerrainHeight, resolveEntityCollisions } from "./world.js";
 import { spawnImpactSparks, showCombatToast, triggerCameraShake } from "./effects.js";
 import { spawnArrowProjectile, damagePlayer } from "./player.js";
-import { openEndingScreen } from "./worldLife.js";
+import { openEndingScreen, triggerCheckpointSave } from "./worldLife.js";
 
 export function createEnemyHUDElement(name) {
   const layer = document.getElementById("enemy-hud-layer");
@@ -539,6 +539,7 @@ export function damageEnemy(en, amount, isHeavy, attackerPos, isHeadshot) {
       gameState.storyPart = 4;
       SoundFX.victory();
       showCombatToast("MALAKOR DEFEATED! The Sun Crown is Restored!", 4.0);
+      triggerCheckpointSave("boss_defeated", "Checkpoint Saved (Victory!)");
       setTimeout(function () {
         if (!gameState.isDead && gameState.bossDefeated) {
           openEndingScreen();

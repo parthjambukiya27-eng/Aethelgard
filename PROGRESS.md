@@ -164,6 +164,16 @@
 - **Environment & Git Safety**:
   - Added `.env` (for `MONGODB_URI`, `SESSION_SECRET`, `PORT`, `COOKIE_SECURE`), `.env.example`, and `.gitignore` (excluding `.env` and `node_modules/`).
 
+### Per-User MongoDB Cloud Saves, Checkpoints & Ownership Checks
+- **Mongoose Save Model & Validator (`server/models/GameSave.js`, `server/utils/saveValidation.js`)**:
+  - Moved game save/load off `localStorage` into a dedicated `GameSave` MongoDB collection keyed by `userId` (`ObjectId` ref to `User`, `unique: true`).
+  - Persists per-user **position** (`x`, `y`, `z`, `yaw`), **health** & **stamina**, **inventory** (`gold`, `arrows`, `materials`, `materialsCollected`), **weapons** (`active`, `hasSpear`, `levels`), **rides** (`active`, `birdFuel`, `horse`, `chariot`, `bird`), **quests** (`q1`–`q5`), and **world** progress (`storyPart`, `bossDefeated`, `enemiesDefeated`, `timeOfDay`).
+- **Strict Ownership & Rate-Limited Endpoints (`server/routes/save.js`)**:
+  - Added `GET /api/save`, `PUT /api/save`, and `DELETE /api/save` guarded by session auth (`401` if signed out), per-user `req.session.user.id` query scoping, explicit cross-user access rejection (`403 Forbidden`), strict payload validation, and a `30 req/min` save rate limiter.
+- **Checkpoints & Periodic Auto-Save (`client/js/worldLife.js`, `client/js/authClient.js`, `client/js/enemies.js`)**:
+  - Replaced `localStorage` save/load functions with MongoDB cloud save/load (`[P]` Save, `[L]` Load, Start Menu Continue, Pause Menu Load, Journal Clear Save).
+  - Automatically saves at discrete checkpoints (quest accepted/completed, story chapter advance, weapon upgrade, boss defeat, and region transitions with 45s cooldown) and every 3 minutes (`180s`) during gameplay — never every frame.
+
 ## How to Run
 1. Install dependencies once: `npm install`
 2. Add your MongoDB Atlas connection string (`MONGODB_URI`) in `.env`
@@ -188,7 +198,7 @@
 - **Restart / Reset**: `R` (on Game Over or after defeating all enemies) or click Restart button
 - **Talk to Villager**: `T` (accept & turn in quests, heal at Herbalist Mira)
 - **Inventory, Quests & Weapon Upgrades**: `I`
-- **Save / Load Game (`localStorage`)**: `P` (Save) / `L` (Load)
+- **Save / Load Game (MongoDB per user)**: `P` (Save) / `L` (Load) — also auto-saves at checkpoints & every 3 minutes
 - **Advance Time (+3h Day/Night)**: `O`
 - **Toggle Minimap Zoom (Local / World)**: `M`
 - **Pause Menu**: `B` (or click **Pause [B]**)
