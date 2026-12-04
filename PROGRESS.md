@@ -1,0 +1,195 @@
+# Ancient Fantasy Adventure — Progress
+
+## Completed Phases
+
+### Phase 1: World, Character, Camera, Movement & HUD
+- **World & Atmosphere**:
+  - Procedural rolling hills with a flat central stone courtyard and a raised valley perimeter.
+  - Procedural gradient golden-hour sky dome, sun disc, stylized clouds, atmospheric fog, hemisphere lighting, and directional sunlight with shadows.
+  - Ancient obstacles built from code shapes: stone pillars, jumpable stepped ruin blocks, ruin walls, an ancient archway with glowing keystone, glowing obelisks, mossy boulders, and stylized trees.
+- **Third-Person Character**:
+  - Built from procedural Three.js shapes (hooded tunic, shoulder armor, cloak, limbs, glowing eyes) with procedural animations for idle, walk, run, jump, and dodge roll + dust puff effects.
+- **Physics & Collisions**:
+  - Ground height collision across hills and valley slopes.
+  - Horizontal push-out and top-surface landing collisions for cylindrical and box-shaped obstacles, plus archway ceiling collision.
+  - Camera ground and obstacle collision so the camera never clips into hills or walls.
+- **HUD & Error Display**:
+  - Health and Stamina bars with live numeric readouts and action state badge.
+  - On-screen Controls panel (toggleable with `H`).
+  - Selectable red on-screen error box with a Copy Error button.
+
+### Phase 2: Sword & Shield Combat, Enemy AI, Hit Effects & Restart
+- **Sword & Shield** (`[1]`):
+  - Code-built steel sword in the right hand and rimmed shield on the left arm.
+  - **Light Attack** (`Left-Click` or `J`): 20 damage, 0.38s speed, 2.85 reach, 12 Stamina.
+  - **Heavy Attack** (`E` or `Shift + Left-Click`): 45 damage, 0.72s speed, 3.25 reach, 28 Stamina (staggers enemies).
+  - **Shield Block** (Hold `Right-Click` or `F`): negates frontal hits (costs 15 Stamina per blocked hit, or guard-breaks if stamina is too low).
+  - **Dodge Roll Invulnerability**: rolling (`C`) dodges incoming enemy strikes.
+- **Patrolling Enemy (`Ancient Guardian`)**:
+  - Built from procedural Three.js shapes with horned helm, bronze pauldrons, glowing core, and war-axe.
+  - AI states: patrols northern ruins, notices player (`!` alert), chases around obstacles, telegraphs overhead strike (`!!`), takes damage with hit-flash/stagger/knockback, and collapses on defeat with an overhead projected health bar.
+- **Hit Effects, Game Over & Restart**:
+  - 3D impact sparks, sword slash arcs, enemy hit-flash, screen damage flash, camera shake, and combat feedback toasts (`BLOCKED!`, `DODGED!`).
+  - Game Over screen (`YOU HAVE FALLEN`) when Health reaches 0 with a **Restart Adventure** button and `[R]` reset shortcut.
+
+### Phase 3: Bow & Arrow, Crystal Sight, Weapon Switching & Enemy Archer
+- **Ancient Bow** (`[2]`):
+  - Code-built bow with glowing crystal sight gem, nocked arrow preview, back quiver, and **20 / 20** arrow counter.
+  - **Over-the-Shoulder Aim** (Hold `Right-Click`) + **Crystal Sight Zoom** (`Q` — 28° FOV, cyan crystal lens overlay, drop ticks).
+  - **Gravity Arrows**: 22 body damage, **2x Headshot damage (44)**, 0.36s cooldown, 8 Stamina; arrows drop with gravity and stick in terrain/obstacles.
+- **Enemy Archer (`Ancient Archer`)**:
+  - Code-built hooded marksman patrolling the eastern ruins ridge (`(16, -18)` to `(20, -27)`), keeping bow range and firing gravity-arcing arrows.
+
+### Phase 4: Spear, Double Swords & Distinct Weapon Stats
+- **Ancient Spear** (`[3]`):
+  - **Thrust** (`Left-Click` or `J`): 26 damage, 0.42s speed, 4.4 reach, 14 Stamina.
+  - **Sweep** (`E` or `Shift + Left-Click`): 36 damage, 0.64s speed, 4.1 reach, 24 Stamina (wide 220° arc, staggers).
+  - **Throw & Pick Up** (Hold/Release `Right-Click` or `F`): 52 damage thrown spear with gravity and glowing cyan ground beacon; walk/ride near the landed spear to pick it back up.
+- **Double Swords** (`[4]`):
+  - **Fast 3-Hit Combo** (`Left-Click` or `J`): 15 → 17 → 26 damage, 0.24s / 0.24s / 0.34s speed, 2.35–2.55 reach, 8–11 Stamina per hit.
+  - **Spin Attack** (`E`, `Shift + Left-Click`, `Right-Click`, or `F`): 38 damage, 0.52s speed, 2.75 360° whirlwind reach, 26 Stamina.
+- **HUD Weapon Stats**:
+  - Displays all 4 weapon slots, live active weapon stats (`DMG • SPD • RCH • STAM`), and dynamic ammo/spear status.
+
+### Phase 5: Horse Mount, Whistle, Gallop, Jump & Mounted Combat
+- **Code-Built Horse**:
+  - Chestnut warhorse with royal saddle blanket, leather saddle, bridle, mane/tail, and 4 articulated legs with walk, gallop, and jump animations.
+- **Mount, Dismount & Whistle**:
+  - Press `G` near the horse to **Mount**, `G` again to **Dismount**, and `V` anywhere on foot to **Whistle** for the horse.
+- **Riding Physics, Combat & Camera**:
+  - Walk (`8.2`), Gallop (`Shift`, `16.5` speed), Horse Jump (`Space`), all 4 weapons usable on horseback, and widened/elevated riding camera.
+
+### Phase 6: Two-Horse Chariot (Wide Turning, Collision, Drive & Archery)
+- **Code-Built Two-Horse Chariot**:
+  - Wooden cart basket with bronze trim, glowing front emblem, side rails, axle, two spinning 6-spoked wheels, draft pole, yoke, reins, and two harnessed horses (palomino & dark bay) that trot/gallop in sync.
+- **Driving, Wide Turning & Collision**:
+  - `W` / `S` to accelerate, brake, or reverse with momentum and coasting drag; hold `Shift` for full **Chariot Charge** (`19.5` speed, `13`/s stamina drain).
+  - `A` / `D` steers in **wide sweeping turns** (`1.05` rad/s max turn rate, speed-dependent).
+  - Two-circle composite collision hull covering both the front horses and rear cart against hills, pillars, walls, boulders, trees, single horse, and enemies (with impact slowdown & camera shake on hard crashes), plus natural terrain slope pitching.
+- **Mount, Shoot Arrows & Dismount**:
+  - Press `G` near the chariot to board (`Press [G] to Board Two-Horse Chariot`) and `G` again to dismount safely to the side.
+  - Aim (`Right-Click`), zoom with **Crystal Sight** (`Q`), and shoot gravity arrows (`2` + `Left-Click` / `J`) 360° from the moving chariot, with dedicated chariot camera framing (`+3.8` distance, `+0.45` height).
+
+### Phase 7: Flying Wooden Bird, Fuel Crystals & Aerial Archery
+- **Code-Built Flying Wooden Bird**:
+  - Carved cedar and oak fuselage with brass trim, leather saddle, glowing cyan fuel core, beak, articulated flapping/gliding wings, fanned tail, and landing skids.
+- **Simple Flight Controls (Take Off, Climb, Glide & Landing)**:
+  - Press `G` near the bird to mount/dismount (must descend within `2.6` units of the ground before dismounting).
+  - Press `Space` on the ground to **Take Off** (requires fuel > 0).
+  - Hold `Space` while airborne to **Climb** (`8.5` climb speed, `10.5`/s fuel drain, up to `46.0` max altitude).
+  - Release `Space` to **Glide** (`15.0` cruise speed, `22.0` boost with `Shift`, `7.5` slow with `S`, `-1.35` gentle sink, `2.2`/s fuel drain); `A`/`D` steers (`1.85` rad/s turn rate) and banks smoothly.
+  - Hold `C` to **Descend** (`-9.0` vertical speed) and land smoothly on the ground or flat obstacle tops; running out of fuel triggers a gentle emergency glide (`-3.8` sink) so you can safely land.
+- **World Fuel Crystals & HUD Bar**:
+  - 10 floating cyan Fuel Crystals with golden halos placed near landmarks, pillars, archway, obelisks, and hills (`+35` fuel up to `100` max, respawns after `24`s), tracked by the HUD **Bird Fuel** bar.
+- **Aerial Archery & Flight Camera**:
+  - Switch to Bow (`2`), hold `Right-Click` to aim, toggle **Crystal Sight** (`Q`), and shoot gravity arrows (`Left-Click` / `J`) 360° while flying, with an expanded flight camera (`+3.3` distance, `+0.28` height, `66°` boost FOV).
+
+### Phase 8: Expanded Five-Area World, Minimap, Compass & Proximity Streaming
+- **Expanded 440×440 World (`worldHalfSize: 220`, `playableRadius: 205`) with Five Areas**:
+  - **Sunlit Village** (Southwest): level meadow with 6 code-built cottages, stone well, market stalls, lantern posts, and Fuel Crystals.
+  - **Whispering Forest** (Northwest): dense pine and broad-canopy oak groves, mossy boulders, druid shrine circle, and **Forest Warden** patrol.
+  - **Scorched Desert** (Southeast): rolling golden sand dunes, stepped **Grand Pyramid**, turquoise **Desert Oasis** with palm trees, cacti, sandstone ruins, **Desert Sentinel**, and **Dune Marksman**.
+  - **Fortified City** (North): stone plateau with south approach ramp, pass-through **Gatehouse**, 4 corner watchtowers, curtain battlements, **Citadel Keep**, **Citadel Captain**, and **Citadel Archer**.
+  - **Frostpeak Mountains** (Northeast): towering snow-capped peaks, jagged rock spires, foothill pines, summit shrine arch/obelisk, and **Summit Guardian** patrol.
+- **Minimap & Top Compass**:
+  - **Top Compass Ribbon**: slides smoothly with camera heading showing `N / NE / E / SE / S / SW / W / NW`, color-coded region markers (`CITY`, `VILLAGE`, `FOREST`, `DESERT`, `PEAKS`), and live current area name badge.
+  - **Circular Minimap**: cached terrain/biome map showing roads, oasis, city walls, region labels, Fuel Crystals, Horse/Chariot/Bird positions, live enemies, player direction arrow, coordinates, and `[M]` toggle between **Local Zoom** and **World** view.
+- **Proximity Drawing, Physics & Updating**:
+  - Static props grouped into 40×40 spatial chunks culled by player distance (`propDrawRadius: 115`, `landmarkDrawRadius: 185`, `+35` boost when flying).
+  - 32×32 spatial collider grid (`getNearbyColliders`) so player, horse, chariot, enemy, arrow, and camera collisions only check nearby obstacles.
+  - Distant enemies (`> 95`), Fuel Crystals (`> 110`), and idle mounts (`> 115`) hide and skip updates until near the player; directional sun shadows follow the player cleanly across the whole kingdom.
+
+### Phase 9: Villagers, 5 Quests, Inventory, Materials, Weapon Upgrades, Day/Night & Save/Load
+- **Six Villagers with Dialogue (`[T]`)**:
+  - **Hunter Lyra** (Ancient Courtyard), **Elder Rowan**, **Blacksmith Bram**, and **Herbalist Mira** (Sunlit Village), **Scholar Tariq** (Desert Oasis), and **Captain Sera** (Fortified City) — code-built NPCs with quest/interaction icons overhead, facing the player and opening `#dialogue-box` when spoken to (Herbalist Mira can also heal you to full health).
+- **Five Quests & Live Quest Tracker**:
+  - *Timber for the Village* (`q1`), *Iron of the Peaks* (`q2`), *Guardians of the Ruins* (`q3`), *Secrets of the Dunes* (`q4`), and *Heart of the Citadel* (`q5`) rewarding Gold, Materials, Arrows, Bird Fuel, and Healing, tracked live in `#quest-tracker` and the Journal modal.
+- **Collectable Materials & Inventory (`[I]`)**:
+  - 28 world pickups across the 5 regions (respawning every `35s`, proximity-culled) plus enemy drops for **Sun Wood**, **Ancient Ore**, **Desert Crystal**, and **Guardian Core**, displayed in the **Adventurer Journal & Forge** modal alongside Gold and Arrows.
+- **Weapon Upgrades (Lv. 1 → Lv. 4)**:
+  - Upgrade **Sword & Shield**, **Ancient Bow**, **Ancient Spear**, or **Double Swords** up to Lv. 4 using collected materials (`+25%` / `+55%` / `+90%` damage, faster attack speed/cooldowns, longer melee reach, lower stamina cost, and glowing weapon edge tints).
+- **Dynamic Day & Night Cycle (`[O]` to Advance Time +3h)**:
+  - Full 180s solar/lunar orbit with dynamic gradient sky dome, rising sun & moon, fading night stars, shifting fog, hemisphere/sunlight colors, and live `DAY / DUSK / NIGHT / DAWN` clock under the compass.
+- **Save & Load (`localStorage`)**:
+  - Press `[P]` (or click **Save Game**) to save position, health, stamina, inventory materials, weapon levels, quest progress, gold, time of day, and mounts under `aethelgard_save_v1`; press `[L]` (or click **Load Game**) or reload the page to resume automatically, plus **Clear Save** in `[I]`.
+
+### Phase 10: Main Story (3 Parts), Stronger Enemies, Final Fortress Boss & Menus
+- **Three-Part Main Story (`STORY_CHAPTERS`)**:
+  - **Part I — Shadows Over Ruins**: Defeat 2 enemies to uncover the awakened constructs (`+75 Gold`, `+1 Ancient Ore`).
+  - **Part II — Relics of Three Lands**: Gather 2 Sun Wood, 2 Ancient Ore, and 2 Desert Crystals across the realm (`+150 Gold`, `+2 Guardian Cores`, Full Heal).
+  - **Part III — The Final Fortress**: Storm the northern **Fortified City** and defeat the Iron Sovereign (`+300 Gold`, `+3 Guardian Cores`, triggers Epilogue).
+- **Stronger Enemy Types**:
+  - **Obsidian Brute**: Heavy `210 HP` armored titan with spiked pauldrons and obsidian war-maul (`32 DMG`, `3` hits to stagger), guarding Desert Pyramid & Frostpeak Mountains.
+  - **Shadow Stalker**: Fast `145 HP` hooded assassin (`6.9` chase speed, `0.38s` windup, twin shadow daggers, `24 DMG`), patrolling Whispering Forest & Fortified City Gate.
+- **Final Fortress Boss (`Malakor, Iron Sovereign`)**:
+  - `480 HP` gilded-obsidian Dread Sovereign with spiked crown, crimson cape, and Sun-Breaker Greatsword inside **Fortified City** `(0, -135)` with a dedicated top-center Boss Health Bar (`#boss-hud`).
+  - Uses heavy sweeps (`36 DMG`), a telegraphed radial **Shockwave Slam** ring (`42 DMG` below 75% HP), and ranged dark bolts if you stay out of melee reach.
+- **Start Menu, Pause Menu & Ending Screen**:
+  - **Start Menu (`#start-overlay`)**: Cinematic orbiting camera over the ruins with **Start New Adventure**, **Continue Saved Game** (when saved data exists in `localStorage`), and **Toggle Controls**.
+  - **Pause Menu (`[B]` or `#pause-menu-btn`)**: Resume, Journal & Upgrades (`[I]`), Save (`[P]`), Load (`[L]`), live Story objective summary, and Return to Start Menu.
+  - **Ending Screen (`#ending-overlay`)**: Celebrates defeating Malakor with run stats plus **Keep Exploring World** and **Play Again (New Adventure)** options.
+
+### Phase 11: Visual Polish, Procedural Web Audio, Graphics Settings & Performance Fixes
+- **Improved 3D Shapes, Shadows, Fog, Particles & Animation**:
+  - Added layered shoulder pauldrons, forearm bracers, and brass belt buckle to the character; base/capital collar rings to stone pillars; 3-tier crowns with trunk root flares to pine trees; and embedded secondary rock clusters to boulders.
+  - Added **ambient floating particles** (`ambientMotes`) around the player: golden sunlit motes by day that transform into glowing green/cyan fireflies at dusk and night.
+  - Added smooth vertical stride bounce and idle chest breathing animation for the hero and idle breathing for patrolling enemies.
+- **Procedural Web Audio Sound Engine (`SoundFX`)**:
+  - 100% code-generated Web Audio API sound effects (no external audio files) for sword/spear swings, heavy strikes, bow shots, arrow impacts, headshots, shield blocks, jumps/bird wing takeoffs, crystal/material pickups, quest completions, upgrades, player hurts, boss shockwave slams, and victory fanfare, plus a **Sound: ON / OFF** toggle.
+- **Low / Medium / High Graphics Settings**:
+  - Added selectable **Low**, **Medium**, and **High** presets inside Start Menu and Pause Menu (persisted in `localStorage` under `aethelgard_graphics_v1`), adjusting pixel ratio cap, shadow map state & resolution (`off` / `1024` / `2048`), fog density, draw distances, particle density, and ambient fireflies/motes.
+- **Bugs & Slow Parts Fixed**:
+  - Cached shared particle geometries (`_sharedDustGeo`, `_sharedSparkGeo`, `_sharedMoteGeo`) instead of allocating/disposing new `THREE.BufferGeometry` on every hit or step, plus capped active particles.
+  - Throttled minimap redraws (`_minimapTimer` ~20 Hz), disposed old shadow textures when switching shadow quality dynamically, hid `#pointer-prompt` cleanly while UI overlays are open, cleared leftover effects on restart, and grounded knocked-back enemies against terrain/obstacles.
+
+### Node.js + Express Architecture & Modular Client
+- **Rules & Tech Stack Update**:
+  - Replaced the standalone `double-click index.html` setup with a **Node.js + Express** (`express ^4.21.2`) web app started via `npm start`.
+- **Server (`/server`) & Root Configuration**:
+  - Added `package.json` (`"type": "module"`, `"start": "node server/index.js"`) and `server/index.js` serving static game files from `/client`, a health endpoint at `GET /api/health`, and SPA/root fallback to `client/index.html` on `PORT` (default `3000`).
+- **Modular Client (`/client`)**:
+  - Moved `index.html` and `style.css` into `/client`, loading `./js/main.js` as a native ES module (`<script type="module">`) while preserving Three.js `0.147.0` and all Phase 1–11 gameplay features, UI panels, audio, and `localStorage` persistence.
+  - Split the game script into ES modules under `client/js/`: `errors.js`, `config.js`, `state.js`, `audio.js`, `effects.js`, `world.js`, `player.js`, `enemies.js`, `mounts.js`, `worldLife.js`, `ui.js`, `authClient.js`, `authPage.js`, and `main.js`.
+
+### MongoDB Atlas Authentication & Session Security
+- **Database & Models (`server/db.js`, `server/models/User.js`)**:
+  - Integrated **MongoDB Atlas** via `mongoose` with a `User` schema (`username`, `usernameLower`, `email`, `passwordHash` hidden by default via `select: false`, `failedLoginAttempts`, `lockUntil`, and `lastLoginAt`).
+- **Register, Login & Logout Pages (`/register`, `/login`, `/logout`)**:
+  - Added dark-fantasy auth pages (`client/register.html`, `client/login.html`, `client/logout.html`, `client/auth.css`, `client/js/authPage.js`) and wired an account session bar (`#start-account-bar`, `#pause-account-bar`) into the Start and Pause menus.
+- **Security Hardening (`server/routes/auth.js`, `server/utils/validation.js`)**:
+  - Password hashing with `bcrypt` (`12` salt rounds).
+  - Secure session cookies via `express-session` + `connect-mongo` (`aethelgard.sid`, `httpOnly: true`, `sameSite: "lax"`, `secure` over HTTPS/production, session regeneration on login/register, cookie clearance on logout).
+  - Strict server- and client-side input validation (string type enforcement against query injection, username regex, email validation, password complexity checks).
+  - Brute-force protection via `express-rate-limit` (max `5` failed login attempts per 15 min IP window) plus per-account lockout (`5` consecutive bad passwords locks for 15 minutes).
+- **Environment & Git Safety**:
+  - Added `.env` (for `MONGODB_URI`, `SESSION_SECRET`, `PORT`, `COOKIE_SECURE`), `.env.example`, and `.gitignore` (excluding `.env` and `node_modules/`).
+
+## How to Run
+1. Install dependencies once: `npm install`
+2. Add your MongoDB Atlas connection string (`MONGODB_URI`) in `.env`
+3. Start the server: `npm start`
+4. Open `http://localhost:3000` in your browser (or visit `/register` and `/login`).
+
+## Controls
+- **Walk / Ride / Drive / Steer Bird**: `W` `A` `S` `D` or `Arrow Keys` (`A`/`D` steer turns in chariot & bird flight)
+- **Run / Gallop / Chariot Charge / Bird Boost**: Hold `Shift` while moving (drains Stamina on foot/horse/chariot)
+- **Jump (Foot/Horse) / Bird Take Off & Climb**: `Space` (hold in air to Climb; release to Glide)
+- **Dodge Roll (Foot) / Bird Descend**: `C` (on foot costs 25 Stamina; in flight descends to land)
+- **Mount / Dismount Horse, Chariot, or Bird**: `G`
+- **Whistle for Horse**: `V`
+- **Switch Weapon**: `1` (Sword & Shield) / `2` (Bow) / `3` (Spear) / `4` (Double Swords)
+- **Primary Attack**: `Left-Click` (when cursor locked) or `J` — Light Slash (Sword), Fire Arrow (Bow), Thrust (Spear), Fast Combo (Double Swords)
+- **Heavy / Special Attack**: `E` or `Shift + Left-Click` — Heavy Cleave (Sword), Wide Sweep (Spear), Spin Attack (Double Swords)
+- **Right-Click / `F`**: Shield Block (Sword), Over-Shoulder Aim (Bow), Aim & Throw (Spear), Spin Attack (Double Swords)
+- **Crystal Sight Zoom (Bow)**: `Q`
+- **Camera Look / Orbit**: Move mouse (click the game to lock cursor, or click and drag)
+- **Camera Zoom**: `Scroll Wheel`
+- **Release Cursor**: `Esc`
+- **Restart / Reset**: `R` (on Game Over or after defeating all enemies) or click Restart button
+- **Talk to Villager**: `T` (accept & turn in quests, heal at Herbalist Mira)
+- **Inventory, Quests & Weapon Upgrades**: `I`
+- **Save / Load Game (`localStorage`)**: `P` (Save) / `L` (Load)
+- **Advance Time (+3h Day/Night)**: `O`
+- **Toggle Minimap Zoom (Local / World)**: `M`
+- **Pause Menu**: `B` (or click **Pause [B]**)
+- **Show / Hide Controls**: `H`

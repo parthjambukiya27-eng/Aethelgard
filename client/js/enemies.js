@@ -1,0 +1,957 @@
+// ============================================================================
+// ENEMIES (GUARDIAN, ARCHER, OBSIDIAN BRUTE, SHADOW STALKER & FINAL BOSS)
+// ============================================================================
+import { CONFIG } from "./config.js";
+import { gameState, refs, addCollectedMaterial } from "./state.js";
+import { SoundFX } from "./audio.js";
+import { getTerrainHeight, resolveEntityCollisions } from "./world.js";
+import { spawnImpactSparks, showCombatToast, triggerCameraShake } from "./effects.js";
+import { spawnArrowProjectile, damagePlayer } from "./player.js";
+import { openEndingScreen } from "./worldLife.js";
+
+export function createEnemyHUDElement(name) {
+  const layer = document.getElementById("enemy-hud-layer");
+  if (!layer) return null;
+
+  const wrapper = document.createElement("div");
+  wrapper.className = "enemy-hud-item hidden";
+
+  const alertEl = document.createElement("div");
+  alertEl.className = "enemy-alert";
+
+  const nameEl = document.createElement("div");
+  nameEl.className = "enemy-name";
+  nameEl.textContent = name;
+
+  const track = document.createElement("div");
+  track.className = "enemy-bar-track";
+
+  const fill = document.createElement("div");
+  fill.className = "enemy-health-fill";
+
+  track.appendChild(fill);
+  wrapper.appendChild(alertEl);
+  wrapper.appendChild(nameEl);
+  wrapper.appendChild(track);
+  layer.appendChild(wrapper);
+
+  return { wrapper: wrapper, alertEl: alertEl, fill: fill };
+}
+
+export function createGuardianEnemy(customPatrol, customName, variant) {
+  const v = variant || "guardian";
+  const isBrute = v === "brute";
+  const isStalker = v === "stalker";
+  const isBoss = v === "boss";
+
+  const scale = isBoss ? 1.55 : (isBrute ? 1.28 : (isStalker ? 0.98 : 1.0));
+  const group = new THREE.Group();
+
+  const armorHex = isBoss ? 0x1e1924 : (isBrute ? 0x262129 : (isStalker ? 0x241d38 : 0x3b3842));
+  const trimHex = isBoss ? 0xd9a438 : (isBrute ? 0x8f281c : (isStalker ? 0x62369c : 0x9c7238));
+  const eyeHex = isBoss ? 0xffbb33 : (isStalker ? 0xc05cff : 0xff4028);
+  const coreHex = isBoss ? 0xff3b1f : (isBrute ? 0xff5a1f : (isStalker ? 0x9b3dff : 0xff5522));
+
+  const armorMat = new THREE.MeshLambertMaterial({ color: armorHex });
+  const darkIronMat = new THREE.MeshLambertMaterial({ color: 0x1b1920 });
+  const trimMat = new THREE.MeshLambertMaterial({ color: trimHex });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: eyeHex });
+  const coreMat = new THREE.MeshStandardMaterial({
+    color: coreHex,
+    emissive: coreHex,
+    emissiveIntensity: isBoss ? 1.35 : 0.9,
+    roughness: 0.3
+  });
+  const weaponMat = new THREE.MeshStandardMaterial({
+    color: isBoss ? 0xffe099 : (isStalker ? 0xb48cff : 0x8f949e),
+    metalness: 0.7,
+    roughness: 0.3,
+    emissive: 0x000000
+  });
+
+  const flashableMeshes = [];
+  function trackMesh(mesh) {
+    mesh.material = mesh.material.clone();
+    mesh.userData.baseEmissive = mesh.material.emissive ? mesh.material.emissive.clone() : new THREE.Color(0x000000);
+    flashableMeshes.push(mesh);
+    return mesh;
+  }
+
+  const bodyPivot = new THREE.Group();
+  bodyPivot.scale.setScalar(scale);
+  group.add(bodyPivot);
+
+  const torso = trackMesh(new THREE.Mesh(
+    new THREE.BoxGeometry(isBrute || isBoss ? 1.04 : 0.88, 1.0, 0.56),
+    armorMat
+  ));
+  torso.position.y = 1.42;
+  torso.castShadow = true;
+  bodyPivot.add(torso);
+
+  const core = new THREE.Mesh(new THREE.OctahedronGeometry(isBoss ? 0.24 : 0.18, 0), coreMat);
+  core.position.set(0, 1.48, 0.3);
+  bodyPivot.add(core);
+
+  if (isBoss || isStalker) {
+    const cape = trackMesh(new THREE.Mesh(
+      new THREE.BoxGeometry(0.92, 1.35, 0.08),
+      new THREE.MeshLambertMaterial({ color: isBoss ? 0x6e141a : 0x201533 })
+    ));
+    cape.position.set(0, 1.25, -0.34);
+    cape.rotation.x = 0.14;
+    cape.castShadow = true;
+    bodyPivot.add(cape);
+  }
+
+  [-0.6, 0.6].forEach(function (sx) {
+    const pauldron = trackMesh(new THREE.Mesh(
+      new THREE.BoxGeometry(isBrute || isBoss ? 0.44 : 0.36, 0.32, 0.54),
+      trimMat
+    ));
+    pauldron.position.set(sx, 1.84, 0);
+    pauldron.castShadow = true;
+    bodyPivot.add(pauldron);
+    if (isBrute || isBoss) {
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.32, 5), darkIronMat);
+      spike.position.set(sx * 1.08, 2.1, 0);
+      spike.rotation.z = sx > 0 ? -0.35 : 0.35;
+      bodyPivot.add(spike);
+    }
+  });
+
+  const head = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.48, 0.46), darkIronMat));
+  head.position.y = 2.16;
+  head.castShadow = true;
+  bodyPivot.add(head);
+
+  if (isBoss) {
+    // Sovereign Crown spikes
+    for (let c = 0; c < 5; c++) {
+      const ang = (c / 5) * Math.PI * 2;
+      const crownSpike = new THREE.Mesh(new THREE.ConeGeometry(0.065, 0.36, 4), trimMat);
+      crownSpike.position.set(Math.sin(ang) * 0.2, 2.54, Math.cos(ang) * 0.2);
+      bodyPivot.add(crownSpike);
+    }
+  } else {
+    [-0.18, 0.18].forEach(function (hx) {
+      const horn = trackMesh(new THREE.Mesh(new THREE.ConeGeometry(0.08, isBrute ? 0.46 : 0.34, 6), trimMat));
+      horn.position.set(hx, 2.48, 0);
+      horn.rotation.z = hx > 0 ? -0.3 : 0.3;
+      bodyPivot.add(horn);
+    });
+  }
+
+  [-0.1, 0.1].forEach(function (ex) {
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.045, 0.05), eyeMat);
+    eye.position.set(ex, 2.18, 0.24);
+    bodyPivot.add(eye);
+  });
+
+  const leftArm = new THREE.Group();
+  leftArm.position.set(-0.64, 1.75, 0);
+  const leftArmMesh = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.78, 0.24), armorMat));
+  leftArmMesh.position.y = -0.36;
+  leftArmMesh.castShadow = true;
+  leftArm.add(leftArmMesh);
+  if (isStalker) {
+    const leftDagger = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.72, 0.04), weaponMat));
+    leftDagger.position.set(0, -0.72, 0.25);
+    leftDagger.rotation.x = Math.PI * 0.42;
+    leftArm.add(leftDagger);
+  }
+  bodyPivot.add(leftArm);
+
+  const rightArm = new THREE.Group();
+  rightArm.position.set(0.64, 1.75, 0);
+  const rightArmMesh = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.78, 0.24), armorMat));
+  rightArmMesh.position.y = -0.36;
+  rightArmMesh.castShadow = true;
+  rightArm.add(rightArmMesh);
+
+  const weaponGroup = new THREE.Group();
+  weaponGroup.position.set(0, -0.72, 0.08);
+  weaponGroup.rotation.x = Math.PI * 0.45;
+  const haft = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, isBoss ? 1.85 : 1.45, 8), darkIronMat);
+  haft.position.y = 0.42;
+  haft.castShadow = true;
+  weaponGroup.add(haft);
+
+  let mainBlade;
+  if (isBrute) {
+    mainBlade = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.46, 0.56), weaponMat));
+    mainBlade.position.set(0, 1.05, 0.04);
+  } else if (isBoss) {
+    mainBlade = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.14, 1.45, 0.26), weaponMat));
+    mainBlade.position.set(0, 1.15, 0.04);
+  } else if (isStalker) {
+    mainBlade = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.78, 0.08), weaponMat));
+    mainBlade.position.set(0, 0.78, 0.04);
+  } else {
+    mainBlade = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.48, 0.42), weaponMat));
+    mainBlade.position.set(0, 0.96, 0.16);
+  }
+  mainBlade.castShadow = true;
+  weaponGroup.add(mainBlade);
+  rightArm.add(weaponGroup);
+  bodyPivot.add(rightArm);
+
+  function makeLeg(sx) {
+    const legPivot = new THREE.Group();
+    legPivot.position.set(sx, 0.92, 0);
+    const legMesh = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.9, 0.32), darkIronMat));
+    legMesh.position.y = -0.45;
+    legMesh.castShadow = true;
+    legPivot.add(legMesh);
+    bodyPivot.add(legPivot);
+    return legPivot;
+  }
+  const leftLeg = makeLeg(-0.24);
+  const rightLeg = makeLeg(0.24);
+
+  // Boss shockwave ring telegraph
+  let slamRing = null;
+  if (isBoss) {
+    slamRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.4, 5.8, 32),
+      new THREE.MeshBasicMaterial({ color: 0xff5226, side: THREE.DoubleSide, transparent: true, opacity: 0.0 })
+    );
+    slamRing.rotation.x = -Math.PI / 2;
+    slamRing.position.y = 0.12;
+    slamRing.visible = false;
+    group.add(slamRing);
+  }
+
+  refs.scene.add(group);
+
+  const maxHp = isBoss ? 480 : (isBrute ? 210 : (isStalker ? 145 : CONFIG.enemyMaxHealth));
+  return {
+    type: v,
+    isBoss: isBoss,
+    name: customName || (isBoss ? "Malakor, Iron Sovereign" : (isBrute ? "Obsidian Brute" : (isStalker ? "Shadow Stalker" : "Ancient Guardian"))),
+    group: group,
+    radius: CONFIG.enemyRadius * scale,
+    height: CONFIG.enemyHeight * scale,
+    headOffsetY: 2.18 * scale,
+    headRadius: 0.35 * scale,
+    maxHealth: maxHp,
+    health: maxHp,
+    patrolSpeed: isStalker ? 3.1 : (isBrute ? 2.0 : CONFIG.enemyPatrolSpeed),
+    chaseSpeed: isStalker ? 6.9 : (isBoss ? 5.6 : (isBrute ? 4.7 : CONFIG.enemyChaseSpeed)),
+    attackRange: isBoss ? 3.6 : (isBrute ? 3.1 : (isStalker ? 2.3 : CONFIG.enemyAttackRange)),
+    strikeRange: isBoss ? 4.3 : (isBrute ? 3.6 : (isStalker ? 2.8 : CONFIG.enemyAttackStrikeRange)),
+    attackDamage: isBoss ? 36 : (isBrute ? 32 : (isStalker ? 24 : CONFIG.enemyAttackDamage)),
+    windupDuration: isStalker ? 0.38 : (isBrute ? 0.78 : (isBoss ? 0.64 : 0.56)),
+    recoverDuration: isStalker ? 0.52 : (isBrute ? 0.90 : 0.72),
+    staggerThreshold: isBoss ? 4 : (isBrute ? 3 : 2),
+    noticeRange: isBoss ? 28.0 : CONFIG.enemyNoticeRange,
+    loseRange: isBoss ? 42.0 : CONFIG.enemyLoseRange,
+    bossSlamCooldown: 4.5,
+    bossBoltCooldown: 3.5,
+    isSlamWindup: false,
+    state: "PATROL",
+    stateTimer: 0,
+    patrolPoints: customPatrol || [
+      [0, -20],
+      [10, -21],
+      [4, -29],
+      [-10, -22]
+    ],
+    patrolIndex: 1,
+    patrolWaitTimer: 0.5,
+    loseTargetTimer: 0,
+    hitFlashTimer: 0,
+    lightHitsTaken: 0,
+    attackDidHit: false,
+    alertTimer: 0,
+    animTime: 0,
+    hud: isBoss ? null : createEnemyHUDElement(customName || (isBrute ? "Obsidian Brute" : (isStalker ? "Shadow Stalker" : "Ancient Guardian"))),
+    parts: {
+      bodyPivot: bodyPivot,
+      leftArm: leftArm,
+      rightArm: rightArm,
+      leftLeg: leftLeg,
+      rightLeg: rightLeg,
+      telegraphMesh: mainBlade,
+      slamRing: slamRing,
+      flashableMeshes: flashableMeshes,
+      velocity: new THREE.Vector3(0, 0, 0)
+    }
+  };
+}
+
+export function createArcherEnemy(customPatrol, customName) {
+  const group = new THREE.Group();
+
+  const cloakMat = new THREE.MeshLambertMaterial({ color: 0x24473b });
+  const leatherMat = new THREE.MeshLambertMaterial({ color: 0x3a2b24 });
+  const bowMat = new THREE.MeshLambertMaterial({ color: 0x5d3920 });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xd06bff });
+  const bowTipMat = new THREE.MeshStandardMaterial({
+    color: 0xe39cff,
+    emissive: 0x000000,
+    roughness: 0.3
+  });
+
+  const flashableMeshes = [];
+  function trackMesh(mesh) {
+    mesh.material = mesh.material.clone();
+    mesh.userData.baseEmissive = mesh.material.emissive ? mesh.material.emissive.clone() : new THREE.Color(0x000000);
+    flashableMeshes.push(mesh);
+    return mesh;
+  }
+
+  const bodyPivot = new THREE.Group();
+  group.add(bodyPivot);
+
+  const torso = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.78, 0.38), leatherMat));
+  torso.position.y = 1.16;
+  torso.castShadow = true;
+  bodyPivot.add(torso);
+
+  const cape = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.9, 0.08), cloakMat));
+  cape.position.set(0, 1.05, -0.22);
+  cape.rotation.x = 0.12;
+  cape.castShadow = true;
+  bodyPivot.add(cape);
+
+  const head = trackMesh(new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), leatherMat));
+  head.position.y = 1.76;
+  head.castShadow = true;
+  bodyPivot.add(head);
+
+  const hood = trackMesh(new THREE.Mesh(
+    new THREE.SphereGeometry(0.27, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.65),
+    cloakMat
+  ));
+  hood.position.y = 1.78;
+  hood.rotation.x = -0.25;
+  hood.castShadow = true;
+  bodyPivot.add(hood);
+
+  [-0.08, 0.08].forEach(function (ex) {
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.03, 0.04), eyeMat);
+    eye.position.set(ex, 1.76, 0.22);
+    bodyPivot.add(eye);
+  });
+
+  // Left Arm + Enemy Bow
+  const leftArm = new THREE.Group();
+  leftArm.position.set(-0.42, 1.44, 0);
+  const leftArmMesh = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.6, 0.18), cloakMat));
+  leftArmMesh.position.y = -0.28;
+  leftArmMesh.castShadow = true;
+  leftArm.add(leftArmMesh);
+
+  const enemyBow = new THREE.Group();
+  enemyBow.position.set(-0.04, -0.54, 0.12);
+  const eLimbTop = trackMesh(new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.03, 0.54, 6), bowMat));
+  eLimbTop.position.set(0, 0.25, -0.06);
+  eLimbTop.rotation.x = -0.32;
+  enemyBow.add(eLimbTop);
+  const eLimbBot = trackMesh(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.02, 0.54, 6), bowMat));
+  eLimbBot.position.set(0, -0.25, -0.06);
+  eLimbBot.rotation.x = 0.32;
+  enemyBow.add(eLimbBot);
+  const telegraphArrow = trackMesh(new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.22, 6), bowTipMat));
+  telegraphArrow.rotation.x = Math.PI / 2;
+  telegraphArrow.position.set(0.05, 0.04, 0.32);
+  enemyBow.add(telegraphArrow);
+  leftArm.add(enemyBow);
+  bodyPivot.add(leftArm);
+
+  // Right Arm
+  const rightArm = new THREE.Group();
+  rightArm.position.set(0.42, 1.44, 0);
+  const rightArmMesh = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.6, 0.18), cloakMat));
+  rightArmMesh.position.y = -0.28;
+  rightArmMesh.castShadow = true;
+  rightArm.add(rightArmMesh);
+  bodyPivot.add(rightArm);
+
+  function makeLeg(sx) {
+    const legPivot = new THREE.Group();
+    legPivot.position.set(sx, 0.78, 0);
+    const legMesh = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.76, 0.22), leatherMat));
+    legMesh.position.y = -0.38;
+    legMesh.castShadow = true;
+    legPivot.add(legMesh);
+    bodyPivot.add(legPivot);
+    return legPivot;
+  }
+  const leftLeg = makeLeg(-0.16);
+  const rightLeg = makeLeg(0.16);
+
+  refs.scene.add(group);
+
+  return {
+    type: "archer",
+    name: customName || "Ancient Archer",
+    group: group,
+    radius: CONFIG.archerRadius,
+    height: CONFIG.archerHeight,
+    headOffsetY: 1.78,
+    headRadius: 0.28,
+    maxHealth: CONFIG.archerMaxHealth,
+    health: CONFIG.archerMaxHealth,
+    state: "PATROL",
+    stateTimer: 0,
+    patrolPoints: customPatrol || [
+      [16, -18],
+      [20, -27],
+      [11, -28]
+    ],
+    patrolIndex: 1,
+    patrolWaitTimer: 0.6,
+    loseTargetTimer: 0,
+    hitFlashTimer: 0,
+    lightHitsTaken: 0,
+    attackDidHit: false,
+    alertTimer: 0,
+    animTime: 0,
+    hud: createEnemyHUDElement(customName || "Ancient Archer"),
+    parts: {
+      bodyPivot: bodyPivot,
+      leftArm: leftArm,
+      rightArm: rightArm,
+      leftLeg: leftLeg,
+      rightLeg: rightLeg,
+      telegraphMesh: telegraphArrow,
+      flashableMeshes: flashableMeshes,
+      velocity: new THREE.Vector3(0, 0, 0)
+    }
+  };
+}
+
+export function createEnemies() {
+  refs.enemies = [
+    createGuardianEnemy(),
+    createArcherEnemy(),
+    createGuardianEnemy([[-96, -78], [-114, -78], [-112, -94]], "Forest Shadow Stalker", "stalker"),
+    createGuardianEnemy([[98, 84], [108, 106], [126, 82]], "Desert Obsidian Brute", "brute"),
+    createArcherEnemy([[88, 96], [96, 112], [80, 110]], "Dune Marksman"),
+    createGuardianEnemy([[-18, -114], [18, -114], [16, -124]], "Gate Shadow Stalker", "stalker"),
+    createArcherEnemy([[-22, -124], [-18, -142], [-28, -134]], "Citadel Archer"),
+    createGuardianEnemy([[114, -96], [126, -96], [124, -112]], "Summit Obsidian Brute", "brute"),
+    createGuardianEnemy([[0, -135], [-9, -129], [9, -129]], "Malakor, Iron Sovereign", "boss")
+  ];
+  resetAllEnemies();
+}
+
+export function resetSingleEnemy(en) {
+  const start = en.patrolPoints[0];
+  en.group.position.set(start[0], getTerrainHeight(start[0], start[1]), start[1]);
+  en.group.rotation.set(0, 0, 0);
+  en.group.visible = true;
+  en.parts.bodyPivot.rotation.set(0, 0, 0);
+  en.parts.bodyPivot.position.y = 0;
+  en.parts.leftArm.rotation.set(0, 0, 0);
+  en.parts.rightArm.rotation.set(0, 0, 0);
+  en.parts.leftLeg.rotation.set(0, 0, 0);
+  en.parts.rightLeg.rotation.set(0, 0, 0);
+  en.parts.velocity.set(0, 0, 0);
+
+  en.health = en.maxHealth;
+  en.state = "PATROL";
+  en.stateTimer = 0;
+  en.patrolIndex = 1;
+  en.patrolWaitTimer = 0.5;
+  en.loseTargetTimer = 0;
+  en.hitFlashTimer = 0;
+  en.lightHitsTaken = 0;
+  en.attackDidHit = false;
+  en.alertTimer = 0;
+  en.isSlamWindup = false;
+  en.bossSlamCooldown = 4.5;
+  en.bossBoltCooldown = 3.5;
+  if (en.parts.slamRing) {
+    en.parts.slamRing.visible = false;
+    en.parts.slamRing.material.opacity = 0;
+  }
+  setEnemyHitFlash(en, false);
+  if (en.parts.telegraphMesh) {
+    en.parts.telegraphMesh.material.emissive.setHex(0x000000);
+  }
+}
+
+export function resetAllEnemies() {
+  for (let i = 0; i < refs.enemies.length; i++) {
+    resetSingleEnemy(refs.enemies[i]);
+  }
+}
+
+export function setEnemyHitFlash(en, active) {
+  for (let i = 0; i < en.parts.flashableMeshes.length; i++) {
+    const m = en.parts.flashableMeshes[i];
+    if (m.material.emissive) {
+      if (active) {
+        m.material.emissive.setHex(0xff6644);
+      } else {
+        m.material.emissive.copy(m.userData.baseEmissive);
+      }
+    }
+  }
+}
+
+export function damageEnemy(en, amount, isHeavy, attackerPos, isHeadshot) {
+  if (en.state === "DEAD") return;
+
+  en.health = Math.max(0, en.health - amount);
+  en.hitFlashTimer = 0.14;
+  setEnemyHitFlash(en, true);
+
+  const ePos = en.group.position;
+  const knockDir = new THREE.Vector3(ePos.x - attackerPos.x, 0, ePos.z - attackerPos.z).normalize();
+  const knockDist = isHeadshot ? 0.9 : (isHeavy ? 1.35 : 0.6);
+  const prevY = ePos.y;
+  ePos.x += knockDir.x * knockDist;
+  ePos.z += knockDir.z * knockDist;
+  const supportY = resolveEntityCollisions(ePos, prevY, en.parts.velocity, en.radius, en.height);
+  if (ePos.y < supportY || en.health <= 0) ePos.y = supportY;
+
+  SoundFX.hit(Boolean(isHeavy), Boolean(isHeadshot));
+
+  const sparkY = isHeadshot ? ePos.y + en.headOffsetY : ePos.y + en.headOffsetY * 0.65;
+  spawnImpactSparks(
+    new THREE.Vector3(ePos.x, sparkY, ePos.z),
+    isHeadshot ? 0xffe252 : (isHeavy ? 0xffb84d : 0xffffff),
+    isHeadshot ? 18 : (isHeavy ? 16 : 10)
+  );
+  triggerCameraShake(isHeadshot || isHeavy ? 0.2 : 0.1, isHeavy ? 0.16 : 0.1);
+
+  if (isHeadshot && en.health > 0) {
+    showCombatToast("HEADSHOT! -" + amount, 1.0);
+  }
+
+  if (en.health <= 0) {
+    en.state = "DEAD";
+    en.stateTimer = 0;
+    en.isSlamWindup = false;
+    if (en.parts.slamRing) en.parts.slamRing.visible = false;
+    gameState.enemiesDefeated += 1;
+    addCollectedMaterial("core", en.isBoss ? 3 : 1);
+    gameState.gold += en.isBoss ? 300 : 25;
+    if (en.parts.telegraphMesh) en.parts.telegraphMesh.material.emissive.setHex(0x000000);
+    spawnImpactSparks(new THREE.Vector3(ePos.x, ePos.y + 1.2, ePos.z), 0xff5522, en.isBoss ? 40 : 24);
+
+    if (en.isBoss) {
+      gameState.bossDefeated = true;
+      gameState.storyPart = 4;
+      SoundFX.victory();
+      showCombatToast("MALAKOR DEFEATED! The Sun Crown is Restored!", 4.0);
+      setTimeout(function () {
+        if (!gameState.isDead && gameState.bossDefeated) {
+          openEndingScreen();
+        }
+      }, 1500);
+    } else {
+      const allDead = refs.enemies.every(function (other) { return other.state === "DEAD"; });
+      if (allDead) {
+        showCombatToast("All Enemies Defeated! (+1 Core, +25g) Press R to Reset", 4.0);
+      } else {
+        showCombatToast((isHeadshot ? "HEADSHOT! " : "") + en.name + " Defeated! (+1 Core, +25g)", 2.5);
+      }
+    }
+    return;
+  }
+
+  // Always notice player if attacked while patrolling
+  if (en.state === "PATROL") {
+    en.state = "CHASE";
+    en.alertTimer = 1.2;
+  }
+
+  // Headshots, heavy hits, or reaching stagger threshold stagger enemy
+  en.lightHitsTaken = (isHeavy || isHeadshot) ? 0 : en.lightHitsTaken + 1;
+  const threshold = en.staggerThreshold || 2;
+  if ((isHeadshot || isHeavy || en.lightHitsTaken >= threshold) && !en.isSlamWindup) {
+    en.lightHitsTaken = 0;
+    en.state = "STAGGER";
+    en.stateTimer = en.isBoss ? 0.22 : 0.32;
+    if (en.parts.telegraphMesh) en.parts.telegraphMesh.material.emissive.setHex(0x000000);
+  }
+}
+
+export function turnToward(obj, targetX, targetZ, rate, dt) {
+  const dx = targetX - obj.position.x;
+  const dz = targetZ - obj.position.z;
+  if (dx * dx + dz * dz < 0.0001) return;
+  const targetYaw = Math.atan2(dx, dz);
+  let diff = targetYaw - obj.rotation.y;
+  while (diff > Math.PI) diff -= Math.PI * 2;
+  while (diff < -Math.PI) diff += Math.PI * 2;
+  obj.rotation.y += diff * Math.min(1, dt * rate);
+}
+
+export function fireEnemyBallisticArrow(en) {
+  const ePos = en.group.position;
+  const pPos = refs.playerGroup.position;
+
+  const forward = new THREE.Vector3(Math.sin(en.group.rotation.y), 0, Math.cos(en.group.rotation.y));
+  const spawnPos = new THREE.Vector3(
+    ePos.x + forward.x * 0.55,
+    ePos.y + 1.45,
+    ePos.z + forward.z * 0.55
+  );
+  const targetPos = new THREE.Vector3(pPos.x, pPos.y + 1.08, pPos.z);
+
+  const toTarget = new THREE.Vector3().subVectors(targetPos, spawnPos);
+  const horizDist = Math.hypot(toTarget.x, toTarget.z);
+  const flightTime = Math.max(0.12, horizDist / CONFIG.archerArrowSpeed);
+
+  const vx = toTarget.x / flightTime;
+  const vz = toTarget.z / flightTime;
+  const vy = (toTarget.y + 0.5 * CONFIG.arrowGravity * flightTime * flightTime) / flightTime;
+
+  spawnArrowProjectile(spawnPos, new THREE.Vector3(vx, vy, vz), false);
+}
+
+export function updateSingleEnemy(en, dt) {
+  const ePos = en.group.position;
+  const prevY = ePos.y;
+  const pPos = refs.playerGroup.position;
+
+  if (en.hitFlashTimer > 0) {
+    en.hitFlashTimer -= dt;
+    if (en.hitFlashTimer <= 0) setEnemyHitFlash(en, false);
+  }
+  if (en.alertTimer > 0) {
+    en.alertTimer = Math.max(0, en.alertTimer - dt);
+  }
+
+  if (en.state === "DEAD") {
+    en.stateTimer += dt;
+    const collapse = Math.min(1, en.stateTimer / 0.55);
+    en.parts.bodyPivot.rotation.x = -collapse * (Math.PI / 2);
+    en.parts.bodyPivot.position.y = -collapse * 0.4;
+    if (en.stateTimer > 2.8) {
+      en.group.visible = false;
+    }
+    return;
+  }
+
+  const dx = pPos.x - ePos.x;
+  const dz = pPos.z - ePos.z;
+  const distToPlayer = Math.hypot(dx, dz);
+  let moveSpeed = 0;
+
+  if (en.type !== "archer") {
+    // --- MELEE ENEMIES (GUARDIAN, BRUTE, STALKER & BOSS) ---
+    const patSpeed = en.patrolSpeed || CONFIG.enemyPatrolSpeed;
+    const chSpeed = en.chaseSpeed || CONFIG.enemyChaseSpeed;
+    const atkRange = en.attackRange || CONFIG.enemyAttackRange;
+    const stkRange = en.strikeRange || CONFIG.enemyAttackStrikeRange;
+    const atkDmg = en.attackDamage || CONFIG.enemyAttackDamage;
+    const wDur = en.windupDuration || 0.56;
+    const rDur = en.recoverDuration || 0.72;
+    const nRange = en.noticeRange || CONFIG.enemyNoticeRange;
+    const lRange = en.loseRange || CONFIG.enemyLoseRange;
+
+    if (en.isBoss && en.state === "CHASE") {
+      en.bossSlamCooldown = Math.max(0, (en.bossSlamCooldown || 0) - dt);
+      en.bossBoltCooldown = Math.max(0, (en.bossBoltCooldown || 0) - dt);
+      // Boss throws dark bolt if player hovers far/high out of melee reach
+      if (en.bossBoltCooldown <= 0 && (distToPlayer > 7.5 || Math.abs(pPos.y - ePos.y) > 3.2) && distToPlayer < 36) {
+        en.bossBoltCooldown = 3.6;
+        fireEnemyBallisticArrow(en);
+        spawnImpactSparks(new THREE.Vector3(ePos.x, ePos.y + 2.2, ePos.z), 0xff4422, 10);
+      }
+    }
+
+    if (en.state === "STAGGER") {
+      en.stateTimer -= dt;
+      en.parts.bodyPivot.rotation.x = -0.22;
+      en.parts.rightArm.rotation.x = -0.3;
+      if (en.stateTimer <= 0) {
+        en.parts.bodyPivot.rotation.x = 0;
+        en.state = gameState.isDead ? "PATROL" : "CHASE";
+      }
+    } else if (en.state === "PATROL") {
+      en.parts.bodyPivot.rotation.x = 0;
+      en.parts.telegraphMesh.material.emissive.setHex(0x000000);
+
+      if (!gameState.isDead && distToPlayer <= nRange) {
+        const forward = new THREE.Vector3(Math.sin(en.group.rotation.y), 0, Math.cos(en.group.rotation.y));
+        const toPlayer = new THREE.Vector3(dx, 0, dz).normalize();
+        if (forward.dot(toPlayer) > -0.15 || distToPlayer <= 11.5) {
+          en.state = "CHASE";
+          en.alertTimer = 1.3;
+          en.loseTargetTimer = 0;
+        }
+      }
+
+      if (en.state === "PATROL") {
+        if (en.patrolWaitTimer > 0) {
+          en.patrolWaitTimer -= dt;
+        } else {
+          const wp = en.patrolPoints[en.patrolIndex];
+          const wdx = wp[0] - ePos.x;
+          const wdz = wp[1] - ePos.z;
+          const wDist = Math.hypot(wdx, wdz);
+          if (wDist < 0.7) {
+            en.patrolIndex = (en.patrolIndex + 1) % en.patrolPoints.length;
+            en.patrolWaitTimer = 1.0;
+          } else {
+            moveSpeed = patSpeed;
+            turnToward(en.group, wp[0], wp[1], 6, dt);
+            ePos.x += (wdx / wDist) * moveSpeed * dt;
+            ePos.z += (wdz / wDist) * moveSpeed * dt;
+          }
+        }
+      }
+    } else if (en.state === "CHASE") {
+      en.parts.bodyPivot.rotation.x = 0.08;
+      en.parts.telegraphMesh.material.emissive.setHex(0x000000);
+
+      if (gameState.isDead) {
+        en.state = "PATROL";
+      } else {
+        turnToward(en.group, pPos.x, pPos.z, 9, dt);
+        if (distToPlayer > lRange) {
+          en.loseTargetTimer += dt;
+          if (en.loseTargetTimer > 3.2) {
+            en.state = "PATROL";
+            en.loseTargetTimer = 0;
+          }
+        } else {
+          en.loseTargetTimer = 0;
+        }
+
+        if (en.isBoss && en.health <= en.maxHealth * 0.75 && en.bossSlamCooldown <= 0 && distToPlayer <= 6.2) {
+          en.isSlamWindup = true;
+          en.bossSlamCooldown = 5.5;
+          en.state = "ATTACK_WINDUP";
+          en.stateTimer = 0.85;
+          en.attackDidHit = false;
+        } else if (distToPlayer <= atkRange) {
+          en.isSlamWindup = false;
+          en.state = "ATTACK_WINDUP";
+          en.stateTimer = wDur;
+          en.attackDidHit = false;
+        } else if (en.state === "CHASE" && distToPlayer > 0.1) {
+          moveSpeed = chSpeed;
+          ePos.x += (dx / distToPlayer) * moveSpeed * dt;
+          ePos.z += (dz / distToPlayer) * moveSpeed * dt;
+        }
+      }
+    } else if (en.state === "ATTACK_WINDUP") {
+      turnToward(en.group, pPos.x, pPos.z, 10, dt);
+      en.stateTimer -= dt;
+      const dur = en.isSlamWindup ? 0.85 : wDur;
+      const p = 1 - Math.max(0, en.stateTimer) / dur;
+      en.parts.rightArm.rotation.x = -2.25 * p;
+      if (en.type === "stalker" || en.isSlamWindup) en.parts.leftArm.rotation.x = -2.1 * p;
+      en.parts.bodyPivot.rotation.x = -0.15 * p;
+      en.parts.telegraphMesh.material.emissive.setHex(en.isSlamWindup ? 0xff4518 : 0xb83808);
+
+      if (en.parts.slamRing) {
+        if (en.isSlamWindup) {
+          en.parts.slamRing.visible = true;
+          en.parts.slamRing.material.opacity = 0.25 + p * 0.55;
+          en.parts.slamRing.scale.setScalar(0.35 + p * 0.65);
+        } else {
+          en.parts.slamRing.visible = false;
+        }
+      }
+
+      if (en.stateTimer <= 0) {
+        en.state = "ATTACK_STRIKE";
+        en.stateTimer = 0.18;
+      }
+    } else if (en.state === "ATTACK_STRIKE") {
+      en.stateTimer -= dt;
+      const p = 1 - Math.max(0, en.stateTimer) / 0.18;
+      en.parts.rightArm.rotation.x = -2.25 + 2.85 * p;
+      if (en.type === "stalker" || en.isSlamWindup) en.parts.leftArm.rotation.x = -2.1 + 2.6 * p;
+      en.parts.bodyPivot.rotation.x = -0.15 + 0.35 * p;
+
+      if (!en.attackDidHit && p >= 0.45) {
+        en.attackDidHit = true;
+        if (en.isSlamWindup) {
+          SoundFX.bossSlam();
+          spawnImpactSparks(ePos.clone().add(new THREE.Vector3(0, 0.4, 0)), 0xff6b2b, 28);
+          triggerCameraShake(0.28, 0.24);
+          if (distToPlayer <= 5.8 && Math.abs(pPos.y - ePos.y) < 2.6) {
+            damagePlayer(42, ePos);
+          }
+        } else {
+          const forward = new THREE.Vector3(Math.sin(en.group.rotation.y), 0, Math.cos(en.group.rotation.y));
+          const toPlayer = distToPlayer > 0.001
+            ? new THREE.Vector3(dx / distToPlayer, 0, dz / distToPlayer)
+            : forward;
+          if (distToPlayer <= stkRange && Math.abs(pPos.y - ePos.y) < 2.4 && forward.dot(toPlayer) > 0.15) {
+            damagePlayer(atkDmg, ePos);
+          }
+        }
+      }
+
+      if (en.stateTimer <= 0) {
+        en.isSlamWindup = false;
+        if (en.parts.slamRing) en.parts.slamRing.visible = false;
+        en.state = "ATTACK_RECOVER";
+        en.stateTimer = rDur;
+        en.parts.telegraphMesh.material.emissive.setHex(0x000000);
+      }
+    } else if (en.state === "ATTACK_RECOVER") {
+      en.stateTimer -= dt;
+      const p = 1 - Math.max(0, en.stateTimer) / rDur;
+      en.parts.rightArm.rotation.x = 0.6 * (1 - p);
+      en.parts.leftArm.rotation.x *= 1 - p;
+      en.parts.bodyPivot.rotation.x = 0.2 * (1 - p);
+      if (en.stateTimer <= 0) {
+        en.state = gameState.isDead ? "PATROL" : "CHASE";
+      }
+    }
+  } else {
+    // --- ANCIENT ARCHER RANGED AI ---
+    if (en.state === "STAGGER") {
+      en.stateTimer -= dt;
+      en.parts.bodyPivot.rotation.x = -0.22;
+      en.parts.leftArm.rotation.x = -0.4;
+      if (en.stateTimer <= 0) {
+        en.parts.bodyPivot.rotation.x = 0;
+        en.state = gameState.isDead ? "PATROL" : "CHASE";
+      }
+    } else if (en.state === "PATROL") {
+      en.parts.bodyPivot.rotation.x = 0;
+      en.parts.telegraphMesh.material.emissive.setHex(0x000000);
+
+      if (!gameState.isDead && distToPlayer <= CONFIG.archerNoticeRange) {
+        en.state = "CHASE";
+        en.alertTimer = 1.3;
+        en.loseTargetTimer = 0;
+      }
+
+      if (en.state === "PATROL") {
+        if (en.patrolWaitTimer > 0) {
+          en.patrolWaitTimer -= dt;
+        } else {
+          const wp = en.patrolPoints[en.patrolIndex];
+          const wdx = wp[0] - ePos.x;
+          const wdz = wp[1] - ePos.z;
+          const wDist = Math.hypot(wdx, wdz);
+          if (wDist < 0.7) {
+            en.patrolIndex = (en.patrolIndex + 1) % en.patrolPoints.length;
+            en.patrolWaitTimer = 1.1;
+          } else {
+            moveSpeed = CONFIG.archerPatrolSpeed;
+            turnToward(en.group, wp[0], wp[1], 6, dt);
+            ePos.x += (wdx / wDist) * moveSpeed * dt;
+            ePos.z += (wdz / wDist) * moveSpeed * dt;
+          }
+        }
+      }
+    } else if (en.state === "CHASE") {
+      en.parts.bodyPivot.rotation.x = 0;
+      en.parts.telegraphMesh.material.emissive.setHex(0x000000);
+
+      if (gameState.isDead) {
+        en.state = "PATROL";
+      } else {
+        turnToward(en.group, pPos.x, pPos.z, 10, dt);
+        if (distToPlayer > CONFIG.archerLoseRange) {
+          en.loseTargetTimer += dt;
+          if (en.loseTargetTimer > 3.5) {
+            en.state = "PATROL";
+            en.loseTargetTimer = 0;
+          }
+        } else {
+          en.loseTargetTimer = 0;
+        }
+
+        if (distToPlayer < CONFIG.archerMinRange && distToPlayer > 0.1) {
+          // Backpedal away when player gets too close
+          moveSpeed = CONFIG.archerMoveSpeed;
+          ePos.x -= (dx / distToPlayer) * moveSpeed * dt;
+          ePos.z -= (dz / distToPlayer) * moveSpeed * dt;
+        } else if (distToPlayer > CONFIG.archerMaxRange) {
+          // Move into optimal bow range
+          moveSpeed = CONFIG.archerMoveSpeed;
+          ePos.x += (dx / distToPlayer) * moveSpeed * dt;
+          ePos.z += (dz / distToPlayer) * moveSpeed * dt;
+        } else {
+          // Within range -> aim and fire!
+          en.state = "ATTACK_WINDUP";
+          en.stateTimer = 0.85;
+          en.attackDidHit = false;
+        }
+      }
+    } else if (en.state === "ATTACK_WINDUP") {
+      turnToward(en.group, pPos.x, pPos.z, 10, dt);
+      en.stateTimer -= dt;
+      en.parts.leftArm.rotation.set(-1.45, 0.1, 0);
+      en.parts.rightArm.rotation.set(-1.3, -0.5, 0.2);
+      en.parts.telegraphMesh.material.emissive.setHex(0xd436ff);
+
+      if (en.stateTimer <= 0) {
+        fireEnemyBallisticArrow(en);
+        en.parts.telegraphMesh.material.emissive.setHex(0x000000);
+        en.state = "ATTACK_RECOVER";
+        en.stateTimer = 1.15;
+      }
+    } else if (en.state === "ATTACK_RECOVER") {
+      turnToward(en.group, pPos.x, pPos.z, 6, dt);
+      en.stateTimer -= dt;
+      en.parts.leftArm.rotation.set(-0.35, 0, 0);
+      en.parts.rightArm.rotation.set(-0.2, 0, 0);
+      if (en.stateTimer <= 0) {
+        en.state = gameState.isDead ? "PATROL" : "CHASE";
+      }
+    }
+  }
+
+  // Gravity + terrain/obstacle collisions
+  en.parts.velocity.y -= CONFIG.gravity * dt;
+  ePos.y += en.parts.velocity.y * dt;
+  const supportY = resolveEntityCollisions(
+    ePos, prevY, en.parts.velocity, en.radius, en.height
+  );
+  if (ePos.y <= supportY || (en.parts.velocity.y <= 0 && ePos.y - supportY <= 0.35)) {
+    ePos.y = supportY;
+    en.parts.velocity.y = 0;
+  }
+
+  // Limb animation during patrol/chase
+  if (moveSpeed > 0.2) {
+    en.animTime += dt * (moveSpeed * 1.9);
+    const swing = Math.sin(en.animTime) * 0.55;
+    en.parts.leftLeg.rotation.x = swing;
+    en.parts.rightLeg.rotation.x = -swing;
+    if (en.state === "PATROL" || en.state === "CHASE") {
+      en.parts.leftArm.rotation.set(-swing * 0.55, 0, 0);
+      en.parts.rightArm.rotation.set(swing * 0.5 - 0.15, 0, 0);
+    }
+  } else if (en.state === "PATROL" || en.state === "CHASE") {
+    en.animTime += dt * 2.2;
+    en.parts.bodyPivot.position.y = Math.sin(en.animTime) * 0.02;
+    en.parts.leftLeg.rotation.x *= 0.85;
+    en.parts.rightLeg.rotation.x *= 0.85;
+    en.parts.leftArm.rotation.x *= 0.85;
+    en.parts.rightArm.rotation.x *= 0.85;
+  }
+}
+
+export function updateEnemies(dt) {
+  const px = refs.playerGroup.position.x;
+  const pz = refs.playerGroup.position.z;
+  const activeSq = CONFIG.enemyActiveRadius * CONFIG.enemyActiveRadius;
+
+  for (let i = 0; i < refs.enemies.length; i++) {
+    const en = refs.enemies[i];
+    const dx = en.group.position.x - px;
+    const dz = en.group.position.z - pz;
+    const distSq = dx * dx + dz * dz;
+
+    // Only draw and update enemies near the player (keep chasing ones updating until they lose target)
+    if (distSq > activeSq && (en.state === "PATROL" || en.state === "DEAD")) {
+      if (en.group.visible) en.group.visible = false;
+      continue;
+    }
+
+    if (en.state !== "DEAD" || en.stateTimer <= 2.8) {
+      if (!en.group.visible) en.group.visible = true;
+    }
+    updateSingleEnemy(en, dt);
+  }
+}
+

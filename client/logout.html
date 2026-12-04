@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Log Out — Aethelgard</title>
+  <link rel="stylesheet" href="/auth.css" />
+</head>
+<body data-auth-page="logout">
+  <main class="auth-shell">
+    <section class="auth-card">
+      <div class="auth-eyebrow">AETHELGARD ACCOUNT</div>
+      <h1>Sign Out</h1>
+      <p id="logout-message" class="auth-subtitle">
+        Ending your session cleanly...
+      </p>
+
+      <div id="auth-banner" class="auth-banner hidden" role="status"></div>
+
+      <div class="btn-stack">
+        <button id="logout-retry-btn" type="button" class="btn">Retry Sign Out</button>
+        <a href="/login" class="btn primary">Log In Again</a>
+        <a href="/register" class="btn">Create New Account</a>
+        <a href="/" class="btn">Return to Aethelgard</a>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="/js/authPage.js"></script>
+</body>
+</html>

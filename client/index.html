@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Aethelgard — Ancient Fantasy Adventure (Phase 11)</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- =======================================================================
+       1. GAME CANVAS CONTAINER
+       ======================================================================= -->
+  <div id="game-container"></div>
+
+  <!-- =======================================================================
+       2. ON-SCREEN ERROR DISPLAY (COPYABLE RED TEXT)
+       ======================================================================= -->
+  <div id="error-box" class="hidden" role="alert">
+    <div class="error-header">
+      <span>ERROR LOG (Select text or click Copy)</span>
+      <button id="copy-error-btn" type="button">Copy Error</button>
+    </div>
+    <pre id="error-text"></pre>
+  </div>
+
+  <!-- =======================================================================
+       3. HUD: HEALTH & STAMINA BARS
+       ======================================================================= -->
+  <div id="hud">
+    <div class="stat-panel">
+      <div class="stat-row">
+        <div class="stat-label">
+          <span>HEALTH</span>
+          <span id="health-value">100 / 100</span>
+        </div>
+        <div class="bar-track">
+          <div id="health-fill" class="bar-fill health-fill" style="width: 100%;"></div>
+        </div>
+      </div>
+
+      <div class="stat-row">
+        <div class="stat-label">
+          <span>STAMINA</span>
+          <span id="stamina-value">100 / 100</span>
+        </div>
+        <div class="bar-track" id="stamina-track">
+          <div id="stamina-fill" class="bar-fill stamina-fill" style="width: 100%;"></div>
+        </div>
+      </div>
+
+      <div class="weapon-bar">
+        <span id="slot-sword" class="weapon-slot active">[1] Sword</span>
+        <span id="slot-bow" class="weapon-slot">[2] Bow</span>
+        <span id="slot-spear" class="weapon-slot">[3] Spear</span>
+        <span id="slot-dualswords" class="weapon-slot">[4] Dual</span>
+      </div>
+
+      <div class="weapon-stats" id="weapon-stats">
+        DMG 20/45 • SPD 0.38s • RCH 2.9 • STAM 12/28
+      </div>
+
+      <div class="arrow-row" id="arrow-row">
+        <span id="ammo-label">ARROWS</span>
+        <span id="arrow-value">20 / 20</span>
+      </div>
+
+      <div class="stat-row hidden" id="bird-fuel-row">
+        <div class="stat-label">
+          <span>BIRD FUEL</span>
+          <span id="bird-fuel-value">100 / 100</span>
+        </div>
+        <div class="bar-track" id="bird-fuel-track">
+          <div id="bird-fuel-fill" class="bar-fill bird-fuel-fill" style="width: 100%;"></div>
+        </div>
+      </div>
+
+      <div id="state-badge">IDLE</div>
+    </div>
+
+    <div id="quest-tracker">
+      <div class="qt-story-title" id="story-chapter-label">PART I: SHADOWS OVER RUINS</div>
+      <div class="qt-story-body" id="story-objective-label">Defeat 2 enemies (0 / 2)</div>
+      <div class="qt-divider"></div>
+      <div class="qt-header">
+        <span>SIDE QUESTS</span>
+        <span id="qt-count">0 / 5</span>
+      </div>
+      <div id="qt-body">Talk to Hunter Lyra or visit Sunlit Village (SW).</div>
+    </div>
+  </div>
+
+  <!-- =======================================================================
+       4. ON-SCREEN CONTROLS LIST
+       ======================================================================= -->
+  <div id="controls-panel">
+    <div class="controls-header">
+      <span>CONTROLS</span>
+      <div class="controls-btns">
+        <button id="pause-menu-btn" type="button" title="Pause Menu (B)">Pause [B]</button>
+        <button id="toggle-controls-btn" type="button" title="Toggle Controls (H)">Hide [H]</button>
+      </div>
+    </div>
+    <ul id="controls-list">
+      <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or Arrows — Walk</li>
+      <li>Hold <kbd>Shift</kbd> — Run (uses Stamina)</li>
+      <li><kbd>Space</kbd> — Jump</li>
+      <li><kbd>C</kbd> — Dodge Roll (uses Stamina, dodges hits)</li>
+      <li><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> — Sword / Bow / Spear / Dual Swords</li>
+      <li><kbd>Left-Click</kbd> / <kbd>J</kbd> — Light / Bow Shot / Spear Thrust / Dual Combo</li>
+      <li><kbd>E</kbd> / <kbd>Shift+Click</kbd> — Heavy / Spear Sweep / Dual Spin</li>
+      <li><kbd>Right-Click</kbd> / <kbd>F</kbd> — Block (Sword), Aim (Bow), Throw (Spear), Spin (Dual)</li>
+      <li><kbd>Q</kbd> — Crystal Sight Zoom (with Bow)</li>
+      <li><kbd>G</kbd> — Mount / Dismount Horse, Chariot, or Bird</li>
+      <li>Bird: <kbd>Space</kbd> Take Off / Climb • Release Glide • <kbd>C</kbd> Descend</li>
+      <li><kbd>V</kbd> — Whistle for Horse</li>
+      <li><kbd>Mouse</kbd> — Look / Orbit Camera (Click screen to lock, or Drag)</li>
+      <li><kbd>Scroll Wheel</kbd> — Zoom Camera</li>
+      <li><kbd>Esc</kbd> — Release Mouse Cursor</li>
+      <li><kbd>T</kbd> — Talk to Villager</li>
+      <li><kbd>I</kbd> — Inventory, Quests &amp; Upgrades</li>
+      <li><kbd>P</kbd> / <kbd>L</kbd> — Save / Load Game</li>
+      <li><kbd>O</kbd> — Advance Time (+3h Day/Night)</li>
+      <li><kbd>M</kbd> — Toggle Minimap Zoom (Local / World)</li>
+      <li><kbd>B</kbd> — Pause Menu</li>
+      <li><kbd>H</kbd> — Show / Hide Controls</li>
+    </ul>
+  </div>
+
+  <!-- =======================================================================
+       4B. COMPASS & MINIMAP (PHASE 8)
+       ======================================================================= -->
+  <div id="compass-container">
+    <div id="compass-strip">
+      <div id="compass-track"></div>
+      <div class="compass-needle"></div>
+    </div>
+    <div class="compass-badges">
+      <div id="region-badge">Ancient Courtyard</div>
+      <div id="time-badge">DAY 09:00</div>
+    </div>
+  </div>
+
+  <div id="minimap-container">
+    <div class="minimap-frame">
+      <canvas id="minimap-canvas" width="168" height="168"></canvas>
+      <div class="minimap-north">N</div>
+    </div>
+    <div id="minimap-footer">
+      <span id="minimap-coords">0, 0</span>
+      <span id="minimap-mode">LOCAL [M]</span>
+    </div>
+  </div>
+
+  <!-- =======================================================================
+       5. COMBAT & ENEMY HUD OVERLAYS (PHASE 2)
+       ======================================================================= -->
+  <div id="damage-flash"></div>
+
+  <div id="bow-reticle" class="hidden">
+    <div class="reticle-dot"></div>
+    <div class="reticle-line top"></div>
+    <div class="reticle-line bottom"></div>
+    <div class="reticle-line left"></div>
+    <div class="reticle-line right"></div>
+  </div>
+
+  <div id="crystal-sight" class="hidden">
+    <div class="crystal-vignette"></div>
+    <div class="crystal-diamond"></div>
+    <div class="crystal-ring"></div>
+    <div class="crystal-drop-ticks">
+      <span></span><span></span><span></span>
+    </div>
+    <div class="crystal-label">CRYSTAL SIGHT</div>
+  </div>
+
+  <div id="enemy-hud-layer"></div>
+
+  <div id="combat-toast" class="hidden"></div>
+
+  <div id="mount-prompt" class="hidden">Press [G] to Mount Horse</div>
+
+  <div id="talk-prompt" class="hidden">Press [T] to Talk</div>
+
+  <!-- =======================================================================
+       5B. DIALOGUE & INVENTORY / QUESTS / UPGRADES / SAVE MODAL (PHASE 9)
+       ======================================================================= -->
+  <div id="dialogue-box" class="hidden">
+    <div class="dlg-top">
+      <span id="dlg-speaker">Villager</span>
+      <span id="dlg-role">Townsfolk</span>
+    </div>
+    <p id="dlg-text"></p>
+    <div id="dlg-quest-box" class="hidden">
+      <div id="dlg-quest-title"></div>
+      <div id="dlg-quest-desc"></div>
+    </div>
+    <div class="dlg-actions">
+      <button id="dlg-action-btn" type="button" class="dlg-btn primary hidden">Accept Quest</button>
+      <button id="dlg-heal-btn" type="button" class="dlg-btn hidden">Heal Wounds</button>
+      <button id="dlg-forge-btn" type="button" class="dlg-btn hidden">Open Upgrades [I]</button>
+      <button id="dlg-close-btn" type="button" class="dlg-btn">Close [T / Esc]</button>
+    </div>
+  </div>
+
+  <div id="inventory-overlay" class="hidden">
+    <div class="inv-card">
+      <div class="inv-header">
+        <div>
+          <h2>ADVENTURER JOURNAL &amp; FORGE</h2>
+          <span id="inv-gold">Gold: 0</span>
+          <span id="inv-save-status">Not saved yet</span>
+        </div>
+        <button id="inv-close-btn" type="button" class="dlg-btn">Close [I]</button>
+      </div>
+
+      <div class="inv-grid">
+        <div class="inv-section">
+          <h3>COLLECTABLE MATERIALS</h3>
+          <div id="inv-materials-list" class="inv-list"></div>
+
+          <h3 class="mt-gap">WEAPON UPGRADES</h3>
+          <div id="inv-upgrades-list" class="inv-list"></div>
+        </div>
+
+        <div class="inv-section">
+          <h3>QUESTS (<span id="inv-quest-summary">0 / 5</span>)</h3>
+          <div id="inv-quests-list" class="inv-list"></div>
+        </div>
+      </div>
+
+      <div class="inv-footer">
+        <button id="save-game-btn" type="button" class="dlg-btn primary">Save Game [P]</button>
+        <button id="load-game-btn" type="button" class="dlg-btn">Load Game [L]</button>
+        <button id="clear-save-btn" type="button" class="dlg-btn danger">Clear Save</button>
+        <button id="advance-time-btn" type="button" class="dlg-btn">Advance Time +3h [O]</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="gameover-overlay" class="hidden">
+    <div class="gameover-card">
+      <h1>YOU HAVE FALLEN</h1>
+      <p>Your spirit faded among the ancient ruins.</p>
+      <button id="restart-btn" type="button">Restart Adventure [R]</button>
+    </div>
+  </div>
+
+  <!-- =======================================================================
+       5C. BOSS BAR, START MENU, PAUSE MENU & ENDING SCREEN (PHASE 10)
+       ======================================================================= -->
+  <div id="boss-hud" class="hidden">
+    <div class="boss-title" id="boss-name-label">MALAKOR, IRON SOVEREIGN</div>
+    <div class="boss-bar-track">
+      <div id="boss-health-fill" style="width: 100%;"></div>
+    </div>
+    <div class="boss-hp-text" id="boss-hp-text">480 / 480</div>
+  </div>
+
+  <div id="start-overlay">
+    <div class="menu-card start-card">
+      <div class="menu-eyebrow">ANCIENT FANTASY ACTION ADVENTURE</div>
+      <h1>AETHELGARD</h1>
+      <p class="menu-subtitle">
+        Roam five ancient lands, forge mythic weapons, soar on the Wooden Bird, and overthrow the Iron Sovereign in the northern Fortified City.
+      </p>
+      <div class="menu-actions">
+        <button id="start-new-btn" type="button" class="dlg-btn primary">Start New Adventure</button>
+        <button id="start-continue-btn" type="button" class="dlg-btn hidden">Continue Saved Game</button>
+        <button id="start-controls-btn" type="button" class="dlg-btn">Toggle Controls [H]</button>
+      </div>
+      <div class="gfx-bar">
+        <span class="gfx-label">GRAPHICS:</span>
+        <button type="button" class="gfx-btn" data-gfx="low">Low</button>
+        <button type="button" class="gfx-btn active" data-gfx="medium">Medium</button>
+        <button type="button" class="gfx-btn" data-gfx="high">High</button>
+        <button type="button" id="start-sound-btn" class="gfx-btn active">Sound: ON</button>
+      </div>
+      <div id="start-account-bar" class="account-bar"></div>
+    </div>
+  </div>
+
+  <div id="pause-overlay" class="hidden">
+    <div class="menu-card">
+      <h2>GAME PAUSED</h2>
+      <p id="pause-story-summary" class="menu-subtitle"></p>
+      <div class="menu-actions">
+        <button id="pause-resume-btn" type="button" class="dlg-btn primary">Resume Adventure [B]</button>
+        <button id="pause-journal-btn" type="button" class="dlg-btn">Journal &amp; Upgrades [I]</button>
+        <button id="pause-save-btn" type="button" class="dlg-btn">Save Game [P]</button>
+        <button id="pause-load-btn" type="button" class="dlg-btn">Load Saved Game [L]</button>
+        <button id="pause-title-btn" type="button" class="dlg-btn danger">Return to Start Menu</button>
+      </div>
+      <div class="gfx-bar">
+        <span class="gfx-label">GRAPHICS:</span>
+        <button type="button" class="gfx-btn" data-gfx="low">Low</button>
+        <button type="button" class="gfx-btn active" data-gfx="medium">Medium</button>
+        <button type="button" class="gfx-btn" data-gfx="high">High</button>
+        <button type="button" id="pause-sound-btn" class="gfx-btn active">Sound: ON</button>
+      </div>
+      <div id="pause-account-bar" class="account-bar"></div>
+    </div>
+  </div>
+
+  <div id="ending-overlay" class="hidden">
+    <div class="menu-card ending-card">
+      <div class="menu-eyebrow">MAIN STORY COMPLETE</div>
+      <h1>THE SOVEREIGN HAS FALLEN</h1>
+      <p class="menu-subtitle">
+        With Malakor defeated inside the Fortified City, sunlight breaks cleanly over the courtyard, village, forest, dunes, and peaks of Aethelgard.
+      </p>
+      <div id="ending-stats" class="ending-stats"></div>
+      <div class="menu-actions">
+        <button id="ending-explore-btn" type="button" class="dlg-btn primary">Keep Exploring World</button>
+        <button id="ending-restart-btn" type="button" class="dlg-btn">Play Again (New Adventure)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =======================================================================
+       6. CAMERA LOCK PROMPT
+       ======================================================================= -->
+  <div id="pointer-prompt">
+    Click anywhere on the world to lock mouse camera (or click &amp; drag)
+  </div>
+
+  <!-- =======================================================================
+       7. SCRIPTS (CDN THREE.JS + MODULAR CLIENT CODE)
+       ======================================================================= -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>

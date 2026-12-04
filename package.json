@@ -1,0 +1,19 @@
+{
+  "name": "aethelgard-adventure",
+  "version": "1.0.0",
+  "description": "3D third-person ancient fantasy action-adventure game served with Node.js and Express",
+  "main": "server/index.js",
+  "type": "module",
+  "scripts": {
+    "start": "node server/index.js"
+  },
+  "dependencies": {
+    "bcrypt": "^6.0.0",
+    "connect-mongo": "^6.0.0",
+    "dotenv": "^18.0.10",
+    "express": "^4.21.2",
+    "express-rate-limit": "^8.7.5",
+    "express-session": "^1.19.0",
+    "mongoose": "^9.13.2"
+  }
+}

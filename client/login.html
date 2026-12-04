@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Log In — Aethelgard</title>
+  <link rel="stylesheet" href="/auth.css" />
+</head>
+<body data-auth-page="login">
+  <main class="auth-shell">
+    <section class="auth-card">
+      <div class="auth-eyebrow">AETHELGARD ACCOUNT</div>
+      <h1>Welcome Back, Traveler</h1>
+      <p class="auth-subtitle">
+        Sign in with your username or email. Repeated failed attempts are rate-limited for account safety.
+      </p>
+
+      <div id="auth-banner" class="auth-banner hidden" role="alert"></div>
+
+      <form id="login-form" novalidate>
+        <div class="form-group">
+          <label for="identifier">Username or Email</label>
+          <input
+            id="identifier"
+            name="identifier"
+            type="text"
+            autocomplete="username"
+            minlength="3"
+            maxlength="120"
+            placeholder="WardenLyra or hero@example.com"
+            required
+          />
+        </div>
+
+        <div class="form-group">
+          <label for="password">Password</label>
+          <input
+            id="password"
+            name="password"
+            type="password"
+            autocomplete="current-password"
+            maxlength="128"
+            required
+          />
+        </div>
+
+        <div class="btn-stack">
+          <button id="login-submit-btn" type="submit" class="btn primary">Log In</button>
+          <a href="/" class="btn">Back to Game</a>
+        </div>
+      </form>
+
+      <div class="auth-footer">
+        <span>Need a new hero account? <a href="/register">Register</a></span>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="/js/authPage.js"></script>
+</body>
+</html>

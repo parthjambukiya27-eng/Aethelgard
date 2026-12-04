@@ -1,0 +1,863 @@
+// ============================================================================
+// HUD, COMPASS, MINIMAP & INPUT HANDLERS
+// ============================================================================
+import { CONFIG, MATERIAL_INFO, WORLD_REGIONS, WEAPON_STATS, COMPASS_CARDINALS } from "./config.js";
+import { gameState, keys, inputState, camState, refs, STORY_CHAPTERS, QUEST_DEFINITIONS } from "./state.js";
+import { SoundFX } from "./audio.js";
+import { getTerrainHeight, getRegionWeights, getRegionAt, advanceTimeOfDay, smoothstep } from "./world.js";
+import { setActiveWeapon, tryJump, tryDodgeRoll, handlePrimaryAttack, handleSecondaryAttack, tryAttack, tryThrowSpear, isModalOpen, restartGame, getWeaponStatsSummary } from "./player.js";
+import { whistleForHorse, tryMountOrDismount, getChariotDriverPosition } from "./mounts.js";
+import { getNearestVillager, tryTalkToNearestVillager, closeDialogue, handleDialoguePrimaryOrClose, toggleInventoryModal, saveGameToStorage, loadGameFromStorage, togglePauseMenu } from "./worldLife.js";
+
+export const hudRefs = {
+  healthFill: document.getElementById("health-fill"),
+  healthValue: document.getElementById("health-value"),
+  staminaFill: document.getElementById("stamina-fill"),
+  staminaValue: document.getElementById("stamina-value"),
+  staminaTrack: document.getElementById("stamina-track"),
+  slotSword: document.getElementById("slot-sword"),
+  slotBow: document.getElementById("slot-bow"),
+  slotSpear: document.getElementById("slot-spear"),
+  slotDual: document.getElementById("slot-dualswords"),
+  weaponStats: document.getElementById("weapon-stats"),
+  arrowRow: document.getElementById("arrow-row"),
+  ammoLabel: document.getElementById("ammo-label"),
+  arrowValue: document.getElementById("arrow-value"),
+  bowReticle: document.getElementById("bow-reticle"),
+  crystalSight: document.getElementById("crystal-sight"),
+  mountPrompt: document.getElementById("mount-prompt"),
+  birdFuelRow: document.getElementById("bird-fuel-row"),
+  birdFuelFill: document.getElementById("bird-fuel-fill"),
+  birdFuelValue: document.getElementById("bird-fuel-value"),
+  compassTrack: document.getElementById("compass-track"),
+  regionBadge: document.getElementById("region-badge"),
+  timeBadge: document.getElementById("time-badge"),
+  qtCount: document.getElementById("qt-count"),
+  qtBody: document.getElementById("qt-body"),
+  talkPrompt: document.getElementById("talk-prompt"),
+  dialogueBox: document.getElementById("dialogue-box"),
+  dlgSpeaker: document.getElementById("dlg-speaker"),
+  dlgRole: document.getElementById("dlg-role"),
+  dlgText: document.getElementById("dlg-text"),
+  dlgQuestBox: document.getElementById("dlg-quest-box"),
+  dlgQuestTitle: document.getElementById("dlg-quest-title"),
+  dlgQuestDesc: document.getElementById("dlg-quest-desc"),
+  dlgActionBtn: document.getElementById("dlg-action-btn"),
+  dlgHealBtn: document.getElementById("dlg-heal-btn"),
+  dlgForgeBtn: document.getElementById("dlg-forge-btn"),
+  dlgCloseBtn: document.getElementById("dlg-close-btn"),
+  inventoryOverlay: document.getElementById("inventory-overlay"),
+  invGold: document.getElementById("inv-gold"),
+  invSaveStatus: document.getElementById("inv-save-status"),
+  invMaterialsList: document.getElementById("inv-materials-list"),
+  invUpgradesList: document.getElementById("inv-upgrades-list"),
+  invQuestsList: document.getElementById("inv-quests-list"),
+  invQuestSummary: document.getElementById("inv-quest-summary"),
+  invCloseBtn: document.getElementById("inv-close-btn"),
+  saveGameBtn: document.getElementById("save-game-btn"),
+  loadGameBtn: document.getElementById("load-game-btn"),
+  clearSaveBtn: document.getElementById("clear-save-btn"),
+  advanceTimeBtn: document.getElementById("advance-time-btn"),
+  storyChapterLabel: document.getElementById("story-chapter-label"),
+  storyObjectiveLabel: document.getElementById("story-objective-label"),
+  pauseMenuBtn: document.getElementById("pause-menu-btn"),
+  bossHud: document.getElementById("boss-hud"),
+  bossNameLabel: document.getElementById("boss-name-label"),
+  bossHealthFill: document.getElementById("boss-health-fill"),
+  bossHpText: document.getElementById("boss-hp-text"),
+  startOverlay: document.getElementById("start-overlay"),
+  startNewBtn: document.getElementById("start-new-btn"),
+  startContinueBtn: document.getElementById("start-continue-btn"),
+  startControlsBtn: document.getElementById("start-controls-btn"),
+  pauseOverlay: document.getElementById("pause-overlay"),
+  pauseStorySummary: document.getElementById("pause-story-summary"),
+  pauseResumeBtn: document.getElementById("pause-resume-btn"),
+  pauseJournalBtn: document.getElementById("pause-journal-btn"),
+  pauseSaveBtn: document.getElementById("pause-save-btn"),
+  pauseLoadBtn: document.getElementById("pause-load-btn"),
+  pauseTitleBtn: document.getElementById("pause-title-btn"),
+  endingOverlay: document.getElementById("ending-overlay"),
+  endingStats: document.getElementById("ending-stats"),
+  endingExploreBtn: document.getElementById("ending-explore-btn"),
+  endingRestartBtn: document.getElementById("ending-restart-btn"),
+  minimapCanvas: document.getElementById("minimap-canvas"),
+  minimapCoords: document.getElementById("minimap-coords"),
+  minimapMode: document.getElementById("minimap-mode"),
+  stateBadge: document.getElementById("state-badge"),
+  damageFlash: document.getElementById("damage-flash")
+};
+
+export function wrapAnglePI(a) {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+export function initCompass() {
+  if (!hudRefs.compassTrack) return;
+  hudRefs.compassTrack.innerHTML = "";
+  refs.compassPips = [];
+
+  COMPASS_CARDINALS.forEach(function (c) {
+    const el = document.createElement("span");
+    el.className = "compass-mark" + (c.north ? " north" : "");
+    el.textContent = c.label;
+    hudRefs.compassTrack.appendChild(el);
+    refs.compassPips.push({ kind: "cardinal", angle: c.angle, el: el });
+  });
+
+  WORLD_REGIONS.forEach(function (reg) {
+    const el = document.createElement("span");
+    el.className = "compass-pip";
+    el.style.color = reg.color;
+    el.textContent = "◆ " + reg.short;
+    hudRefs.compassTrack.appendChild(el);
+    refs.compassPips.push({ kind: "region", region: reg, el: el });
+  });
+}
+
+export function updateCompass() {
+  if (!hudRefs.compassTrack || refs.compassPips.length === 0 || !refs.playerGroup) return;
+  const px = refs.playerGroup.position.x;
+  const pz = refs.playerGroup.position.z;
+  const heading = Math.atan2(-Math.sin(camState.yaw), -Math.cos(camState.yaw));
+  const halfW = 160;
+  const pxPerRad = 175;
+
+  for (let i = 0; i < refs.compassPips.length; i++) {
+    const item = refs.compassPips[i];
+    let targetAngle = item.angle;
+    let skip = false;
+
+    if (item.kind === "region") {
+      const dx = item.region.x - px;
+      const dz = item.region.z - pz;
+      const dist = Math.hypot(dx, dz);
+      if (dist < 14) {
+        skip = true;
+      } else {
+        targetAngle = Math.atan2(dx, -dz);
+      }
+    }
+
+    if (skip) {
+      item.el.style.display = "none";
+      continue;
+    }
+
+    const rel = wrapAnglePI(targetAngle - heading);
+    const xPos = halfW + rel * pxPerRad;
+    if (xPos < 10 || xPos > 310) {
+      item.el.style.display = "none";
+    } else {
+      item.el.style.display = "block";
+      item.el.style.left = xPos.toFixed(1) + "px";
+    }
+  }
+
+  if (hudRefs.regionBadge) {
+    hudRefs.regionBadge.textContent = getRegionAt(px, pz);
+  }
+}
+
+export function initMinimapBackground() {
+  const size = 220;
+  const worldSpan = CONFIG.worldHalfSize * 2;
+  const off = document.createElement("canvas");
+  off.width = size;
+  off.height = size;
+  const ctx = off.getContext("2d");
+  const img = ctx.createImageData(size, size);
+  const data = img.data;
+
+  for (let py = 0; py < size; py++) {
+    const wz = (py / size - 0.5) * worldSpan;
+    for (let px = 0; px < size; px++) {
+      const wx = (px / size - 0.5) * worldSpan;
+      const h = getTerrainHeight(wx, wz);
+      const w = getRegionWeights(wx, wz);
+
+      let r = 68;
+      let g = 112;
+      let b = 56;
+
+      if (w.village > 0.01) {
+        r += (104 - r) * w.village * 0.7;
+        g += (156 - g) * w.village * 0.7;
+        b += (68 - b) * w.village * 0.7;
+      }
+      if (w.forest > 0.01) {
+        r += (42 - r) * w.forest * 0.85;
+        g += (86 - g) * w.forest * 0.85;
+        b += (40 - b) * w.forest * 0.85;
+      }
+      if (w.desert > 0.01) {
+        r += (216 - r) * Math.min(1, w.desert * 1.15);
+        g += (178 - g) * Math.min(1, w.desert * 1.15);
+        b += (96 - b) * Math.min(1, w.desert * 1.15);
+      }
+      if (w.city > 0.01) {
+        r += (148 - r) * Math.min(1, w.city * 1.05);
+        g += (142 - g) * Math.min(1, w.city * 1.05);
+        b += (130 - b) * Math.min(1, w.city * 1.05);
+      }
+      if (w.mountains > 0.1 || h > 11) {
+        const rockT = smoothstep(5.5, 13.0, h);
+        const snowT = smoothstep(13.5, 21.5, h);
+        r = r + (116 - r) * rockT + (235 - r) * snowT;
+        g = g + (114 - g) * rockT + (242 - g) * snowT;
+        b = b + (118 - b) * rockT + (248 - b) * snowT;
+      }
+
+      const shade = Math.max(0.76, Math.min(1.18, 0.92 + h * 0.014));
+      const idx = (py * size + px) * 4;
+      data[idx] = Math.min(255, Math.max(0, r * shade));
+      data[idx + 1] = Math.min(255, Math.max(0, g * shade));
+      data[idx + 2] = Math.min(255, Math.max(0, b * shade));
+      data[idx + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  function toBg(wx, wz) {
+    return {
+      x: (wx / worldSpan + 0.5) * size,
+      y: (wz / worldSpan + 0.5) * size
+    };
+  }
+
+  // Faint ancient roads radiating from central courtyard
+  ctx.strokeStyle = "rgba(182, 160, 114, 0.7)";
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  const c0 = toBg(0, 0);
+  [[0, -104], [-95, 85], [-105, -85], [95, 78]].forEach(function (pt) {
+    const p = toBg(pt[0], pt[1]);
+    ctx.moveTo(c0.x, c0.y);
+    ctx.lineTo(p.x, p.y);
+  });
+  ctx.stroke();
+
+  // Desert Oasis pond
+  const oasis = toBg(82, 68);
+  ctx.fillStyle = "#2ba8b8";
+  ctx.beginPath();
+  ctx.arc(oasis.x, oasis.y, 4.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Fortified City outline
+  const cityTopLeft = toBg(-36, -166);
+  ctx.strokeStyle = "#ded7c8";
+  ctx.lineWidth = 2;
+  ctx.strokeRect(cityTopLeft.x, cityTopLeft.y, (72 / worldSpan) * size, (62 / worldSpan) * size);
+
+  refs.minimapBgCanvas = off;
+}
+
+export function updateMinimap() {
+  const canvas = hudRefs.minimapCanvas;
+  if (!canvas || !refs.playerGroup) return;
+  const ctx = canvas.getContext("2d");
+  const w = canvas.width;
+  const h = canvas.height;
+  const cx = w / 2;
+  const cy = h / 2;
+  const radius = w * 0.49;
+
+  const px = refs.playerGroup.position.x;
+  const pz = refs.playerGroup.position.z;
+  const worldSpan = CONFIG.worldHalfSize * 2;
+  const isWorld = gameState.minimapWorldMode;
+  const scale = isWorld ? (radius * 1.92) / worldSpan : radius / 90;
+
+  function worldToMap(wx, wz) {
+    if (isWorld) {
+      return { x: cx + wx * scale, y: cy + wz * scale };
+    }
+    return { x: cx + (wx - px) * scale, y: cy + (wz - pz) * scale };
+  }
+
+  ctx.clearRect(0, 0, w, h);
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, 0, Math.PI * 2);
+  ctx.clip();
+
+  ctx.fillStyle = "#1d2219";
+  ctx.fillRect(0, 0, w, h);
+
+  if (refs.minimapBgCanvas) {
+    const topLeft = worldToMap(-CONFIG.worldHalfSize, -CONFIG.worldHalfSize);
+    const drawSpan = worldSpan * scale;
+    ctx.drawImage(refs.minimapBgCanvas, topLeft.x, topLeft.y, drawSpan, drawSpan);
+  }
+
+  // Playable valley border ring
+  const centerPt = worldToMap(0, 0);
+  ctx.strokeStyle = "rgba(255, 220, 145, 0.35)";
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.arc(centerPt.x, centerPt.y, CONFIG.playableRadius * scale, 0, Math.PI * 2);
+  ctx.stroke();
+
+  // Region labels
+  ctx.font = "bold 8px Segoe UI, sans-serif";
+  ctx.textAlign = "center";
+  WORLD_REGIONS.forEach(function (reg) {
+    const pt = worldToMap(reg.x, reg.z);
+    if (Math.hypot(pt.x - cx, pt.y - cy) <= radius + 12) {
+      ctx.fillStyle = reg.color;
+      ctx.fillRect(pt.x - 2, pt.y - 2, 4, 4);
+      ctx.fillStyle = "rgba(15, 13, 10, 0.8)";
+      ctx.fillText(reg.short, pt.x + 1, pt.y - 4);
+      ctx.fillStyle = reg.color;
+      ctx.fillText(reg.short, pt.x, pt.y - 5);
+    }
+  });
+
+  // Active Fuel Crystals & Collectable Materials
+  for (let i = 0; i < refs.fuelCrystals.length; i++) {
+    const fc = refs.fuelCrystals[i];
+    if (!fc.active) continue;
+    const pt = worldToMap(fc.group.position.x, fc.group.position.z);
+    if (Math.hypot(pt.x - cx, pt.y - cy) > radius) continue;
+    ctx.fillStyle = "#6ef7ff";
+    ctx.fillRect(pt.x - 1.5, pt.y - 1.5, 3, 3);
+  }
+
+  for (let i = 0; i < refs.collectables.length; i++) {
+    const colItem = refs.collectables[i];
+    if (!colItem.active) continue;
+    const pt = worldToMap(colItem.group.position.x, colItem.group.position.z);
+    if (Math.hypot(pt.x - cx, pt.y - cy) > radius) continue;
+    ctx.fillStyle = MATERIAL_INFO[colItem.type].color;
+    ctx.fillRect(pt.x - 1.2, pt.y - 1.2, 2.4, 2.4);
+  }
+
+  // Friendly Villagers
+  for (let i = 0; i < refs.villagers.length; i++) {
+    const v = refs.villagers[i];
+    const pt = worldToMap(v.group.position.x, v.group.position.z);
+    if (Math.hypot(pt.x - cx, pt.y - cy) > radius) continue;
+    ctx.fillStyle = "#7dff9b";
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Mount markers (Horse, Chariot, Wooden Bird)
+  function drawMountDot(grp, color) {
+    if (!grp) return;
+    const pt = worldToMap(grp.position.x, grp.position.z);
+    if (Math.hypot(pt.x - cx, pt.y - cy) > radius) return;
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#111";
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+  drawMountDot(refs.horseGroup, "#f2c14e");
+  drawMountDot(refs.chariotGroup, "#e88a38");
+  drawMountDot(refs.birdGroup, "#5ad9ff");
+
+  // Nearby live enemies
+  for (let i = 0; i < refs.enemies.length; i++) {
+    const en = refs.enemies[i];
+    if (en.state === "DEAD") continue;
+    const pt = worldToMap(en.group.position.x, en.group.position.z);
+    if (Math.hypot(pt.x - cx, pt.y - cy) > radius) continue;
+    ctx.fillStyle = "#ff453a";
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Player directional arrow
+  const playerPt = worldToMap(px, pz);
+  const heading = Math.atan2(-Math.sin(camState.yaw), -Math.cos(camState.yaw));
+  ctx.save();
+  ctx.translate(playerPt.x, playerPt.y);
+  ctx.rotate(heading);
+  ctx.fillStyle = "#fff5cc";
+  ctx.strokeStyle = "#1a140c";
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.moveTo(0, -6.5);
+  ctx.lineTo(-4.2, 4.5);
+  ctx.lineTo(0, 2.2);
+  ctx.lineTo(4.2, 4.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  ctx.restore();
+
+  if (hudRefs.minimapCoords) {
+    hudRefs.minimapCoords.textContent = Math.round(px) + ", " + Math.round(-pz);
+  }
+  if (hudRefs.minimapMode) {
+    hudRefs.minimapMode.textContent = isWorld ? "WORLD [M]" : "LOCAL [M]";
+  }
+}
+
+export const _projVec = new THREE.Vector3();
+
+export function updateHUD() {
+  const hpPct = Math.max(0, Math.min(100, (gameState.health / CONFIG.maxHealth) * 100));
+  const stamPct = Math.max(0, Math.min(100, (gameState.stamina / CONFIG.maxStamina) * 100));
+
+  if (hudRefs.healthFill) hudRefs.healthFill.style.width = hpPct.toFixed(1) + "%";
+  if (hudRefs.healthValue) {
+    hudRefs.healthValue.textContent = Math.round(gameState.health) + " / " + CONFIG.maxHealth;
+  }
+
+  if (hudRefs.staminaFill) hudRefs.staminaFill.style.width = stamPct.toFixed(1) + "%";
+  if (hudRefs.staminaValue) {
+    hudRefs.staminaValue.textContent = Math.round(gameState.stamina) + " / " + CONFIG.maxStamina;
+  }
+
+  if (hudRefs.staminaTrack) {
+    hudRefs.staminaTrack.classList.toggle("low-flash", gameState.lowStaminaFlashTimer > 0);
+  }
+
+  if (hudRefs.slotSword) hudRefs.slotSword.classList.toggle("active", gameState.weapon === "sword");
+  if (hudRefs.slotBow) hudRefs.slotBow.classList.toggle("active", gameState.weapon === "bow");
+  if (hudRefs.slotSpear) hudRefs.slotSpear.classList.toggle("active", gameState.weapon === "spear");
+  if (hudRefs.slotDual) hudRefs.slotDual.classList.toggle("active", gameState.weapon === "dualswords");
+
+  if (hudRefs.weaponStats && WEAPON_STATS[gameState.weapon]) {
+    hudRefs.weaponStats.textContent = getWeaponStatsSummary(gameState.weapon);
+  }
+
+  if (hudRefs.ammoLabel && hudRefs.arrowValue && hudRefs.arrowRow) {
+    if (gameState.weapon === "spear") {
+      hudRefs.ammoLabel.textContent = "SPEAR";
+      hudRefs.arrowValue.textContent = gameState.hasSpear ? "IN HAND" : "ON GROUND";
+      hudRefs.arrowRow.classList.toggle("low-flash", !gameState.hasSpear);
+    } else if (gameState.weapon === "dualswords") {
+      hudRefs.ammoLabel.textContent = "STYLE";
+      hudRefs.arrowValue.textContent = "COMBO x3 / SPIN";
+      hudRefs.arrowRow.classList.remove("low-flash");
+    } else {
+      hudRefs.ammoLabel.textContent = "ARROWS";
+      hudRefs.arrowValue.textContent = gameState.arrows + " / " + CONFIG.maxArrows;
+      hudRefs.arrowRow.classList.toggle("low-flash", gameState.lowArrowFlashTimer > 0 || gameState.arrows === 0);
+    }
+  }
+
+  if (hudRefs.bowReticle) {
+    hudRefs.bowReticle.classList.toggle("hidden", !gameState.isAiming || gameState.isDead);
+  }
+  if (hudRefs.crystalSight) {
+    hudRefs.crystalSight.classList.toggle("hidden", !gameState.isCrystalSight || gameState.isDead);
+  }
+
+  if (hudRefs.birdFuelRow) {
+    const showFuel = gameState.isOnBird || gameState.birdFuelShowTimer > 0;
+    hudRefs.birdFuelRow.classList.toggle("hidden", !showFuel);
+    if (showFuel) {
+      const fuelPct = Math.max(0, Math.min(100, (gameState.birdFuel / CONFIG.birdMaxFuel) * 100));
+      if (hudRefs.birdFuelFill) hudRefs.birdFuelFill.style.width = fuelPct.toFixed(1) + "%";
+      if (hudRefs.birdFuelValue) {
+        hudRefs.birdFuelValue.textContent = Math.round(gameState.birdFuel) + " / " + CONFIG.birdMaxFuel;
+      }
+    }
+  }
+
+  if (hudRefs.mountPrompt && refs.horseGroup) {
+    if (gameState.isDead) {
+      hudRefs.mountPrompt.classList.add("hidden");
+    } else if (gameState.isOnBird) {
+      if (refs.birdState && refs.birdState.isFlying) {
+        hudRefs.mountPrompt.textContent = "Flying • [Space] Climb • Release Glide • [C] Descend • [2] Shoot Arrows";
+      } else {
+        hudRefs.mountPrompt.textContent = "Wooden Bird • [Space] Take Off • [G] Dismount • Collect Cyan Crystals for Fuel";
+      }
+      hudRefs.mountPrompt.classList.remove("hidden");
+    } else if (gameState.isInChariot) {
+      hudRefs.mountPrompt.textContent = "Chariot • [W/S] Drive • [A/D] Wide Turn • [Shift] Charge • [2] Shoot Arrows • [G] Dismount";
+      hudRefs.mountPrompt.classList.remove("hidden");
+    } else if (gameState.isMounted) {
+      hudRefs.mountPrompt.textContent = "Mounted • [G] Dismount • [Shift] Gallop • [Space] Jump";
+      hudRefs.mountPrompt.classList.remove("hidden");
+    } else {
+      const horseDist = Math.hypot(
+        refs.playerGroup.position.x - refs.horseGroup.position.x,
+        refs.playerGroup.position.z - refs.horseGroup.position.z
+      );
+      let chariotDist = Infinity;
+      if (refs.chariotGroup) {
+        const cPos = getChariotDriverPosition();
+        chariotDist = Math.hypot(refs.playerGroup.position.x - cPos.x, refs.playerGroup.position.z - cPos.z);
+      }
+      const birdDist = refs.birdGroup ? Math.hypot(
+        refs.playerGroup.position.x - refs.birdGroup.position.x,
+        refs.playerGroup.position.z - refs.birdGroup.position.z
+      ) : Infinity;
+
+      if (birdDist <= 4.0 && birdDist <= horseDist && birdDist <= chariotDist) {
+        hudRefs.mountPrompt.textContent = "Press [G] to Mount Flying Wooden Bird";
+        hudRefs.mountPrompt.classList.remove("hidden");
+      } else if (chariotDist <= 4.0 && (chariotDist <= horseDist || horseDist > 3.8)) {
+        hudRefs.mountPrompt.textContent = "Press [G] to Board Two-Horse Chariot";
+        hudRefs.mountPrompt.classList.remove("hidden");
+      } else if (horseDist <= 3.8) {
+        hudRefs.mountPrompt.textContent = "Press [G] to Mount Horse";
+        hudRefs.mountPrompt.classList.remove("hidden");
+      } else {
+        hudRefs.mountPrompt.classList.add("hidden");
+      }
+    }
+  }
+
+  if (hudRefs.stateBadge) {
+    hudRefs.stateBadge.textContent = gameState.actionLabel;
+  }
+
+  if (hudRefs.damageFlash) {
+    hudRefs.damageFlash.classList.toggle("active", gameState.damageFlashTimer > 0);
+  }
+
+  // Day/Night clock badge
+  if (hudRefs.timeBadge) {
+    const totalMins = Math.floor(gameState.timeOfDay * 24 * 60);
+    const hh = Math.floor(totalMins / 60) % 24;
+    const mm = totalMins % 60;
+    const pad = function (n) { return n < 10 ? "0" + n : "" + n; };
+    const phaseName = (hh >= 6 && hh < 18) ? "DAY" : ((hh >= 18 && hh < 20) ? "DUSK" : ((hh >= 5 && hh < 6) ? "DAWN" : "NIGHT"));
+    hudRefs.timeBadge.textContent = phaseName + " " + pad(hh) + ":" + pad(mm);
+    hudRefs.timeBadge.style.color = phaseName === "NIGHT" ? "#a6c8ff" : (phaseName === "DUSK" || phaseName === "DAWN" ? "#ffb980" : "#ffe7a3");
+  }
+
+  // Compact Quest Tracker
+  if (hudRefs.qtCount && hudRefs.qtBody) {
+    let completedCount = 0;
+    const lines = [];
+    for (let i = 0; i < QUEST_DEFINITIONS.length; i++) {
+      const q = QUEST_DEFINITIONS[i];
+      const st = gameState.quests[q.id];
+      if (st === "completed") {
+        completedCount++;
+      } else if (st === "active") {
+        const prog = q.checkProgress();
+        const ready = prog >= q.target;
+        lines.push("• " + q.title + ": " + (ready ? "Ready! Talk to NPC" : (prog + "/" + q.target)));
+      }
+    }
+    hudRefs.qtCount.textContent = completedCount + " / " + QUEST_DEFINITIONS.length;
+    if (lines.length > 0) {
+      hudRefs.qtBody.textContent = lines.slice(0, 2).join("  |  ");
+    } else if (completedCount >= QUEST_DEFINITIONS.length) {
+      hudRefs.qtBody.textContent = "All 5 Quests Completed! Press [I] for Journal.";
+    } else {
+      hudRefs.qtBody.textContent = "Talk [T] to Hunter Lyra or visit Sunlit Village (SW).";
+    }
+  }
+
+  // 3-Part Main Story Tracker
+  if (hudRefs.storyChapterLabel && hudRefs.storyObjectiveLabel) {
+    const ch = STORY_CHAPTERS[gameState.storyPart] || STORY_CHAPTERS[1];
+    hudRefs.storyChapterLabel.textContent = ch.label;
+    hudRefs.storyObjectiveLabel.textContent = ch.getObjective();
+  }
+
+  // Boss Health Bar when inside / near Fortified City
+  if (hudRefs.bossHud) {
+    let bossEn = null;
+    for (let i = 0; i < refs.enemies.length; i++) {
+      if (refs.enemies[i].isBoss) { bossEn = refs.enemies[i]; break; }
+    }
+    const bossDist = bossEn && refs.playerGroup ? bossEn.group.position.distanceTo(refs.playerGroup.position) : Infinity;
+    const showBoss = bossEn && bossEn.state !== "DEAD" && bossDist <= 65 && gameState.screenMode === "playing" && !gameState.isDead;
+    hudRefs.bossHud.classList.toggle("hidden", !showBoss);
+    if (showBoss) {
+      const bPct = Math.max(0, Math.min(100, (bossEn.health / bossEn.maxHealth) * 100));
+      if (hudRefs.bossNameLabel) hudRefs.bossNameLabel.textContent = bossEn.name.toUpperCase();
+      if (hudRefs.bossHealthFill) hudRefs.bossHealthFill.style.width = bPct.toFixed(1) + "%";
+      if (hudRefs.bossHpText) hudRefs.bossHpText.textContent = Math.ceil(bossEn.health) + " / " + bossEn.maxHealth;
+    }
+  }
+
+  // Talk prompt when near a villager
+  if (hudRefs.talkPrompt) {
+    const nearNpc = (!gameState.isDead && !isModalOpen()) ? getNearestVillager() : null;
+    if (nearNpc) {
+      hudRefs.talkPrompt.textContent = "Press [T] to Talk to " + nearNpc.name + " (" + nearNpc.role + ")";
+      hudRefs.talkPrompt.classList.remove("hidden");
+    } else {
+      hudRefs.talkPrompt.classList.add("hidden");
+    }
+  }
+
+  updateCompass();
+  if (refs.minimapTimer <= 0) {
+    refs.minimapTimer = 0.05; // ~20 FPS minimap redraws keep HUD crisp & fast
+    updateMinimap();
+  }
+
+  const pointerPrompt = document.getElementById("pointer-prompt");
+  if (pointerPrompt) {
+    pointerPrompt.classList.toggle("hidden", camState.pointerLocked || isModalOpen());
+  }
+
+  // Project each enemy's overhead health bar into 2D screen space
+  for (let i = 0; i < refs.enemies.length; i++) {
+    const en = refs.enemies[i];
+    if (!en.hud) continue;
+
+    const dist = en.group.position.distanceTo(refs.playerGroup.position);
+    const shouldShow = en.state !== "DEAD" && dist < 44;
+
+    if (!shouldShow) {
+      en.hud.wrapper.classList.add("hidden");
+      continue;
+    }
+
+    _projVec.set(
+      en.group.position.x,
+      en.group.position.y + en.height + 0.45,
+      en.group.position.z
+    );
+    _projVec.project(refs.camera);
+
+    if (_projVec.z > 1) {
+      en.hud.wrapper.classList.add("hidden");
+    } else {
+      const sx = (_projVec.x * 0.5 + 0.5) * window.innerWidth;
+      const sy = (-_projVec.y * 0.5 + 0.5) * window.innerHeight;
+      en.hud.wrapper.style.left = sx.toFixed(1) + "px";
+      en.hud.wrapper.style.top = sy.toFixed(1) + "px";
+      en.hud.wrapper.classList.remove("hidden");
+
+      const ePct = Math.max(0, Math.min(100, (en.health / en.maxHealth) * 100));
+      en.hud.fill.style.width = ePct.toFixed(1) + "%";
+      if (en.alertTimer > 0) en.hud.alertEl.textContent = "!";
+      else if (en.state === "ATTACK_WINDUP") en.hud.alertEl.textContent = "!!";
+      else en.hud.alertEl.textContent = "";
+    }
+  }
+}
+
+
+export function setupInputAndCamera() {
+  const canvas = refs.renderer.domElement;
+  const promptEl = document.getElementById("pointer-prompt");
+  const controlsList = document.getElementById("controls-list");
+  const toggleBtn = document.getElementById("toggle-controls-btn");
+  const restartBtn = document.getElementById("restart-btn");
+
+  function toggleControlsPanel() {
+    if (!controlsList || !toggleBtn) return;
+    const collapsed = controlsList.classList.toggle("collapsed");
+    toggleBtn.textContent = collapsed ? "Show [H]" : "Hide [H]";
+  }
+
+  if (toggleBtn) {
+    toggleBtn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      toggleControlsPanel();
+    });
+  }
+
+  if (restartBtn) {
+    restartBtn.addEventListener("click", function () {
+      restartGame();
+    });
+  }
+
+  window.addEventListener("keydown", function (e) {
+    const code = e.code;
+    keys[code] = true;
+
+    const allEnemiesDead = refs.enemies.length > 0 && refs.enemies.every(function (en) { return en.state === "DEAD"; });
+    if (code === "KeyR" && (gameState.isDead || allEnemiesDead) && gameState.screenMode === "playing") {
+      restartGame();
+      return;
+    }
+
+    if (code === "KeyH") {
+      toggleControlsPanel();
+      return;
+    }
+
+    if (code === "Escape") {
+      if (gameState.inventoryOpen) toggleInventoryModal(false);
+      else if (gameState.activeDialogueNpc) closeDialogue();
+      else if (gameState.screenMode === "playing" && !gameState.isDead) togglePauseMenu(true);
+      else if (gameState.screenMode === "paused") togglePauseMenu(false);
+      return;
+    }
+
+    if (code === "KeyB" && !gameState.isDead) {
+      if (gameState.screenMode === "playing" && !gameState.inventoryOpen && !gameState.activeDialogueNpc) {
+        togglePauseMenu(true);
+      } else if (gameState.screenMode === "paused") {
+        togglePauseMenu(false);
+      }
+      return;
+    }
+
+    if (gameState.screenMode !== "playing" || gameState.isDead) return;
+
+    if (code === "KeyI") {
+      SoundFX.unlock();
+      toggleInventoryModal();
+      return;
+    } else if (code === "KeyT") {
+      SoundFX.unlock();
+      if (gameState.activeDialogueNpc) handleDialoguePrimaryOrClose();
+      else if (!gameState.inventoryOpen) tryTalkToNearestVillager();
+      return;
+    } else if (code === "KeyP") {
+      SoundFX.uiClick();
+      saveGameToStorage();
+      return;
+    } else if (code === "KeyL") {
+      SoundFX.uiClick();
+      loadGameFromStorage(false);
+      return;
+    } else if (code === "KeyO") {
+      SoundFX.uiClick();
+      advanceTimeOfDay(3);
+      return;
+    }
+
+    SoundFX.unlock();
+
+    if (isModalOpen()) return;
+
+    if (code === "Digit1") {
+      setActiveWeapon("sword");
+    } else if (code === "Digit2") {
+      setActiveWeapon("bow");
+    } else if (code === "Digit3") {
+      setActiveWeapon("spear");
+    } else if (code === "Digit4") {
+      setActiveWeapon("dualswords");
+    } else if (code === "Space") {
+      e.preventDefault();
+      tryJump();
+    } else if (code === "KeyC") {
+      tryDodgeRoll();
+    } else if (code === "KeyG") {
+      tryMountOrDismount();
+    } else if (code === "KeyV") {
+      whistleForHorse();
+    } else if (code === "KeyJ") {
+      handlePrimaryAttack(false);
+    } else if (code === "KeyE") {
+      handleSecondaryAttack();
+    } else if (code === "KeyF") {
+      if (gameState.weapon === "spear") tryThrowSpear();
+      else if (gameState.weapon === "dualswords") tryAttack("spin");
+    } else if (code === "KeyQ") {
+      if (gameState.weapon === "bow") {
+        gameState.crystalToggle = !gameState.crystalToggle;
+      }
+    } else if (code === "KeyM") {
+      gameState.minimapWorldMode = !gameState.minimapWorldMode;
+    }
+  });
+
+  window.addEventListener("keyup", function (e) {
+    keys[e.code] = false;
+  });
+
+  window.addEventListener("blur", function () {
+    for (const k in keys) keys[k] = false;
+    inputState.rightMouseDown = false;
+    camState.isDragging = false;
+  });
+
+  // Pointer lock + drag fallback
+  canvas.addEventListener("click", function () {
+    if (gameState.isDead || isModalOpen()) return;
+    if (document.pointerLockElement !== canvas && canvas.requestPointerLock) {
+      try {
+        canvas.requestPointerLock();
+      } catch (_) {
+        // Drag fallback still works if pointer lock is unavailable
+      }
+    }
+  });
+
+  canvas.addEventListener("contextmenu", function (e) {
+    e.preventDefault();
+  });
+
+  canvas.addEventListener("mousedown", function (e) {
+    SoundFX.unlock();
+    if (gameState.isDead || isModalOpen()) return;
+    if (e.button === 2) {
+      e.preventDefault();
+      inputState.rightMouseDown = true;
+      if (gameState.weapon === "dualswords") {
+        tryAttack("spin");
+      }
+    } else if (e.button === 0) {
+      if (camState.pointerLocked) {
+        const isShift = Boolean(keys["ShiftLeft"] || keys["ShiftRight"]);
+        handlePrimaryAttack(isShift);
+      } else {
+        camState.isDragging = true;
+        camState.lastMouseX = e.clientX;
+        camState.lastMouseY = e.clientY;
+      }
+    }
+  });
+
+  window.addEventListener("mouseup", function (e) {
+    if (e.button === 2) {
+      if (inputState.rightMouseDown && gameState.weapon === "spear" && gameState.hasSpear && !gameState.isDead && !gameState.isRolling) {
+        tryThrowSpear();
+      }
+      inputState.rightMouseDown = false;
+      gameState.crystalToggle = false;
+    }
+    if (e.button === 0) camState.isDragging = false;
+  });
+
+  document.addEventListener("pointerlockchange", function () {
+    camState.pointerLocked = document.pointerLockElement === canvas;
+    if (promptEl) {
+      promptEl.classList.toggle("hidden", camState.pointerLocked);
+    }
+  });
+
+  window.addEventListener("mousemove", function (e) {
+    let dx = 0;
+    let dy = 0;
+
+    if (camState.pointerLocked) {
+      dx = e.movementX || 0;
+      dy = e.movementY || 0;
+    } else if (camState.isDragging) {
+      dx = e.clientX - camState.lastMouseX;
+      dy = e.clientY - camState.lastMouseY;
+      camState.lastMouseX = e.clientX;
+      camState.lastMouseY = e.clientY;
+    } else {
+      return;
+    }
+
+    const sensScale = gameState.isCrystalSight ? 0.45 : (gameState.isAiming ? 0.72 : 1.0);
+    camState.yaw -= dx * CONFIG.cameraSensitivity * sensScale;
+    camState.pitch += dy * CONFIG.cameraSensitivity * sensScale;
+    camState.pitch = Math.max(
+      CONFIG.cameraMinPitch,
+      Math.min(CONFIG.cameraMaxPitch, camState.pitch)
+    );
+  });
+
+  canvas.addEventListener("wheel", function (e) {
+    e.preventDefault();
+    camState.distance += e.deltaY * 0.006;
+    camState.distance = Math.max(
+      CONFIG.cameraMinDist,
+      Math.min(CONFIG.cameraMaxDist, camState.distance)
+    );
+  }, { passive: false });
+}

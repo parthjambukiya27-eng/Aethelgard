@@ -1,0 +1,127 @@
+// ============================================================================
+// AETHELGARD — EXPRESS WEB SERVER (/server/index.js)
+// Serves /client, connects MongoDB Atlas via Mongoose, and runs session auth.
+// ============================================================================
+import "dotenv/config";
+import crypto from "crypto";
+import path from "path";
+import { fileURLToPath } from "url";
+import express from "express";
+import session from "express-session";
+import MongoStore from "connect-mongo";
+import mongoose from "mongoose";
+import { connectToDatabase, getDatabaseStatus } from "./db.js";
+import authRouter, { SESSION_COOKIE_NAME } from "./routes/auth.js";
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
+const app = express();
+const PORT = Number(process.env.PORT) || 3000;
+const clientDir = path.resolve(__dirname, "..", "client");
+const isSecureCookie =
+  process.env.COOKIE_SECURE === "true" || process.env.NODE_ENV === "production";
+
+if (isSecureCookie) {
+  app.set("trust proxy", 1);
+}
+
+app.disable("x-powered-by");
+
+// Connect to MongoDB Atlas (non-fatal if .env MONGODB_URI still needs user input)
+const dbInit = await connectToDatabase();
+
+// Session signing secret from .env
+let sessionSecret = process.env.SESSION_SECRET ? process.env.SESSION_SECRET.trim() : "";
+if (!sessionSecret || sessionSecret.length < 32 || sessionSecret.includes("replace-with-a-long")) {
+  sessionSecret = crypto.randomBytes(48).toString("hex");
+  console.warn("[Session] SESSION_SECRET missing or weak in .env; generated a temporary runtime secret.");
+}
+
+// Security response headers (compatible with Three.js CDN script)
+app.use((req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "same-origin");
+  next();
+});
+
+// Strict JSON body parsing (16 KB limit)
+app.use(express.json({ limit: "16kb" }));
+app.use((err, req, res, next) => {
+  if (err && err.type === "entity.parse.failed") {
+    return res.status(400).json({ ok: false, error: "Invalid JSON request body." });
+  }
+  return next(err);
+});
+
+// Persistent MongoDB session store when Atlas is connected; memory fallback before setup
+const sessionConfig = {
+  name: SESSION_COOKIE_NAME,
+  secret: sessionSecret,
+  resave: false,
+  saveUninitialized: false,
+  cookie: {
+    httpOnly: true,
+    sameSite: "lax",
+    secure: isSecureCookie,
+    maxAge: 7 * 24 * 60 * 60 * 1000 // 7 days
+  }
+};
+
+if (dbInit.connected) {
+  sessionConfig.store = MongoStore.create({
+    client: mongoose.connection.getClient(),
+    collectionName: "sessions",
+    ttl: 7 * 24 * 60 * 60,
+    touchAfter: 24 * 3600
+  });
+}
+
+app.use(session(sessionConfig));
+
+// Dedicated auth pages
+app.get("/login", (req, res) => {
+  res.sendFile(path.join(clientDir, "login.html"));
+});
+
+app.get("/register", (req, res) => {
+  res.sendFile(path.join(clientDir, "register.html"));
+});
+
+app.get("/logout", (req, res) => {
+  res.sendFile(path.join(clientDir, "logout.html"));
+});
+
+// API endpoints
+app.use("/api/auth", authRouter);
+
+app.get("/api/health", (req, res) => {
+  const dbStatus = getDatabaseStatus();
+  res.json({
+    ok: true,
+    game: "Aethelgard",
+    dbConnected: dbStatus.connected,
+    dbConfigured: dbStatus.configured,
+    time: new Date().toISOString()
+  });
+});
+
+// Reject unknown API endpoints as JSON 404 rather than HTML
+app.use("/api", (req, res) => {
+  res.status(404).json({ ok: false, error: "API endpoint not found." });
+});
+
+// Serve static HTML, CSS, and ES module JS files from /client
+app.use(express.static(clientDir));
+
+// Fallback to client/index.html for unknown GET routes
+app.get("*", (req, res) => {
+  res.sendFile(path.join(clientDir, "index.html"));
+});
+
+app.listen(PORT, () => {
+  console.log(`Aethelgard server is running at http://localhost:${PORT}`);
+  console.log("Auth pages: /register, /login, /logout");
+  console.log("Press Ctrl+C to stop.");
+});

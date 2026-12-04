@@ -1,0 +1,2181 @@
+// ============================================================================
+// CHARACTER, WEAPONS, BOW/SPEAR, MOVEMENT, COMBAT & THIRD-PERSON CAMERA
+// ============================================================================
+import { CONFIG, WEAPON_STATS, WEAPON_UPGRADE_RECIPES } from "./config.js";
+import { gameState, keys, inputState, camState, refs } from "./state.js";
+import { SoundFX } from "./audio.js";
+import { getTerrainHeight, getNearbyColliders, resolveEntityCollisions, updateDayNight, updateWorldStreaming, updateSunShadow } from "./world.js";
+import { spawnDustPuff, spawnImpactSparks, spawnSlashArc, showCombatToast, triggerCameraShake } from "./effects.js";
+import { damageEnemy, resetAllEnemies } from "./enemies.js";
+import { resetHorse, resetChariot, resetBird, resetFuelCrystals, updateHorseMovementMounted, updateChariotDriving, updateBirdFlight, getBirdSeatPosition, getChariotDriverPosition } from "./mounts.js";
+import { resetCollectables, closeDialogue, toggleInventoryModal } from "./worldLife.js";
+import { updateHUD } from "./ui.js";
+
+export function createCharacter() {
+  refs.playerGroup = new THREE.Group();
+  // Pivot used for dodge roll somersault around center of mass
+  const rollPivot = new THREE.Group();
+  rollPivot.position.y = 0.9;
+  refs.playerGroup.add(rollPivot);
+
+  refs.playerVisual = new THREE.Group();
+  refs.playerVisual.position.y = -0.9;
+  rollPivot.add(refs.playerVisual);
+
+  const tunicMat = new THREE.MeshLambertMaterial({ color: 0x2d5b7c });
+  const armorMat = new THREE.MeshLambertMaterial({ color: 0xc29b48 });
+  const capeMat = new THREE.MeshLambertMaterial({ color: 0x8f2929, side: THREE.DoubleSide });
+  const skinMat = new THREE.MeshLambertMaterial({ color: 0xe6bfa0 });
+  const bootMat = new THREE.MeshLambertMaterial({ color: 0x422e20 });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x9ef7ff });
+
+  // Torso
+  const torso = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.72, 0.34), tunicMat);
+  torso.position.y = 1.08;
+  torso.castShadow = true;
+  refs.playerVisual.add(torso);
+
+  // Golden shoulder/chest trim & shoulder pauldrons
+  const chestPlate = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.24, 0.38), armorMat);
+  chestPlate.position.y = 1.26;
+  chestPlate.castShadow = true;
+  refs.playerVisual.add(chestPlate);
+
+  [-0.36, 0.36].forEach(function (px) {
+    const pauldron = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.14, 0.28), armorMat);
+    pauldron.position.set(px, 1.38, 0);
+    pauldron.rotation.z = px > 0 ? -0.18 : 0.18;
+    pauldron.castShadow = true;
+    refs.playerVisual.add(pauldron);
+  });
+
+  // Belt & brass buckle
+  const belt = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.12, 0.36), bootMat);
+  belt.position.y = 0.76;
+  refs.playerVisual.add(belt);
+  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.12, 0.06), armorMat);
+  buckle.position.set(0, 0.76, 0.18);
+  refs.playerVisual.add(buckle);
+
+  // Head & ancient hood
+  const headGroup = new THREE.Group();
+  headGroup.position.y = 1.62;
+  const head = new THREE.Mesh(new THREE.SphereGeometry(0.22, 12, 10), skinMat);
+  head.castShadow = true;
+  headGroup.add(head);
+
+  const hood = new THREE.Mesh(new THREE.SphereGeometry(0.245, 12, 10, 0, Math.PI * 2, 0, Math.PI * 0.62), capeMat);
+  hood.rotation.x = -0.25;
+  hood.castShadow = true;
+  headGroup.add(hood);
+
+  // Subtle glowing eyes facing +Z
+  [-0.075, 0.075].forEach(function (ex) {
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.03, 0.04), eyeMat);
+    eye.position.set(ex, 0.02, 0.20);
+    headGroup.add(eye);
+  });
+  refs.playerVisual.add(headGroup);
+
+  // Flowing cloak / cape on back (-Z)
+  const capePivot = new THREE.Group();
+  capePivot.position.set(0, 1.38, -0.18);
+  const capeMesh = new THREE.Mesh(new THREE.BoxGeometry(0.5, 0.82, 0.05), capeMat);
+  capeMesh.position.y = -0.41;
+  capeMesh.castShadow = true;
+  capePivot.add(capeMesh);
+  refs.playerVisual.add(capePivot);
+
+  // Arms (pivoted at shoulders)
+  function makeArm(sideX) {
+    const pivot = new THREE.Group();
+    pivot.position.set(sideX, 1.35, 0);
+    const armMesh = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.58, 0.16), tunicMat);
+    armMesh.position.y = -0.25;
+    armMesh.castShadow = true;
+    pivot.add(armMesh);
+    const bracer = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.18), armorMat);
+    bracer.position.y = -0.44;
+    pivot.add(bracer);
+    const hand = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.14, 0.14), skinMat);
+    hand.position.y = -0.56;
+    pivot.add(hand);
+    refs.playerVisual.add(pivot);
+    return pivot;
+  }
+  const leftArm = makeArm(-0.39);
+  const rightArm = makeArm(0.39);
+
+  // Shield on Left Arm (code-built shapes)
+  const shieldGroup = new THREE.Group();
+  shieldGroup.position.set(-0.14, -0.36, 0.05);
+  const shieldMat = new THREE.MeshStandardMaterial({ color: 0x3b4d63, metalness: 0.35, roughness: 0.6 });
+  const shieldBody = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.07, 8), shieldMat);
+  shieldBody.rotation.z = Math.PI / 2;
+  shieldBody.castShadow = true;
+  shieldGroup.add(shieldBody);
+  const shieldRim = new THREE.Mesh(new THREE.TorusGeometry(0.41, 0.04, 6, 12), armorMat);
+  shieldRim.rotation.y = Math.PI / 2;
+  shieldGroup.add(shieldRim);
+  const shieldBoss = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), armorMat);
+  shieldBoss.position.x = -0.05;
+  shieldGroup.add(shieldBoss);
+  leftArm.add(shieldGroup);
+
+  // Sword in Right Hand (code-built shapes)
+  const swordPivot = new THREE.Group();
+  swordPivot.position.set(0, -0.56, 0.04);
+  swordPivot.rotation.x = Math.PI * 0.42;
+  const hiltMat = new THREE.MeshLambertMaterial({ color: 0x3a2417 });
+  const bladeMat = new THREE.MeshStandardMaterial({
+    color: 0xdbe4ed,
+    metalness: 0.72,
+    roughness: 0.25
+  });
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 0.24, 8), hiltMat);
+  swordPivot.add(grip);
+  const pommel = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 6), armorMat);
+  pommel.position.y = -0.14;
+  swordPivot.add(pommel);
+  const guard = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.05, 0.07), armorMat);
+  guard.position.y = 0.13;
+  swordPivot.add(guard);
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.92, 0.03), bladeMat);
+  blade.position.y = 0.61;
+  blade.castShadow = true;
+  swordPivot.add(blade);
+  const bladeTip = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.2, 4), bladeMat);
+  bladeTip.rotation.y = Math.PI / 4;
+  bladeTip.position.y = 1.17;
+  bladeTip.castShadow = true;
+  swordPivot.add(bladeTip);
+  rightArm.add(swordPivot);
+
+  // Ancient Bow on Left Hand + Crystal Sight + Quiver on Back (hidden until weapon === "bow")
+  const bowWoodMat = new THREE.MeshLambertMaterial({ color: 0x6b4226 });
+  const crystalMat = new THREE.MeshStandardMaterial({
+    color: 0x7df5ff,
+    emissive: 0x25c8e8,
+    emissiveIntensity: 1.1,
+    roughness: 0.2
+  });
+  const stringMat = new THREE.MeshBasicMaterial({ color: 0xeae0cc });
+
+  const bowGroup = new THREE.Group();
+  bowGroup.position.set(-0.04, -0.52, 0.12);
+  bowGroup.rotation.x = Math.PI * 0.08;
+
+  const bowGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.28, 8), armorMat);
+  bowGroup.add(bowGrip);
+
+  const upperLimb = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.032, 0.56, 8), bowWoodMat);
+  upperLimb.position.set(0, 0.36, -0.09);
+  upperLimb.rotation.x = -0.34;
+  upperLimb.castShadow = true;
+  bowGroup.add(upperLimb);
+
+  const lowerLimb = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.022, 0.56, 8), bowWoodMat);
+  lowerLimb.position.set(0, -0.36, -0.09);
+  lowerLimb.rotation.x = 0.34;
+  lowerLimb.castShadow = true;
+  bowGroup.add(lowerLimb);
+
+  const bowString = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 1.18, 6), stringMat);
+  bowString.position.set(0, 0, -0.19);
+  bowGroup.add(bowString);
+
+  // Glowing Crystal Sight mounted on bow riser
+  const crystalSightGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.06, 0), crystalMat);
+  crystalSightGem.position.set(0.055, 0.11, 0.03);
+  bowGroup.add(crystalSightGem);
+
+  // Nocked arrow preview
+  const bowNockedArrow = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.014, 0.014, 0.82, 6),
+    bowWoodMat
+  );
+  bowNockedArrow.rotation.x = Math.PI / 2;
+  bowNockedArrow.position.set(0.04, 0.05, 0.18);
+  bowGroup.add(bowNockedArrow);
+
+  bowGroup.visible = false;
+  leftArm.add(bowGroup);
+
+  // Quiver on back
+  const quiverGroup = new THREE.Group();
+  quiverGroup.position.set(-0.18, 1.14, -0.25);
+  quiverGroup.rotation.z = -0.32;
+  const quiverBody = new THREE.Mesh(new THREE.CylinderGeometry(0.09, 0.075, 0.62, 8), bootMat);
+  quiverBody.castShadow = true;
+  quiverGroup.add(quiverBody);
+  [-0.03, 0, 0.03].forEach(function (qx) {
+    const fletch = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.12, 0.04), capeMat);
+    fletch.position.set(qx, 0.35, (qx === 0 ? 0.02 : -0.02));
+    quiverGroup.add(fletch);
+  });
+  quiverGroup.visible = false;
+  refs.playerVisual.add(quiverGroup);
+
+  // Ancient Spear in Right Hand (hidden until weapon === "spear")
+  const spearGroup = buildSpearMesh();
+  spearGroup.position.set(0, -0.56, 0.04);
+  spearGroup.rotation.x = Math.PI * 0.22;
+  spearGroup.visible = false;
+  rightArm.add(spearGroup);
+
+  // Double Swords (one in each hand, hidden until weapon === "dualswords")
+  const dualBladeMats = [];
+  function buildDualBladeMesh() {
+    const g = new THREE.Group();
+    const dualBladeMat = new THREE.MeshStandardMaterial({
+      color: 0xe3eef7,
+      emissive: 0x164a5e,
+      emissiveIntensity: 0.35,
+      metalness: 0.78,
+      roughness: 0.2
+    });
+    dualBladeMats.push(dualBladeMat);
+    const dGrip = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.2, 8), hiltMat);
+    g.add(dGrip);
+    const dGuard = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.04, 0.06), armorMat);
+    dGuard.position.y = 0.11;
+    g.add(dGuard);
+    const dBlade = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.76, 0.025), dualBladeMat);
+    dBlade.position.y = 0.5;
+    dBlade.castShadow = true;
+    g.add(dBlade);
+    const dTip = new THREE.Mesh(new THREE.ConeGeometry(0.052, 0.18, 4), dualBladeMat);
+    dTip.rotation.y = Math.PI / 4;
+    dTip.position.y = 0.96;
+    dTip.castShadow = true;
+    g.add(dTip);
+    return g;
+  }
+
+  const dualRightSword = buildDualBladeMesh();
+  dualRightSword.position.set(0, -0.56, 0.04);
+  dualRightSword.rotation.x = Math.PI * 0.44;
+  dualRightSword.visible = false;
+  rightArm.add(dualRightSword);
+
+  const dualLeftSword = buildDualBladeMesh();
+  dualLeftSword.position.set(0, -0.56, 0.04);
+  dualLeftSword.rotation.x = Math.PI * 0.44;
+  dualLeftSword.visible = false;
+  leftArm.add(dualLeftSword);
+
+  // Legs (pivoted at hips)
+  function makeLeg(sideX) {
+    const pivot = new THREE.Group();
+    pivot.position.set(sideX, 0.72, 0);
+    const legMesh = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.52, 0.2), bootMat);
+    legMesh.position.y = -0.26;
+    legMesh.castShadow = true;
+    pivot.add(legMesh);
+    const foot = new THREE.Mesh(new THREE.BoxGeometry(0.21, 0.18, 0.28), bootMat);
+    foot.position.set(0, -0.61, 0.04);
+    foot.castShadow = true;
+    pivot.add(foot);
+    refs.playerVisual.add(pivot);
+    return pivot;
+  }
+  const leftLeg = makeLeg(-0.15);
+  const rightLeg = makeLeg(0.15);
+
+  // Place player in central courtyard facing the northern archway
+  const startY = getTerrainHeight(0, 0);
+  refs.playerGroup.position.set(0, startY, 0);
+  refs.playerGroup.rotation.y = Math.PI;
+  refs.scene.add(refs.playerGroup);
+
+  refs.playerParts = {
+    rollPivot: rollPivot,
+    leftArm: leftArm,
+    rightArm: rightArm,
+    leftLeg: leftLeg,
+    rightLeg: rightLeg,
+    capePivot: capePivot,
+    swordPivot: swordPivot,
+    shieldGroup: shieldGroup,
+    bowGroup: bowGroup,
+    bowNockedArrow: bowNockedArrow,
+    quiverGroup: quiverGroup,
+    spearGroup: spearGroup,
+    dualRightSword: dualRightSword,
+    dualLeftSword: dualLeftSword,
+    weaponGlowMats: {
+      sword: bladeMat,
+      bow: crystalMat,
+      spear: spearGroup.userData ? spearGroup.userData.headMat : null,
+      dualswords: dualBladeMats
+    },
+    animTime: 0,
+    velocity: new THREE.Vector3(0, 0, 0)
+  };
+}
+
+export function buildSpearMesh() {
+  const group = new THREE.Group();
+  const shaftMat = new THREE.MeshLambertMaterial({ color: 0x6b472b });
+  const bronzeMat = new THREE.MeshLambertMaterial({ color: 0xc29b48 });
+  const spearHeadMat = new THREE.MeshStandardMaterial({
+    color: 0xdbe7f2,
+    emissive: 0x1c657a,
+    emissiveIntensity: 0.35,
+    metalness: 0.78,
+    roughness: 0.22
+  });
+
+  // Built along +Y so quaternion.setFromUnitVectors(UP, dir) points spearhead forward
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.035, 2.25, 8), shaftMat);
+  shaft.position.y = 0.32;
+  shaft.castShadow = true;
+  group.add(shaft);
+
+  const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.044, 0.14, 8), bronzeMat);
+  collar.position.y = 1.42;
+  group.add(collar);
+
+  const crossLug = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.04, 0.04), bronzeMat);
+  crossLug.position.y = 1.47;
+  group.add(crossLug);
+
+  const head = new THREE.Mesh(new THREE.ConeGeometry(0.075, 0.44, 4), spearHeadMat);
+  head.rotation.y = Math.PI / 4;
+  head.position.y = 1.71;
+  head.castShadow = true;
+  group.add(head);
+  group.userData.headMat = spearHeadMat;
+
+  return group;
+}
+
+export function buildArrowMesh(isEnemyArrow) {
+  const group = new THREE.Group();
+  const shaftMat = new THREE.MeshLambertMaterial({ color: isEnemyArrow ? 0x3b2830 : 0x7c5333 });
+  const tipMat = new THREE.MeshStandardMaterial({
+    color: isEnemyArrow ? 0xff4df0 : 0xdbe6f0,
+    emissive: isEnemyArrow ? 0xa3149e : 0x2a7a96,
+    emissiveIntensity: isEnemyArrow ? 0.9 : 0.4,
+    metalness: 0.7,
+    roughness: 0.25
+  });
+  const fletchMat = new THREE.MeshBasicMaterial({ color: isEnemyArrow ? 0xd94fff : 0x7eeeff });
+
+  // Arrow built along +Y so quaternion.setFromUnitVectors(UP, dir) aligns tip forward
+  const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.85, 6), shaftMat);
+  group.add(shaft);
+
+  const tip = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.16, 6), tipMat);
+  tip.position.y = 0.48;
+  group.add(tip);
+
+  const fletch1 = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.16, 0.01), fletchMat);
+  fletch1.position.y = -0.34;
+  group.add(fletch1);
+
+  const fletch2 = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.16, 0.09), fletchMat);
+  fletch2.position.y = -0.34;
+  group.add(fletch2);
+
+  return group;
+}
+
+export function updateCamera(dt) {
+  const blendTarget = gameState.isAiming ? 1 : 0;
+  gameState.aimBlend += (blendTarget - gameState.aimBlend) * Math.min(1, dt * 12);
+
+  const mountTarget = gameState.isMounted ? 1 : 0;
+  gameState.mountBlend += (mountTarget - gameState.mountBlend) * Math.min(1, dt * 8);
+
+  const chariotTarget = gameState.isInChariot ? 1 : 0;
+  gameState.chariotBlend += (chariotTarget - gameState.chariotBlend) * Math.min(1, dt * 8);
+
+  const birdTarget = gameState.isOnBird ? 1 : 0;
+  gameState.birdBlend += (birdTarget - gameState.birdBlend) * Math.min(1, dt * 8);
+
+  const isChargingChariot = gameState.isInChariot && refs.chariotState && Math.abs(refs.chariotState.speed) > 13.5;
+  const isBoostingBird = gameState.isOnBird && refs.birdState && refs.birdState.isFlying && refs.birdState.forwardSpeed > 18.0;
+
+  // Smooth FOV transition: Normal (60) -> Gallop/Flight (66) -> Over-Shoulder Aim (50) -> Crystal Sight (28)
+  let targetFov = CONFIG.normalFov;
+  if (gameState.isCrystalSight) targetFov = CONFIG.crystalFov;
+  else if (gameState.isAiming) targetFov = CONFIG.aimFov;
+  else if ((gameState.isMounted && gameState.isGalloping) || isChargingChariot || isBoostingBird) targetFov = CONFIG.gallopFov;
+
+  if (Math.abs(refs.camera.fov - targetFov) > 0.05) {
+    refs.camera.fov += (targetFov - refs.camera.fov) * Math.min(1, dt * 10);
+    refs.camera.updateProjectionMatrix();
+  }
+
+  const rightX = Math.cos(camState.yaw);
+  const rightZ = -Math.sin(camState.yaw);
+  const vehicleBlend = Math.max(gameState.mountBlend, gameState.chariotBlend, gameState.birdBlend);
+  const shoulder = (CONFIG.aimShoulderOffset + 0.15 * vehicleBlend) * gameState.aimBlend;
+  const rideHeight =
+    CONFIG.mountCameraHeightBoost * gameState.mountBlend +
+    CONFIG.chariotCameraHeightBoost * gameState.chariotBlend +
+    CONFIG.birdCameraHeightBoost * gameState.birdBlend;
+
+  const target = new THREE.Vector3(
+    refs.playerGroup.position.x + rightX * shoulder,
+    refs.playerGroup.position.y + 1.45 + rideHeight * (1 - 0.65 * gameState.aimBlend) + 0.14 * gameState.aimBlend,
+    refs.playerGroup.position.z + rightZ * shoulder
+  );
+
+  const cosPitch = Math.cos(camState.pitch);
+  const sinPitch = Math.sin(camState.pitch);
+  const sinYaw = Math.sin(camState.yaw);
+  const cosYaw = Math.cos(camState.yaw);
+
+  const normalRideDist =
+    camState.distance +
+    CONFIG.mountCameraDistBoost * gameState.mountBlend +
+    CONFIG.chariotCameraDistBoost * gameState.chariotBlend +
+    CONFIG.birdCameraDistBoost * gameState.birdBlend;
+  const aimRideDist = CONFIG.aimCameraDist + 0.85 * vehicleBlend;
+  const baseDist = normalRideDist + (aimRideDist - normalRideDist) * gameState.aimBlend;
+  let desiredDist = baseDist;
+
+  // Ray-step from target to camera to avoid clipping inside hills or tall walls
+  const steps = 10;
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const testDist = baseDist * t;
+    const tx = target.x + testDist * sinYaw * cosPitch;
+    const ty = target.y + testDist * sinPitch;
+    const tz = target.z + testDist * cosYaw * cosPitch;
+
+    const minGroundY = getTerrainHeight(tx, tz) + 0.45;
+    if (ty < minGroundY) {
+      desiredDist = Math.max(1.6, testDist * 0.9);
+      break;
+    }
+
+    let hitWall = false;
+    const camCols = getNearbyColliders(tx, tz);
+    for (let c = 0; c < camCols.length; c++) {
+      const col = camCols[c];
+      if (col.type === "box" && ty >= col.bottomY && ty <= col.topY) {
+        if (tx >= col.minX - 0.25 && tx <= col.maxX + 0.25 &&
+            tz >= col.minZ - 0.25 && tz <= col.maxZ + 0.25) {
+          desiredDist = Math.max(1.6, testDist * 0.85);
+          hitWall = true;
+          break;
+        }
+      }
+    }
+    if (hitWall) break;
+  }
+
+  const camX = target.x + desiredDist * sinYaw * cosPitch;
+  let camY = target.y + desiredDist * sinPitch;
+  const camZ = target.z + desiredDist * cosYaw * cosPitch;
+
+  const groundAtCam = getTerrainHeight(camX, camZ) + 0.4;
+  if (camY < groundAtCam) camY = groundAtCam;
+
+  let shakeX = 0;
+  let shakeY = 0;
+  if (gameState.camShakeTimer > 0) {
+    shakeX = (Math.random() - 0.5) * gameState.camShakeStrength;
+    shakeY = (Math.random() - 0.5) * gameState.camShakeStrength;
+  }
+
+  refs.camera.position.set(camX + shakeX, camY + shakeY, camZ);
+  refs.camera.lookAt(target);
+}
+
+// ============================================================================
+// 9. PLAYER MOVEMENT, COLLISION & COMBAT ACTIONS
+// ============================================================================
+export function getMoveInputVector() {
+  if (gameState.isDead || isModalOpen()) return null;
+  let forward = 0;
+  let right = 0;
+
+  if (keys["KeyW"] || keys["ArrowUp"]) forward += 1;
+  if (keys["KeyS"] || keys["ArrowDown"]) forward -= 1;
+  if (keys["KeyD"] || keys["ArrowRight"]) right += 1;
+  if (keys["KeyA"] || keys["ArrowLeft"]) right -= 1;
+
+  if (forward === 0 && right === 0) return null;
+
+  // Convert input into camera-relative world XZ direction
+  const camForwardX = -Math.sin(camState.yaw);
+  const camForwardZ = -Math.cos(camState.yaw);
+  const camRightX = Math.cos(camState.yaw);
+  const camRightZ = -Math.sin(camState.yaw);
+
+  const dir = new THREE.Vector3(
+    camForwardX * forward + camRightX * right,
+    0,
+    camForwardZ * forward + camRightZ * right
+  );
+  if (dir.lengthSq() > 0) dir.normalize();
+  return dir;
+}
+
+export function tryJump() {
+  if (gameState.isDead || gameState.isRolling || gameState.isInChariot) return;
+  if (gameState.isOnBird) {
+    if (refs.birdState && !refs.birdState.isFlying) {
+      if (gameState.birdFuel <= 0) {
+        showCombatToast("No Bird Fuel! Collect a glowing Fuel Crystal!", 1.4);
+        return;
+      }
+      refs.birdState.isFlying = true;
+      refs.birdParts.velocity.y = 9.0;
+      refs.birdState.forwardSpeed = 12.0;
+      SoundFX.jump(true);
+      spawnDustPuff(refs.birdGroup.position);
+      showCombatToast("Take Off! Hold [Space] to Climb, release to Glide", 1.8);
+    }
+    return;
+  }
+  if (gameState.isMounted) {
+    if (refs.horseState && (refs.horseState.isGrounded || refs.horseState.coyoteTimer > 0)) {
+      refs.horseParts.velocity.y = CONFIG.horseJumpSpeed;
+      refs.horseState.isGrounded = false;
+      refs.horseState.coyoteTimer = 0;
+      SoundFX.jump(false);
+      spawnDustPuff(refs.horseGroup.position);
+    }
+    return;
+  }
+  if (gameState.attackType) return;
+  if (gameState.isGrounded || gameState.coyoteTimer > 0) {
+    refs.playerParts.velocity.y = CONFIG.jumpSpeed;
+    gameState.isGrounded = false;
+    gameState.coyoteTimer = 0;
+    SoundFX.jump(false);
+    spawnDustPuff(refs.playerGroup.position);
+  }
+}
+
+export function tryDodgeRoll() {
+  if (gameState.isDead || gameState.isRolling || gameState.isMounted || gameState.isInChariot || gameState.isOnBird) return;
+  if (gameState.stamina < CONFIG.rollStaminaCost) {
+    gameState.lowStaminaFlashTimer = 0.35;
+    return;
+  }
+
+  // Dodge roll cancels active attack/block cleanly
+  gameState.attackType = null;
+  gameState.attackTimer = 0;
+  gameState.isBlocking = false;
+
+  gameState.stamina -= CONFIG.rollStaminaCost;
+  gameState.staminaRegenTimer = CONFIG.staminaRegenDelay;
+  gameState.isRolling = true;
+  gameState.rollTimer = CONFIG.rollDuration;
+
+  const inputDir = getMoveInputVector();
+  if (inputDir) {
+    gameState.rollDir = inputDir.clone();
+    refs.playerGroup.rotation.y = Math.atan2(inputDir.x, inputDir.z);
+  } else {
+    const angle = refs.playerGroup.rotation.y;
+    gameState.rollDir = new THREE.Vector3(Math.sin(angle), 0, Math.cos(angle));
+  }
+
+  spawnDustPuff(refs.playerGroup.position);
+}
+
+export function setActiveWeapon(weaponName) {
+  if (gameState.isDead || gameState.isRolling || gameState.attackType) return;
+  if (!WEAPON_STATS[weaponName]) return;
+  if (gameState.weapon === weaponName) return;
+
+  gameState.weapon = weaponName;
+  gameState.isBlocking = false;
+  gameState.isAiming = false;
+  gameState.isCrystalSight = false;
+  gameState.crystalToggle = false;
+  gameState.comboStep = 0;
+  gameState.comboResetTimer = 0;
+  gameState.queuedCombo = false;
+
+  refs.playerParts.swordPivot.visible = weaponName === "sword";
+  refs.playerParts.shieldGroup.visible = weaponName === "sword";
+  refs.playerParts.bowGroup.visible = weaponName === "bow";
+  refs.playerParts.quiverGroup.visible = weaponName === "bow";
+  refs.playerParts.spearGroup.visible = weaponName === "spear" && gameState.hasSpear;
+  refs.playerParts.dualRightSword.visible = weaponName === "dualswords";
+  refs.playerParts.dualLeftSword.visible = weaponName === "dualswords";
+
+  showCombatToast("Equipped: " + WEAPON_STATS[weaponName].label, 1.1);
+}
+
+export function handlePrimaryAttack(isShift) {
+  if (gameState.weapon === "bow") {
+    tryShootArrow();
+  } else if (gameState.weapon === "sword") {
+    tryAttack(isShift ? "heavy" : "light");
+  } else if (gameState.weapon === "spear") {
+    if (gameState.isAiming) tryThrowSpear();
+    else tryAttack(isShift ? "sweep" : "thrust");
+  } else if (gameState.weapon === "dualswords") {
+    tryAttack(isShift ? "spin" : "combo");
+  }
+}
+
+export function handleSecondaryAttack() {
+  if (gameState.weapon === "sword") {
+    tryAttack("heavy");
+  } else if (gameState.weapon === "spear") {
+    tryAttack("sweep");
+  } else if (gameState.weapon === "dualswords") {
+    tryAttack("spin");
+  }
+}
+
+export function isModalOpen() {
+  return Boolean(
+    gameState.activeDialogueNpc ||
+    gameState.inventoryOpen ||
+    gameState.screenMode !== "playing"
+  );
+}
+
+export function getWeaponUpgradeMults(weaponName) {
+  const lvl = (gameState.weaponLevels && gameState.weaponLevels[weaponName]) || 1;
+  if (lvl <= 1) return { dmgMult: 1, reachMult: 1, speedMult: 1, stamMult: 1 };
+  return WEAPON_UPGRADE_RECIPES[lvl] || { dmgMult: 1, reachMult: 1, speedMult: 1, stamMult: 1 };
+}
+
+export function getScaledAttackSpec(rawSpec, weaponName) {
+  if (!rawSpec) return null;
+  const m = getWeaponUpgradeMults(weaponName);
+  return {
+    damage: Math.round(rawSpec.damage * m.dmgMult),
+    duration: Number((rawSpec.duration * m.speedMult).toFixed(2)),
+    reach: Number((rawSpec.reach * m.reachMult).toFixed(2)),
+    stamina: Math.max(4, Math.round(rawSpec.stamina * m.stamMult)),
+    arcDot: rawSpec.arcDot,
+    isHeavy: rawSpec.isHeavy,
+    lunge: rawSpec.lunge
+  };
+}
+
+export function getCurrentAttackSpec() {
+  const stats = WEAPON_STATS[gameState.weapon];
+  if (!stats) return null;
+  let raw = null;
+  if (gameState.weapon === "dualswords" && gameState.attackType === "combo") {
+    raw = stats.combo[gameState.comboStep % stats.combo.length];
+  } else {
+    raw = stats[gameState.attackType] || null;
+  }
+  return getScaledAttackSpec(raw, gameState.weapon);
+}
+
+export function tryAttack(type) {
+  if (gameState.isDead || gameState.isRolling || isModalOpen()) return;
+  if (gameState.weapon === "bow") return;
+
+  if (gameState.weapon === "spear" && !gameState.hasSpear) {
+    showCombatToast("Spear on ground — walk over it to pick up!", 1.1);
+    return;
+  }
+
+  // Allow buffering next fast combo hit near end of current dual-sword slash
+  if (gameState.attackType) {
+    if (gameState.weapon === "dualswords" && type === "combo" && gameState.attackType === "combo" && gameState.attackTimer <= 0.14) {
+      gameState.queuedCombo = true;
+    }
+    return;
+  }
+
+  let rawSpec = null;
+  if (gameState.weapon === "dualswords" && type === "combo") {
+    rawSpec = WEAPON_STATS.dualswords.combo[gameState.comboStep % WEAPON_STATS.dualswords.combo.length];
+  } else {
+    rawSpec = WEAPON_STATS[gameState.weapon] && WEAPON_STATS[gameState.weapon][type];
+  }
+  const spec = getScaledAttackSpec(rawSpec, gameState.weapon);
+  if (!spec) return;
+
+  if (gameState.stamina < spec.stamina) {
+    gameState.lowStaminaFlashTimer = 0.35;
+    return;
+  }
+
+  gameState.stamina -= spec.stamina;
+  gameState.staminaRegenTimer = CONFIG.staminaRegenDelay;
+  gameState.isBlocking = false;
+  gameState.isAiming = false;
+  gameState.attackType = type;
+  gameState.attackDuration = spec.duration;
+  gameState.attackTimer = spec.duration;
+  gameState.attackHitDone = false;
+  gameState.attackHitIds = [];
+  gameState.queuedCombo = false;
+  SoundFX.swing(Boolean(spec.isHeavy));
+
+  // Aim toward movement input or camera look direction
+  const inputDir = getMoveInputVector();
+  if (inputDir) {
+    refs.playerGroup.rotation.y = Math.atan2(inputDir.x, inputDir.z);
+  } else {
+    refs.playerGroup.rotation.y = Math.atan2(-Math.sin(camState.yaw), -Math.cos(camState.yaw));
+  }
+}
+
+export function tryThrowSpear() {
+  if (gameState.weapon !== "spear" || gameState.isDead || gameState.isRolling || gameState.attackType || isModalOpen()) return;
+  if (!gameState.hasSpear) {
+    showCombatToast("Spear already thrown — walk over it to pick up!", 1.1);
+    return;
+  }
+
+  const m = getWeaponUpgradeMults("spear");
+  const cost = Math.max(8, Math.round(WEAPON_STATS.spear.throwStamina * m.stamMult));
+  if (gameState.stamina < cost) {
+    gameState.lowStaminaFlashTimer = 0.35;
+    return;
+  }
+
+  gameState.stamina -= cost;
+  gameState.staminaRegenTimer = CONFIG.staminaRegenDelay;
+  gameState.hasSpear = false;
+  gameState.isAiming = false;
+  refs.playerParts.spearGroup.visible = false;
+  SoundFX.spearThrow();
+
+  // Turn player toward camera aim direction
+  refs.playerGroup.rotation.y = Math.atan2(-Math.sin(camState.yaw), -Math.cos(camState.yaw));
+  const forward = new THREE.Vector3(Math.sin(refs.playerGroup.rotation.y), 0, Math.cos(refs.playerGroup.rotation.y));
+  const right = new THREE.Vector3(Math.cos(camState.yaw), 0, -Math.sin(camState.yaw));
+
+  const spawnPos = new THREE.Vector3(
+    refs.playerGroup.position.x + forward.x * 0.6 + right.x * 0.25,
+    refs.playerGroup.position.y + 1.5,
+    refs.playerGroup.position.z + forward.z * 0.6 + right.z * 0.25
+  );
+
+  const aimPoint = getCameraAimPoint();
+  const dir = aimPoint.sub(spawnPos).normalize();
+  const vel = dir.multiplyScalar(WEAPON_STATS.spear.throwSpeed);
+
+  const mesh = buildSpearMesh();
+  mesh.position.copy(spawnPos);
+  mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir);
+  refs.scene.add(mesh);
+
+  // Subtle glowing beacon ring shown once spear lands
+  const beacon = new THREE.Mesh(
+    new THREE.RingGeometry(0.45, 0.62, 18),
+    new THREE.MeshBasicMaterial({ color: 0x6beeff, side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
+  );
+  beacon.rotation.x = -Math.PI / 2;
+  beacon.visible = false;
+  refs.scene.add(beacon);
+
+  gameState.thrownSpear = {
+    mesh: mesh,
+    beacon: beacon,
+    pos: spawnPos.clone(),
+    vel: vel,
+    originPos: spawnPos.clone(),
+    stuck: false,
+    life: 0
+  };
+  showCombatToast("Spear Thrown!", 0.9);
+}
+
+export function pickupThrownSpear() {
+  const sp = gameState.thrownSpear;
+  if (!sp) return;
+  refs.scene.remove(sp.mesh);
+  refs.scene.remove(sp.beacon);
+  gameState.thrownSpear = null;
+  gameState.hasSpear = true;
+  if (gameState.weapon === "spear") {
+    refs.playerParts.spearGroup.visible = true;
+  }
+  showCombatToast("Spear Picked Up!", 1.1);
+}
+
+export function updateThrownSpear(dt) {
+  const sp = gameState.thrownSpear;
+  if (!sp) return;
+  sp.life += dt;
+
+  if (sp.stuck) {
+    // Pulse beacon ring
+    const pulse = 1 + Math.sin(sp.life * 6) * 0.14;
+    sp.beacon.scale.setScalar(pulse);
+
+    // Pick up automatically when player walks close
+    if (!gameState.isDead) {
+      const pPos = refs.playerGroup.position;
+      const distXZ = Math.hypot(pPos.x - sp.pos.x, pPos.z - sp.pos.z);
+      if (distXZ <= 2.5 && Math.abs(pPos.y - sp.pos.y) <= 2.6) {
+        pickupThrownSpear();
+      }
+    }
+    return;
+  }
+
+  const up = new THREE.Vector3(0, 1, 0);
+  const prevPos = sp.pos.clone();
+  sp.vel.y -= WEAPON_STATS.spear.throwGravity * dt;
+  sp.pos.addScaledVector(sp.vel, dt);
+
+  sp.mesh.position.copy(sp.pos);
+  if (sp.vel.lengthSq() > 0.001) {
+    sp.mesh.quaternion.setFromUnitVectors(up, sp.vel.clone().normalize());
+  }
+
+  // Check impact against living enemies
+  for (let e = 0; e < refs.enemies.length; e++) {
+    const en = refs.enemies[e];
+    if (en.state === "DEAD") continue;
+    const ePos = en.group.position;
+    const bodyMid = new THREE.Vector3(
+      ePos.x,
+      Math.max(ePos.y + 0.3, Math.min(ePos.y + en.headOffsetY, sp.pos.y)),
+      ePos.z
+    );
+    const closest = closestPointOnSegment(prevPos, sp.pos, bodyMid);
+    const horizDist = Math.hypot(closest.x - ePos.x, closest.z - ePos.z);
+    if (horizDist <= en.radius + 0.28 && closest.y >= ePos.y - 0.1 && closest.y <= ePos.y + en.height + 0.2) {
+      const throwDmg = Math.round(WEAPON_STATS.spear.throwDamage * getWeaponUpgradeMults("spear").dmgMult);
+      damageEnemy(en, throwDmg, true, sp.originPos, false);
+      // Drop spear onto ground near enemy so player can pick it up
+      sp.pos.set(ePos.x, getTerrainHeight(ePos.x, ePos.z) + 0.25, ePos.z);
+      sp.mesh.position.copy(sp.pos);
+      sp.mesh.rotation.set(0.35, 0.4, 0.2);
+      sp.stuck = true;
+      sp.beacon.position.set(sp.pos.x, getTerrainHeight(sp.pos.x, sp.pos.z) + 0.08, sp.pos.z);
+      sp.beacon.visible = true;
+      return;
+    }
+  }
+
+  // Clamp inside playable world so spear is always retrievable
+  const distCenter = Math.hypot(sp.pos.x, sp.pos.z);
+  if (distCenter > CONFIG.playableRadius - 1.5) {
+    const scale = (CONFIG.playableRadius - 1.5) / distCenter;
+    sp.pos.x *= scale;
+    sp.pos.z *= scale;
+    sp.vel.x *= -0.2;
+    sp.vel.z *= -0.2;
+  }
+
+  // Obstacle collision -> embed spear in obstacle or drop at its base
+  let hitObstacle = false;
+  const spearCols = getNearbyColliders(sp.pos.x, sp.pos.z);
+  for (let c = 0; c < spearCols.length; c++) {
+    const col = spearCols[c];
+    if (sp.pos.y < col.bottomY || sp.pos.y > col.topY) continue;
+    if (col.type === "cylinder" && Math.hypot(sp.pos.x - col.x, sp.pos.z - col.z) <= col.radius + 0.1) {
+      hitObstacle = true;
+      break;
+    }
+    if (col.type === "box" &&
+        sp.pos.x >= col.minX - 0.1 && sp.pos.x <= col.maxX + 0.1 &&
+        sp.pos.z >= col.minZ - 0.1 && sp.pos.z <= col.maxZ + 0.1) {
+      hitObstacle = true;
+      break;
+    }
+  }
+
+  const groundY = getTerrainHeight(sp.pos.x, sp.pos.z);
+  if (hitObstacle || sp.pos.y <= groundY) {
+    if (!hitObstacle) {
+      sp.pos.y = groundY + 0.2;
+      sp.mesh.position.copy(sp.pos);
+    }
+    sp.stuck = true;
+    sp.beacon.position.set(sp.pos.x, groundY + 0.08, sp.pos.z);
+    sp.beacon.visible = true;
+  }
+}
+
+export function getCameraAimPoint() {
+  const rayOrigin = refs.camera.position.clone();
+  const rayDir = new THREE.Vector3();
+  refs.camera.getWorldDirection(rayDir);
+
+  let bestT = 50.0;
+
+  // Check enemies along crosshair ray so close-to-mid shots converge accurately
+  for (let i = 0; i < refs.enemies.length; i++) {
+    const en = refs.enemies[i];
+    if (en.state === "DEAD") continue;
+    const center = new THREE.Vector3(
+      en.group.position.x,
+      en.group.position.y + en.headOffsetY * 0.65,
+      en.group.position.z
+    );
+    const toCenter = center.clone().sub(rayOrigin);
+    const proj = toCenter.dot(rayDir);
+    if (proj > 1.5 && proj < bestT) {
+      const perpSq = toCenter.lengthSq() - proj * proj;
+      if (perpSq <= en.radius * en.radius * 1.8) {
+        bestT = proj;
+      }
+    }
+  }
+
+  return rayOrigin.addScaledVector(rayDir, bestT);
+}
+
+export function spawnArrowProjectile(originPos, velocity, isFromPlayer) {
+  const mesh = buildArrowMesh(!isFromPlayer);
+  mesh.position.copy(originPos);
+  const up = new THREE.Vector3(0, 1, 0);
+  const dir = velocity.clone().normalize();
+  mesh.quaternion.setFromUnitVectors(up, dir);
+  refs.scene.add(mesh);
+
+  refs.arrowsInFlight.push({
+    mesh: mesh,
+    pos: originPos.clone(),
+    vel: velocity.clone(),
+    originPos: originPos.clone(),
+    isFromPlayer: isFromPlayer,
+    stuck: false,
+    life: 0
+  });
+}
+
+export function tryShootArrow() {
+  if (gameState.weapon !== "bow" || isModalOpen()) return;
+  if (gameState.isDead || gameState.isRolling || gameState.bowCooldown > 0) return;
+
+  if (gameState.arrows <= 0) {
+    gameState.lowArrowFlashTimer = 0.4;
+    showCombatToast("Out of Arrows!", 1.1);
+    return;
+  }
+
+  const m = getWeaponUpgradeMults("bow");
+  const drawCost = Math.max(3, Math.round(CONFIG.bowDrawCost * m.stamMult));
+  if (gameState.stamina < drawCost) {
+    gameState.lowStaminaFlashTimer = 0.35;
+    return;
+  }
+
+  gameState.arrows -= 1;
+  gameState.stamina -= drawCost;
+  gameState.staminaRegenTimer = CONFIG.staminaRegenDelay;
+  gameState.bowCooldown = CONFIG.bowCooldown * m.speedMult;
+  SoundFX.bowShot();
+
+  // Align character toward camera look direction when firing
+  refs.playerGroup.rotation.y = Math.atan2(-Math.sin(camState.yaw), -Math.cos(camState.yaw));
+
+  const forward = new THREE.Vector3(
+    Math.sin(refs.playerGroup.rotation.y),
+    0,
+    Math.cos(refs.playerGroup.rotation.y)
+  );
+  const right = new THREE.Vector3(Math.cos(camState.yaw), 0, -Math.sin(camState.yaw));
+
+  const spawnPos = new THREE.Vector3(
+    refs.playerGroup.position.x + forward.x * 0.55 + right.x * 0.12,
+    refs.playerGroup.position.y + 1.48,
+    refs.playerGroup.position.z + forward.z * 0.55 + right.z * 0.12
+  );
+
+  const aimPoint = getCameraAimPoint();
+  const shootDir = aimPoint.sub(spawnPos).normalize();
+  const speed = gameState.isCrystalSight ? CONFIG.crystalArrowSpeed : CONFIG.arrowSpeed;
+  const vel = shootDir.multiplyScalar(speed);
+
+  spawnArrowProjectile(spawnPos, vel, true);
+}
+
+export function closestPointOnSegment(a, b, p) {
+  const ab = new THREE.Vector3().subVectors(b, a);
+  const lenSq = ab.lengthSq();
+  if (lenSq < 0.000001) return a.clone();
+  const ap = new THREE.Vector3().subVectors(p, a);
+  const t = Math.max(0, Math.min(1, ap.dot(ab) / lenSq));
+  return a.clone().addScaledVector(ab, t);
+}
+
+export function updateArrows(dt) {
+  const up = new THREE.Vector3(0, 1, 0);
+
+  for (let i = refs.arrowsInFlight.length - 1; i >= 0; i--) {
+    const ar = refs.arrowsInFlight[i];
+    ar.life += dt;
+
+    if (ar.stuck) {
+      if (ar.life > 4.5) {
+        refs.scene.remove(ar.mesh);
+        refs.arrowsInFlight.splice(i, 1);
+      }
+      continue;
+    }
+
+    if (ar.life > 5.0) {
+      refs.scene.remove(ar.mesh);
+      refs.arrowsInFlight.splice(i, 1);
+      continue;
+    }
+
+    const prevPos = ar.pos.clone();
+    ar.vel.y -= CONFIG.arrowGravity * dt;
+    ar.pos.addScaledVector(ar.vel, dt);
+
+    ar.mesh.position.copy(ar.pos);
+    if (ar.vel.lengthSq() > 0.001) {
+      ar.mesh.quaternion.setFromUnitVectors(up, ar.vel.clone().normalize());
+    }
+
+    let consumed = false;
+
+    if (ar.isFromPlayer) {
+      // Check against all living enemies (Headshot sphere first, then body)
+      for (let e = 0; e < refs.enemies.length; e++) {
+        const en = refs.enemies[e];
+        if (en.state === "DEAD") continue;
+
+        const ePos = en.group.position;
+        const headCenter = new THREE.Vector3(ePos.x, ePos.y + en.headOffsetY, ePos.z);
+        const closestHead = closestPointOnSegment(prevPos, ar.pos, headCenter);
+        const headDist = closestHead.distanceTo(headCenter);
+
+        const bowDmg = Math.round(CONFIG.bowBaseDamage * getWeaponUpgradeMults("bow").dmgMult);
+        if (headDist <= en.headRadius * 1.35) {
+          const dmg = Math.round(bowDmg * CONFIG.bowHeadshotMult);
+          damageEnemy(en, dmg, true, ar.originPos, true);
+          refs.scene.remove(ar.mesh);
+          refs.arrowsInFlight.splice(i, 1);
+          consumed = true;
+          break;
+        }
+
+        // Body capsule/cylinder check
+        const bodyMid = new THREE.Vector3(
+          ePos.x,
+          Math.max(ePos.y + 0.3, Math.min(ePos.y + en.headOffsetY - 0.15, ar.pos.y)),
+          ePos.z
+        );
+        const closestBody = closestPointOnSegment(prevPos, ar.pos, bodyMid);
+        const horizDist = Math.hypot(closestBody.x - ePos.x, closestBody.z - ePos.z);
+        if (
+          horizDist <= en.radius + 0.16 &&
+          closestBody.y >= ePos.y - 0.05 &&
+          closestBody.y <= ePos.y + en.headOffsetY + 0.1
+        ) {
+          damageEnemy(en, bowDmg, false, ar.originPos, false);
+          refs.scene.remove(ar.mesh);
+          refs.arrowsInFlight.splice(i, 1);
+          consumed = true;
+          break;
+        }
+      }
+    } else if (!gameState.isDead) {
+      // Enemy arrow vs Player
+      const pPos = refs.playerGroup.position;
+      const chestCenter = new THREE.Vector3(pPos.x, pPos.y + 1.05, pPos.z);
+      const closestPlayer = closestPointOnSegment(prevPos, ar.pos, chestCenter);
+      if (closestPlayer.distanceTo(chestCenter) <= 0.62) {
+        damagePlayer(CONFIG.archerArrowDamage, ar.originPos);
+        refs.scene.remove(ar.mesh);
+        refs.arrowsInFlight.splice(i, 1);
+        consumed = true;
+      }
+    }
+
+    if (consumed) continue;
+
+    // Obstacle collision -> stick arrow into wall/pillar/boulder
+    let hitObstacle = false;
+    const arrowCols = getNearbyColliders(ar.pos.x, ar.pos.z);
+    for (let c = 0; c < arrowCols.length; c++) {
+      const col = arrowCols[c];
+      if (ar.pos.y < col.bottomY || ar.pos.y > col.topY) continue;
+      if (col.type === "cylinder") {
+        if (Math.hypot(ar.pos.x - col.x, ar.pos.z - col.z) <= col.radius) {
+          hitObstacle = true;
+          break;
+        }
+      } else if (col.type === "box") {
+        if (
+          ar.pos.x >= col.minX && ar.pos.x <= col.maxX &&
+          ar.pos.z >= col.minZ && ar.pos.z <= col.maxZ
+        ) {
+          hitObstacle = true;
+          break;
+        }
+      }
+    }
+
+    // Terrain collision -> stick arrow into the ground
+    const groundY = getTerrainHeight(ar.pos.x, ar.pos.z);
+    if (hitObstacle || ar.pos.y <= groundY) {
+      if (!hitObstacle) {
+        ar.pos.y = groundY + 0.04;
+        ar.mesh.position.copy(ar.pos);
+      }
+      ar.stuck = true;
+      ar.life = 0;
+    }
+  }
+}
+
+export function triggerGameOver() {
+  gameState.health = 0;
+  gameState.isDead = true;
+  gameState.isRolling = false;
+  gameState.attackType = null;
+  gameState.isBlocking = false;
+  gameState.actionLabel = "DEFEATED";
+
+  if (document.pointerLockElement && document.exitPointerLock) {
+    document.exitPointerLock();
+  }
+
+  const overlay = document.getElementById("gameover-overlay");
+  if (overlay) overlay.classList.remove("hidden");
+}
+
+export function restartGame() {
+  // Reset player state & position
+  gameState.health = CONFIG.maxHealth;
+  gameState.stamina = CONFIG.maxStamina;
+  gameState.staminaRegenTimer = 0;
+  gameState.lowStaminaFlashTimer = 0;
+  gameState.isDead = false;
+  gameState.arrows = CONFIG.maxArrows;
+  gameState.lowArrowFlashTimer = 0;
+  gameState.bowCooldown = 0;
+  gameState.isAiming = false;
+  gameState.isCrystalSight = false;
+  gameState.crystalToggle = false;
+  gameState.aimBlend = 0;
+  gameState.isGrounded = true;
+  gameState.coyoteTimer = 0;
+  gameState.isRolling = false;
+  gameState.rollTimer = 0;
+  gameState.attackType = null;
+  gameState.attackTimer = 0;
+  gameState.attackHitDone = false;
+  gameState.isBlocking = false;
+  gameState.damageFlashTimer = 0;
+  gameState.toastTimer = 0;
+  gameState.camShakeTimer = 0;
+  gameState.actionLabel = "IDLE";
+
+  refs.playerGroup.position.set(0, getTerrainHeight(0, 0), 0);
+  refs.playerGroup.rotation.set(0, Math.PI, 0);
+  refs.playerParts.velocity.set(0, 0, 0);
+  refs.playerParts.rollPivot.rotation.set(0, 0, 0);
+  refs.playerParts.rollPivot.position.y = 0.9;
+  refs.playerVisual.rotation.set(0, 0, 0);
+
+  // Clear arrows in flight / stuck arrows & particles
+  for (let i = 0; i < refs.arrowsInFlight.length; i++) {
+    refs.scene.remove(refs.arrowsInFlight[i].mesh);
+  }
+  refs.arrowsInFlight = [];
+  for (let i = 0; i < refs.dustParticles.length; i++) {
+    refs.scene.remove(refs.dustParticles[i].mesh);
+    refs.dustParticles[i].mesh.material.dispose();
+  }
+  refs.dustParticles = [];
+  for (let i = 0; i < refs.sparkParticles.length; i++) {
+    refs.scene.remove(refs.sparkParticles[i].mesh);
+    refs.sparkParticles[i].mesh.material.dispose();
+  }
+  refs.sparkParticles = [];
+  for (let i = 0; i < refs.slashEffects.length; i++) {
+    refs.scene.remove(refs.slashEffects[i].mesh);
+    refs.slashEffects[i].mesh.geometry.dispose();
+    refs.slashEffects[i].mesh.material.dispose();
+  }
+  refs.slashEffects = [];
+
+  // Restore spear if thrown
+  if (gameState.thrownSpear) {
+    refs.scene.remove(gameState.thrownSpear.mesh);
+    refs.scene.remove(gameState.thrownSpear.beacon);
+    gameState.thrownSpear = null;
+  }
+  gameState.hasSpear = true;
+  gameState.comboStep = 0;
+  gameState.comboResetTimer = 0;
+  gameState.queuedCombo = false;
+  gameState.isMounted = false;
+  gameState.mountBlend = 0;
+  gameState.isGalloping = false;
+  gameState.isInChariot = false;
+  gameState.chariotBlend = 0;
+  gameState.isOnBird = false;
+  gameState.birdBlend = 0;
+  gameState.birdFuel = CONFIG.birdMaxFuel;
+  gameState.birdFuelShowTimer = 0;
+  if (refs.playerParts && refs.playerParts.spearGroup) {
+    refs.playerParts.spearGroup.visible = gameState.weapon === "spear";
+  }
+
+  // Reset camera & overlays
+  camState.yaw = 0;
+  camState.pitch = 0.34;
+  camState.distance = CONFIG.cameraDefaultDist;
+  refs.camera.fov = CONFIG.normalFov;
+  refs.camera.updateProjectionMatrix();
+
+  const overlay = document.getElementById("gameover-overlay");
+  if (overlay) overlay.classList.add("hidden");
+  const toastEl = document.getElementById("combat-toast");
+  if (toastEl) toastEl.classList.add("hidden");
+
+  closeDialogue();
+  toggleInventoryModal(false);
+  resetHorse();
+  resetChariot();
+  resetBird();
+  resetFuelCrystals();
+  resetCollectables();
+  resetAllEnemies();
+  updateWeaponVisualGlow();
+  updateDayNight(0, true);
+  updateWorldStreaming();
+  updateSunShadow();
+  updateHUD();
+}
+
+export function damagePlayer(amount, attackerPos) {
+  if (gameState.isDead) return;
+
+  // Invulnerability frames during dodge roll
+  if (gameState.isRolling) {
+    showCombatToast("DODGED!", 0.85);
+    return;
+  }
+
+  const playerPos = refs.playerGroup.position;
+  const toAttacker = new THREE.Vector3(
+    attackerPos.x - playerPos.x,
+    0,
+    attackerPos.z - playerPos.z
+  ).normalize();
+  const playerForward = new THREE.Vector3(
+    Math.sin(refs.playerGroup.rotation.y),
+    0,
+    Math.cos(refs.playerGroup.rotation.y)
+  );
+  const facingDot = playerForward.dot(toAttacker);
+
+  // Shield block check (must be blocking and facing generally toward attacker)
+  if (gameState.isBlocking && facingDot > -0.25) {
+    const shieldImpactPos = new THREE.Vector3(
+      playerPos.x + playerForward.x * 0.65,
+      playerPos.y + 1.15,
+      playerPos.z + playerForward.z * 0.65
+    );
+
+    if (gameState.stamina >= CONFIG.blockStaminaCost) {
+      gameState.stamina -= CONFIG.blockStaminaCost;
+      gameState.staminaRegenTimer = CONFIG.staminaRegenDelay;
+      SoundFX.block();
+      spawnImpactSparks(shieldImpactPos, 0x6be8ff, 12);
+      triggerCameraShake(0.14, 0.16);
+      showCombatToast("BLOCKED!", 0.85);
+      // Small knockback
+      playerPos.x -= toAttacker.x * 0.55;
+      playerPos.z -= toAttacker.z * 0.55;
+      return;
+    } else {
+      // Guard break! Low stamina absorbs only half the blow
+      gameState.stamina = 0;
+      gameState.lowStaminaFlashTimer = 0.45;
+      gameState.isBlocking = false;
+      amount = Math.round(amount * 0.5);
+      showCombatToast("GUARD BROKEN!", 1.1);
+    }
+  }
+
+  // Player takes health damage
+  gameState.health = Math.max(0, gameState.health - amount);
+  gameState.damageFlashTimer = 0.3;
+  SoundFX.hurt();
+  triggerCameraShake(0.24, 0.22);
+  spawnImpactSparks(
+    new THREE.Vector3(playerPos.x, playerPos.y + 1.1, playerPos.z),
+    0xff4242,
+    12
+  );
+
+  // Knockback
+  playerPos.x -= toAttacker.x * 0.9;
+  playerPos.z -= toAttacker.z * 0.9;
+
+  if (gameState.health <= 0) {
+    triggerGameOver();
+  }
+}
+
+export function checkPlayerMeleeHit() {
+  const spec = getCurrentAttackSpec();
+  if (!spec) return;
+
+  const pPos = refs.playerGroup.position;
+  const reach = spec.reach + (gameState.isMounted ? 0.45 : 0);
+  const maxVertDiff = gameState.isMounted ? 3.0 : 2.2;
+  const playerForward = new THREE.Vector3(
+    Math.sin(refs.playerGroup.rotation.y),
+    0,
+    Math.cos(refs.playerGroup.rotation.y)
+  );
+
+  for (let i = 0; i < refs.enemies.length; i++) {
+    const en = refs.enemies[i];
+    if (en.state === "DEAD") continue;
+    if (gameState.attackHitIds.indexOf(i) !== -1) continue;
+
+    const ePos = en.group.position;
+    const toEnemy = new THREE.Vector3(ePos.x - pPos.x, 0, ePos.z - pPos.z);
+    const dist = toEnemy.length();
+
+    if (dist > reach || Math.abs(pPos.y - ePos.y) > maxVertDiff) continue;
+
+    const dir = dist > 0.001 ? toEnemy.clone().divideScalar(dist) : playerForward;
+    const dot = playerForward.dot(dir);
+
+    if (dot >= spec.arcDot || dist < 1.45) {
+      gameState.attackHitIds.push(i);
+      damageEnemy(en, spec.damage, spec.isHeavy, pPos, false);
+    }
+  }
+}
+
+export function updatePlayer(dt) {
+  const pos = refs.playerGroup.position;
+  const prevY = pos.y;
+
+  if (gameState.damageFlashTimer > 0) {
+    gameState.damageFlashTimer = Math.max(0, gameState.damageFlashTimer - dt);
+  }
+  if (gameState.bowCooldown > 0) {
+    gameState.bowCooldown = Math.max(0, gameState.bowCooldown - dt);
+  }
+  if (gameState.lowArrowFlashTimer > 0) {
+    gameState.lowArrowFlashTimer = Math.max(0, gameState.lowArrowFlashTimer - dt);
+  }
+  if (gameState.comboResetTimer > 0 && !gameState.attackType) {
+    gameState.comboResetTimer = Math.max(0, gameState.comboResetTimer - dt);
+    if (gameState.comboResetTimer === 0) gameState.comboStep = 0;
+  }
+  if (gameState.toastTimer > 0) {
+    gameState.toastTimer = Math.max(0, gameState.toastTimer - dt);
+    if (gameState.toastTimer === 0) {
+      const toastEl = document.getElementById("combat-toast");
+      if (toastEl) toastEl.classList.add("hidden");
+    }
+  }
+  if (gameState.camShakeTimer > 0) {
+    gameState.camShakeTimer = Math.max(0, gameState.camShakeTimer - dt);
+    if (gameState.camShakeTimer === 0) gameState.camShakeStrength = 0;
+  }
+
+  if (gameState.birdFuelShowTimer > 0) {
+    gameState.birdFuelShowTimer = Math.max(0, gameState.birdFuelShowTimer - dt);
+  }
+  if (gameState.isDead) {
+    if (gameState.isMounted) {
+      gameState.isMounted = false;
+      gameState.isGalloping = false;
+    }
+    if (gameState.isInChariot) {
+      gameState.isInChariot = false;
+    }
+    if (gameState.isOnBird) {
+      gameState.isOnBird = false;
+    }
+    refs.playerParts.velocity.y -= CONFIG.gravity * dt;
+    pos.y += refs.playerParts.velocity.y * dt;
+    const supportY = resolveEntityCollisions(
+      pos, prevY, refs.playerParts.velocity, CONFIG.playerRadius, CONFIG.playerHeight
+    );
+    if (pos.y <= supportY) {
+      pos.y = supportY;
+      refs.playerParts.velocity.y = 0;
+    }
+    refs.playerParts.rollPivot.rotation.x += (-Math.PI / 2 - refs.playerParts.rollPivot.rotation.x) * Math.min(1, dt * 8);
+    refs.playerParts.rollPivot.position.y += (0.28 - refs.playerParts.rollPivot.position.y) * Math.min(1, dt * 8);
+    return;
+  }
+
+  const moveDir = getMoveInputVector();
+  const wantsRun = Boolean(keys["ShiftLeft"] || keys["ShiftRight"]);
+
+  if (gameState.weapon === "sword") {
+    const wantsBlock = Boolean(inputState.rightMouseDown || keys["KeyF"]);
+    gameState.isBlocking = wantsBlock && !gameState.isRolling && !gameState.attackType;
+    gameState.isAiming = false;
+    gameState.isCrystalSight = false;
+  } else if (gameState.weapon === "bow") {
+    gameState.isBlocking = false;
+    const wantsAim = Boolean(inputState.rightMouseDown || gameState.crystalToggle);
+    gameState.isAiming = wantsAim && !gameState.isRolling;
+    gameState.isCrystalSight = gameState.isAiming && gameState.crystalToggle;
+  } else if (gameState.weapon === "spear") {
+    gameState.isBlocking = false;
+    gameState.isAiming = Boolean(inputState.rightMouseDown && gameState.hasSpear && !gameState.isRolling && !gameState.attackType);
+    gameState.isCrystalSight = false;
+  } else {
+    gameState.isBlocking = false;
+    gameState.isAiming = false;
+    gameState.isCrystalSight = false;
+  }
+
+  // Flying Wooden Bird flow (take off, climb, glide, land & shoot arrows in flight)
+  if (gameState.isOnBird && refs.birdGroup) {
+    gameState.isRolling = false;
+    let combatLabel = null;
+
+    if (gameState.attackType) {
+      const totalDur = gameState.attackDuration || 0.38;
+      gameState.attackTimer -= dt;
+      const progress = 1 - Math.max(0, gameState.attackTimer) / totalDur;
+      const activeStart = gameState.attackType === "heavy" ? 0.42 : (gameState.attackType === "spin" ? 0.15 : 0.25);
+      if (progress >= activeStart && !gameState.attackHitDone) {
+        gameState.attackHitDone = true;
+        spawnSlashArc(pos, refs.playerGroup.rotation.y, gameState.attackType);
+        checkPlayerMeleeHit();
+      }
+      const finishedType = gameState.attackType;
+      if (gameState.attackTimer <= 0) {
+        gameState.attackType = null;
+        refs.playerVisual.rotation.y = 0;
+      }
+      combatLabel = "AERIAL " + finishedType.toUpperCase();
+    } else if (gameState.isCrystalSight) {
+      combatLabel = "CRYSTAL SIGHT";
+    } else if (gameState.isAiming) {
+      combatLabel = gameState.weapon === "spear" ? "AIMING SPEAR" : "AERIAL AIM";
+    } else if (gameState.isBlocking) {
+      combatLabel = "AERIAL BLOCK";
+    }
+
+    const flightState = updateBirdFlight(dt, wantsRun);
+    pos.copy(getBirdSeatPosition());
+
+    if (gameState.isAiming || gameState.attackType) {
+      const aimYaw = Math.atan2(-Math.sin(camState.yaw), -Math.cos(camState.yaw));
+      let diff = aimYaw - refs.playerGroup.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      refs.playerGroup.rotation.y += diff * Math.min(1, dt * 16);
+    } else {
+      let diff = refs.birdGroup.rotation.y - refs.playerGroup.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      refs.playerGroup.rotation.y += diff * Math.min(1, dt * 12);
+    }
+
+    if (combatLabel) gameState.actionLabel = combatLabel;
+    else gameState.actionLabel = flightState;
+
+    if (gameState.staminaRegenTimer > 0) {
+      gameState.staminaRegenTimer = Math.max(0, gameState.staminaRegenTimer - dt);
+    } else if (!gameState.attackType && gameState.stamina < CONFIG.maxStamina) {
+      gameState.stamina = Math.min(CONFIG.maxStamina, gameState.stamina + CONFIG.staminaRegenRate * dt);
+    }
+    if (gameState.lowStaminaFlashTimer > 0) {
+      gameState.lowStaminaFlashTimer = Math.max(0, gameState.lowStaminaFlashTimer - dt);
+    }
+    if (refs.playerParts.bowNockedArrow) {
+      refs.playerParts.bowNockedArrow.visible =
+        gameState.weapon === "bow" && gameState.arrows > 0 && gameState.bowCooldown <= 0;
+    }
+
+    animateCharacter(dt, refs.birdState.forwardSpeed, refs.birdState.forwardSpeed > 18);
+    return;
+  }
+
+  // Chariot driving & shooting flow
+  if (gameState.isOnBird && refs.birdGroup) {
+    const groundAtBird = getTerrainHeight(refs.birdGroup.position.x, refs.birdGroup.position.z);
+    if (refs.birdState.isFlying && refs.birdGroup.position.y - groundAtBird > 2.6) {
+      showCombatToast("Hold [C] to descend near ground before dismounting!", 1.4);
+      return;
+    }
+    gameState.isOnBird = false;
+    refs.birdState.isFlying = false;
+    refs.birdState.forwardSpeed = 0;
+    refs.birdParts.velocity.set(0, 0, 0);
+    const leftX = Math.cos(refs.birdGroup.rotation.y);
+    const leftZ = -Math.sin(refs.birdGroup.rotation.y);
+    refs.playerGroup.position.set(
+      refs.birdGroup.position.x + leftX * 1.65,
+      refs.birdGroup.position.y,
+      refs.birdGroup.position.z + leftZ * 1.65
+    );
+    refs.playerParts.velocity.set(0, 0, 0);
+    const supportY = resolveEntityCollisions(
+      refs.playerGroup.position, refs.playerGroup.position.y, refs.playerParts.velocity,
+      CONFIG.playerRadius, CONFIG.playerHeight
+    );
+    refs.playerGroup.position.y = supportY;
+    refs.playerParts.leftLeg.rotation.set(0, 0, 0);
+    refs.playerParts.rightLeg.rotation.set(0, 0, 0);
+    showCombatToast("Dismounted Wooden Bird", 0.9);
+    return;
+  }
+
+  if (gameState.isInChariot && refs.chariotGroup) {
+    gameState.isRolling = false;
+    let combatLabel = null;
+
+    if (gameState.attackType) {
+      const totalDur = gameState.attackDuration || 0.38;
+      gameState.attackTimer -= dt;
+      const progress = 1 - Math.max(0, gameState.attackTimer) / totalDur;
+      const activeStart = gameState.attackType === "heavy" ? 0.42 : (gameState.attackType === "spin" ? 0.15 : 0.25);
+
+      if (progress >= activeStart && !gameState.attackHitDone) {
+        gameState.attackHitDone = true;
+        spawnSlashArc(pos, refs.playerGroup.rotation.y, gameState.attackType);
+        checkPlayerMeleeHit();
+      }
+      if (gameState.attackType === "spin" && progress >= 0.15 && progress <= 0.85) {
+        checkPlayerMeleeHit();
+      }
+
+      const finishedType = gameState.attackType;
+      if (gameState.attackTimer <= 0) {
+        gameState.attackType = null;
+        refs.playerVisual.rotation.y = 0;
+        if (finishedType === "combo") {
+          gameState.comboStep = (gameState.comboStep + 1) % WEAPON_STATS.dualswords.combo.length;
+          gameState.comboResetTimer = 0.55;
+          if (gameState.queuedCombo) {
+            gameState.queuedCombo = false;
+            tryAttack("combo");
+          }
+        }
+      }
+      combatLabel = "CHARIOT ATTACK";
+    } else if (gameState.isCrystalSight) {
+      combatLabel = "CRYSTAL SIGHT";
+    } else if (gameState.isAiming) {
+      combatLabel = gameState.weapon === "spear" ? "AIMING SPEAR" : "AIMING BOW";
+    } else if (gameState.isBlocking) {
+      combatLabel = "CHARIOT BLOCK";
+    }
+
+    const driveSpeed = updateChariotDriving(dt, wantsRun);
+    const driverPos = getChariotDriverPosition();
+    pos.copy(driverPos);
+
+    if (gameState.isAiming || gameState.attackType) {
+      const aimYaw = Math.atan2(-Math.sin(camState.yaw), -Math.cos(camState.yaw));
+      let diff = aimYaw - refs.playerGroup.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      refs.playerGroup.rotation.y += diff * Math.min(1, dt * 16);
+    } else {
+      let diff = refs.chariotGroup.rotation.y - refs.playerGroup.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      refs.playerGroup.rotation.y += diff * Math.min(1, dt * 12);
+    }
+
+    if (combatLabel) {
+      gameState.actionLabel = combatLabel;
+    } else if (Math.abs(driveSpeed) > 13.5) {
+      gameState.actionLabel = "CHARIOT CHARGE";
+    } else if (Math.abs(driveSpeed) > 0.3) {
+      gameState.actionLabel = "DRIVING CHARIOT";
+    } else {
+      gameState.actionLabel = "IN CHARIOT";
+    }
+
+    const isCharging = wantsRun && Math.abs(driveSpeed) > 13.0;
+    if (gameState.staminaRegenTimer > 0) {
+      gameState.staminaRegenTimer = Math.max(0, gameState.staminaRegenTimer - dt);
+    } else if (!isCharging && !gameState.attackType && gameState.stamina < CONFIG.maxStamina) {
+      const regenRate = gameState.isBlocking ? CONFIG.staminaRegenRate * 0.35 : CONFIG.staminaRegenRate;
+      gameState.stamina = Math.min(CONFIG.maxStamina, gameState.stamina + regenRate * dt);
+    }
+
+    if (gameState.lowStaminaFlashTimer > 0) {
+      gameState.lowStaminaFlashTimer = Math.max(0, gameState.lowStaminaFlashTimer - dt);
+    }
+    if (refs.playerParts.bowNockedArrow) {
+      refs.playerParts.bowNockedArrow.visible =
+        gameState.weapon === "bow" && gameState.arrows > 0 && gameState.bowCooldown <= 0;
+    }
+
+    animateCharacter(dt, Math.abs(driveSpeed), isCharging);
+    return;
+  }
+
+  // Mounted combat & riding flow (horse handles locomotion; rider handles weapons)
+  if (gameState.isMounted && refs.horseGroup) {
+    gameState.isRolling = false;
+    let combatLabel = null;
+
+    if (gameState.attackType) {
+      const spec = getCurrentAttackSpec();
+      const totalDur = gameState.attackDuration || 0.38;
+      gameState.attackTimer -= dt;
+      const progress = 1 - Math.max(0, gameState.attackTimer) / totalDur;
+      const activeStart = gameState.attackType === "heavy" ? 0.42 : (gameState.attackType === "spin" ? 0.15 : 0.25);
+
+      if (progress >= activeStart && !gameState.attackHitDone) {
+        gameState.attackHitDone = true;
+        spawnSlashArc(pos, refs.playerGroup.rotation.y, gameState.attackType);
+        checkPlayerMeleeHit();
+      }
+      if (gameState.attackType === "spin" && progress >= 0.15 && progress <= 0.85) {
+        checkPlayerMeleeHit();
+      }
+
+      const finishedType = gameState.attackType;
+      if (gameState.attackTimer <= 0) {
+        gameState.attackType = null;
+        refs.playerVisual.rotation.y = 0;
+        if (finishedType === "combo") {
+          gameState.comboStep = (gameState.comboStep + 1) % WEAPON_STATS.dualswords.combo.length;
+          gameState.comboResetTimer = 0.55;
+          if (gameState.queuedCombo) {
+            gameState.queuedCombo = false;
+            tryAttack("combo");
+          }
+        }
+      }
+
+      if (finishedType === "thrust") combatLabel = "MOUNTED THRUST";
+      else if (finishedType === "sweep") combatLabel = "MOUNTED SWEEP";
+      else if (finishedType === "combo") combatLabel = "MOUNTED COMBO " + (gameState.comboStep + 1) + "/3";
+      else if (finishedType === "spin") combatLabel = "MOUNTED SPIN";
+      else if (finishedType === "heavy") combatLabel = "MOUNTED HEAVY";
+      else combatLabel = "MOUNTED SLASH";
+    } else if (gameState.isCrystalSight) {
+      combatLabel = "CRYSTAL SIGHT";
+    } else if (gameState.isAiming) {
+      combatLabel = gameState.weapon === "spear" ? "AIMING SPEAR" : "AIMING BOW";
+    } else if (gameState.isBlocking) {
+      combatLabel = "MOUNTED BLOCK";
+    }
+
+    // Update horse physics & movement, then seat player on saddle
+    const rideSpeed = updateHorseMovementMounted(dt, moveDir, wantsRun);
+    pos.set(refs.horseGroup.position.x, refs.horseGroup.position.y + 1.04, refs.horseGroup.position.z);
+
+    if (gameState.isAiming || gameState.attackType) {
+      const aimYaw = Math.atan2(-Math.sin(camState.yaw), -Math.cos(camState.yaw));
+      let diff = aimYaw - refs.playerGroup.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      refs.playerGroup.rotation.y += diff * Math.min(1, dt * 16);
+    } else {
+      let diff = refs.horseGroup.rotation.y - refs.playerGroup.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      refs.playerGroup.rotation.y += diff * Math.min(1, dt * 12);
+    }
+
+    if (combatLabel) {
+      gameState.actionLabel = combatLabel;
+    } else if (!refs.horseState.isGrounded) {
+      gameState.actionLabel = "HORSE JUMP";
+    } else if (gameState.isGalloping) {
+      gameState.actionLabel = "GALLOPING";
+    } else if (rideSpeed > 0.2) {
+      gameState.actionLabel = "RIDING";
+    } else {
+      gameState.actionLabel = "MOUNTED";
+    }
+
+    // Stamina regen when not galloping or attacking
+    if (gameState.staminaRegenTimer > 0) {
+      gameState.staminaRegenTimer = Math.max(0, gameState.staminaRegenTimer - dt);
+    } else if (!gameState.isGalloping && !gameState.attackType && gameState.stamina < CONFIG.maxStamina) {
+      const regenRate = gameState.isBlocking ? CONFIG.staminaRegenRate * 0.35 : CONFIG.staminaRegenRate;
+      gameState.stamina = Math.min(CONFIG.maxStamina, gameState.stamina + regenRate * dt);
+    }
+
+    if (gameState.lowStaminaFlashTimer > 0) {
+      gameState.lowStaminaFlashTimer = Math.max(0, gameState.lowStaminaFlashTimer - dt);
+    }
+    if (refs.playerParts.bowNockedArrow) {
+      refs.playerParts.bowNockedArrow.visible =
+        gameState.weapon === "bow" && gameState.arrows > 0 && gameState.bowCooldown <= 0;
+    }
+
+    animateCharacter(dt, rideSpeed, gameState.isGalloping);
+    return;
+  }
+
+  gameState.isGalloping = false;
+
+  let currentSpeed = 0;
+  let isSprinting = false;
+
+  if (gameState.isRolling) {
+    gameState.rollTimer -= dt;
+    const progress = 1 - Math.max(0, gameState.rollTimer) / CONFIG.rollDuration;
+    const burst = CONFIG.rollSpeed * (1.15 - 0.45 * progress);
+    pos.x += gameState.rollDir.x * burst * dt;
+    pos.z += gameState.rollDir.z * burst * dt;
+
+    if (Math.random() < 0.45) spawnDustPuff(pos);
+
+    if (gameState.rollTimer <= 0) {
+      gameState.isRolling = false;
+      refs.playerParts.rollPivot.rotation.x = 0;
+      refs.playerParts.rollPivot.position.y = 0.9;
+    }
+    gameState.actionLabel = "DODGE ROLL";
+  } else if (gameState.attackType) {
+    const spec = getCurrentAttackSpec();
+    const totalDur = gameState.attackDuration || 0.38;
+    gameState.attackTimer -= dt;
+    const progress = 1 - Math.max(0, gameState.attackTimer) / totalDur;
+
+    const activeStart = gameState.attackType === "heavy" ? 0.42 : (gameState.attackType === "spin" ? 0.15 : 0.25);
+    if (spec && progress >= activeStart && progress <= activeStart + 0.35) {
+      pos.x += Math.sin(refs.playerGroup.rotation.y) * spec.lunge * dt;
+      pos.z += Math.cos(refs.playerGroup.rotation.y) * spec.lunge * dt;
+    }
+
+    if (progress >= activeStart && !gameState.attackHitDone) {
+      gameState.attackHitDone = true;
+      spawnSlashArc(pos, refs.playerGroup.rotation.y, gameState.attackType);
+      checkPlayerMeleeHit();
+    }
+
+    // Spin attack can hit enemies throughout the 360-degree turn
+    if (gameState.attackType === "spin" && progress >= 0.15 && progress <= 0.85) {
+      checkPlayerMeleeHit();
+    }
+
+    const finishedType = gameState.attackType;
+    if (gameState.attackTimer <= 0) {
+      gameState.attackType = null;
+      refs.playerVisual.rotation.y = 0;
+
+      if (finishedType === "combo") {
+        gameState.comboStep = (gameState.comboStep + 1) % WEAPON_STATS.dualswords.combo.length;
+        gameState.comboResetTimer = 0.55;
+        if (gameState.queuedCombo) {
+          gameState.queuedCombo = false;
+          tryAttack("combo");
+        }
+      }
+    }
+
+    if (finishedType === "thrust") gameState.actionLabel = "SPEAR THRUST";
+    else if (finishedType === "sweep") gameState.actionLabel = "SPEAR SWEEP";
+    else if (finishedType === "combo") gameState.actionLabel = "DUAL COMBO " + (gameState.comboStep + 1) + "/3";
+    else if (finishedType === "spin") gameState.actionLabel = "SPIN ATTACK";
+    else if (finishedType === "heavy") gameState.actionLabel = "HEAVY ATTACK";
+    else gameState.actionLabel = "LIGHT ATTACK";
+  } else if (moveDir) {
+    if (wantsRun && !gameState.isBlocking && !gameState.isAiming && gameState.stamina > 0.5) {
+      isSprinting = true;
+      currentSpeed = CONFIG.runSpeed;
+      gameState.stamina = Math.max(0, gameState.stamina - CONFIG.sprintStaminaDrain * dt);
+      gameState.staminaRegenTimer = CONFIG.staminaRegenDelay;
+      if (gameState.stamina <= 0.5) {
+        gameState.lowStaminaFlashTimer = 0.25;
+      }
+    } else if (gameState.isBlocking) {
+      currentSpeed = CONFIG.walkSpeed * CONFIG.blockMoveFactor;
+    } else if (gameState.isAiming) {
+      currentSpeed = CONFIG.walkSpeed * CONFIG.aimMoveFactor;
+    } else {
+      currentSpeed = CONFIG.walkSpeed;
+    }
+
+    pos.x += moveDir.x * currentSpeed * dt;
+    pos.z += moveDir.z * currentSpeed * dt;
+
+    const targetYaw = gameState.isAiming
+      ? Math.atan2(-Math.sin(camState.yaw), -Math.cos(camState.yaw))
+      : Math.atan2(moveDir.x, moveDir.z);
+
+    let diff = targetYaw - refs.playerGroup.rotation.y;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    refs.playerGroup.rotation.y += diff * Math.min(1, dt * 14);
+
+    if (gameState.isCrystalSight) gameState.actionLabel = "CRYSTAL SIGHT";
+    else if (gameState.isAiming) gameState.actionLabel = gameState.weapon === "spear" ? "AIMING SPEAR" : "AIMING BOW";
+    else if (gameState.isBlocking) gameState.actionLabel = "BLOCKING";
+    else gameState.actionLabel = isSprinting ? "RUNNING" : "WALKING";
+  } else {
+    if (gameState.isAiming) {
+      const aimYaw = Math.atan2(-Math.sin(camState.yaw), -Math.cos(camState.yaw));
+      let diff = aimYaw - refs.playerGroup.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      refs.playerGroup.rotation.y += diff * Math.min(1, dt * 16);
+    }
+
+    if (gameState.isCrystalSight) gameState.actionLabel = "CRYSTAL SIGHT";
+    else if (gameState.isAiming) gameState.actionLabel = gameState.weapon === "spear" ? "AIMING SPEAR" : "AIMING BOW";
+    else if (gameState.isBlocking) gameState.actionLabel = "BLOCKING";
+    else gameState.actionLabel = "IDLE";
+  }
+
+  const wasGrounded = gameState.isGrounded;
+
+  // Gravity & vertical velocity
+  refs.playerParts.velocity.y -= CONFIG.gravity * dt;
+  pos.y += refs.playerParts.velocity.y * dt;
+
+  // Collide with terrain, obstacles, and support surfaces
+  const supportY = resolveEntityCollisions(
+    pos, prevY, refs.playerParts.velocity, CONFIG.playerRadius, CONFIG.playerHeight
+  );
+
+  // Snap gently when walking/rolling down hills so character stays grounded on slopes
+  const slopeSnap = wasGrounded && refs.playerParts.velocity.y <= 0 && (pos.y - supportY) <= 0.35;
+
+  if (pos.y <= supportY || slopeSnap) {
+    pos.y = supportY;
+    refs.playerParts.velocity.y = 0;
+    gameState.isGrounded = true;
+    gameState.coyoteTimer = 0.1;
+  } else {
+    gameState.isGrounded = false;
+    gameState.coyoteTimer = Math.max(0, gameState.coyoteTimer - dt);
+    if (!gameState.isRolling && !gameState.attackType && !gameState.isAiming) {
+      gameState.actionLabel = refs.playerParts.velocity.y > 0 ? "JUMPING" : "FALLING";
+    }
+  }
+
+  // Stamina regeneration (slower while holding shield up)
+  if (gameState.staminaRegenTimer > 0) {
+    gameState.staminaRegenTimer = Math.max(0, gameState.staminaRegenTimer - dt);
+  } else if (!isSprinting && !gameState.isRolling && !gameState.attackType && gameState.stamina < CONFIG.maxStamina) {
+    const regenRate = gameState.isBlocking ? CONFIG.staminaRegenRate * 0.35 : CONFIG.staminaRegenRate;
+    gameState.stamina = Math.min(CONFIG.maxStamina, gameState.stamina + regenRate * dt);
+  }
+
+  if (gameState.lowStaminaFlashTimer > 0) {
+    gameState.lowStaminaFlashTimer = Math.max(0, gameState.lowStaminaFlashTimer - dt);
+  }
+
+  // Show nocked arrow only in bow mode when ready to shoot
+  if (refs.playerParts.bowNockedArrow) {
+    refs.playerParts.bowNockedArrow.visible =
+      gameState.weapon === "bow" && gameState.arrows > 0 && gameState.bowCooldown <= 0;
+  }
+
+  animateCharacter(dt, currentSpeed, isSprinting);
+}
+
+export function animateCharacter(dt, speed, isSprinting) {
+  const p = refs.playerParts;
+
+  if (gameState.isRolling) {
+    const progress = 1 - Math.max(0, gameState.rollTimer) / CONFIG.rollDuration;
+    p.rollPivot.rotation.x = progress * Math.PI * 2;
+    p.rollPivot.position.y = 0.68;
+    p.leftArm.rotation.set(-0.9, 0, 0);
+    p.rightArm.rotation.set(-0.9, 0, 0);
+    p.leftLeg.rotation.x = 0.8;
+    p.rightLeg.rotation.x = 0.8;
+    p.capePivot.rotation.x = 0.5;
+    refs.playerVisual.rotation.y = 0;
+    return;
+  }
+
+  p.rollPivot.rotation.x = 0;
+  p.rollPivot.position.y = 0.9;
+
+  // Legs & cape locomotion
+  if (gameState.isOnBird) {
+    // Seated astride wooden bird saddle
+    p.leftLeg.rotation.set(-0.55, 0, -0.32);
+    p.rightLeg.rotation.set(-0.55, 0, 0.32);
+    refs.playerVisual.rotation.x = refs.birdState && refs.birdState.isFlying ? 0.12 : 0.02;
+    p.capePivot.rotation.x = (refs.birdState && refs.birdState.isFlying ? 0.65 : 0.14) + Math.sin(p.animTime * 2.2) * 0.08;
+  } else if (gameState.isInChariot) {
+    // Standing firm in chariot basket
+    p.leftLeg.rotation.set(0, 0, -0.08);
+    p.rightLeg.rotation.set(0, 0, 0.08);
+    refs.playerVisual.rotation.x = 0.04;
+    p.capePivot.rotation.x = (speed > 13 ? 0.65 : (speed > 1 ? 0.28 : 0.08)) + Math.sin(p.animTime * 2) * 0.05;
+  } else if (gameState.isMounted) {
+    // Riding astride saddle pose
+    p.leftLeg.rotation.set(-0.62, 0, -0.34);
+    p.rightLeg.rotation.set(-0.62, 0, 0.34);
+    refs.playerVisual.rotation.x = gameState.isGalloping ? 0.16 : 0.04;
+    p.capePivot.rotation.x = (gameState.isGalloping ? 0.68 : 0.22) + Math.sin(p.animTime * 2) * 0.06;
+  } else if (!gameState.isGrounded) {
+    p.leftLeg.rotation.set(0.35, 0, 0);
+    p.rightLeg.rotation.set(-0.25, 0, 0);
+    p.capePivot.rotation.x = 0.45;
+    refs.playerVisual.rotation.x = 0;
+  } else if (speed > 0.2) {
+    const rate = isSprinting ? 13.5 : 8.5;
+    const amp = isSprinting ? 0.82 : 0.52;
+    p.animTime += dt * rate;
+    const swing = Math.sin(p.animTime) * amp;
+    p.leftLeg.rotation.set(swing, 0, 0);
+    p.rightLeg.rotation.set(-swing, 0, 0);
+    p.rollPivot.position.y = 0.9 + Math.abs(Math.sin(p.animTime)) * (isSprinting ? 0.065 : 0.032);
+    refs.playerVisual.rotation.x = isSprinting ? 0.14 : 0.05;
+    p.capePivot.rotation.x = (isSprinting ? 0.55 : 0.25) + Math.sin(p.animTime * 2) * 0.08;
+  } else {
+    p.animTime += dt * 2.2;
+    const settle = Math.min(1, dt * 10);
+    p.leftLeg.rotation.x *= 1 - settle;
+    p.rightLeg.rotation.x *= 1 - settle;
+    p.leftLeg.rotation.z *= 1 - settle;
+    p.rightLeg.rotation.z *= 1 - settle;
+    p.rollPivot.position.y = 0.9 + Math.sin(p.animTime) * 0.016;
+    refs.playerVisual.rotation.x *= 1 - settle;
+    p.capePivot.rotation.x = 0.08 + Math.sin(p.animTime) * 0.03;
+  }
+
+  // Bow mode arm poses
+  if (gameState.weapon === "bow") {
+    refs.playerVisual.rotation.y = 0;
+    if (gameState.isAiming) {
+      p.leftArm.rotation.set(-1.45 - camState.pitch * 0.45, 0.15, 0);
+      p.rightArm.rotation.set(-1.35 - camState.pitch * 0.45, -0.55, 0.25);
+    } else if (!gameState.isGrounded) {
+      p.leftArm.rotation.set(-0.65, 0, 0);
+      p.rightArm.rotation.set(-0.65, 0, 0);
+    } else if (speed > 0.2) {
+      const amp = isSprinting ? 0.82 : 0.52;
+      p.leftArm.rotation.set(-Math.sin(p.animTime) * amp * 0.5, 0, 0);
+      p.rightArm.rotation.set(Math.sin(p.animTime) * amp * 0.65, 0, 0);
+    } else {
+      p.leftArm.rotation.set(-0.25, 0.1, 0);
+      p.rightArm.rotation.set(-0.15, 0, 0.05);
+    }
+    return;
+  }
+
+  // Spear mode arm poses
+  if (gameState.weapon === "spear") {
+    if (gameState.attackType === "thrust") {
+      const t = 1 - Math.max(0, gameState.attackTimer) / gameState.attackDuration;
+      p.leftArm.rotation.set(-0.65, 0.45, 0);
+      if (t < 0.25) {
+        const k = t / 0.25;
+        p.rightArm.rotation.set(0.35 * k, 0, 0.1);
+        p.spearGroup.rotation.x = Math.PI * (0.22 + 0.24 * k);
+        refs.playerVisual.rotation.y = -0.18 * k;
+      } else if (t < 0.6) {
+        const k = (t - 0.25) / 0.35;
+        p.rightArm.rotation.set(0.35 - 1.85 * k, 0, 0);
+        p.spearGroup.rotation.x = Math.PI * 0.48;
+        refs.playerVisual.rotation.y = -0.18 + 0.25 * k;
+      } else {
+        const k = (t - 0.6) / 0.4;
+        p.rightArm.rotation.set(-1.5 * (1 - k), 0, 0);
+        p.spearGroup.rotation.x = Math.PI * (0.48 - 0.26 * k);
+        refs.playerVisual.rotation.y = 0.07 * (1 - k);
+      }
+    } else if (gameState.attackType === "sweep") {
+      const t = 1 - Math.max(0, gameState.attackTimer) / gameState.attackDuration;
+      p.leftArm.rotation.set(-0.8, 0.4, 0);
+      p.spearGroup.rotation.x = Math.PI * 0.5;
+      if (t < 0.3) {
+        const k = t / 0.3;
+        p.rightArm.rotation.set(-1.25 * k, -1.0 * k, -0.5 * k);
+        refs.playerVisual.rotation.y = -0.6 * k;
+      } else if (t < 0.7) {
+        const k = (t - 0.3) / 0.4;
+        p.rightArm.rotation.set(-1.25, -1.0 + 2.3 * k, -0.5 + 0.9 * k);
+        refs.playerVisual.rotation.y = -0.6 + 1.3 * k;
+      } else {
+        const k = (t - 0.7) / 0.3;
+        p.rightArm.rotation.set(-1.25 * (1 - k), 1.3 * (1 - k), 0.4 * (1 - k));
+        refs.playerVisual.rotation.y = 0.7 * (1 - k);
+      }
+    } else if (gameState.isAiming) {
+      refs.playerVisual.rotation.y = 0;
+      p.leftArm.rotation.set(-0.6, 0.2, 0);
+      p.rightArm.rotation.set(-2.2 - camState.pitch * 0.4, 0, 0.12);
+      p.spearGroup.rotation.x = Math.PI * 0.42;
+    } else {
+      refs.playerVisual.rotation.y = 0;
+      p.spearGroup.rotation.x = Math.PI * 0.22;
+      if (!gameState.isGrounded) {
+        p.leftArm.rotation.set(-0.65, 0, 0);
+        p.rightArm.rotation.set(-0.65, 0, 0);
+      } else if (speed > 0.2) {
+        const amp = isSprinting ? 0.82 : 0.52;
+        p.leftArm.rotation.set(-Math.sin(p.animTime) * amp * 0.65, 0, 0);
+        p.rightArm.rotation.set(Math.sin(p.animTime) * amp * 0.45 - 0.25, 0, 0.1);
+      } else {
+        p.leftArm.rotation.set(0, 0, 0);
+        p.rightArm.rotation.set(-0.28, 0, 0.12);
+      }
+    }
+    return;
+  }
+
+  // Double Swords mode arm poses
+  if (gameState.weapon === "dualswords") {
+    if (gameState.attackType === "spin") {
+      const t = 1 - Math.max(0, gameState.attackTimer) / gameState.attackDuration;
+      refs.playerVisual.rotation.y = t * Math.PI * 2;
+      p.leftArm.rotation.set(-1.2, 0, -1.25);
+      p.rightArm.rotation.set(-1.2, 0, 1.25);
+    } else if (gameState.attackType === "combo") {
+      const t = 1 - Math.max(0, gameState.attackTimer) / gameState.attackDuration;
+      const swingCurve = Math.sin(t * Math.PI);
+      if (gameState.comboStep === 0) {
+        p.rightArm.rotation.set(-1.35 * swingCurve, 1.1 * swingCurve, 0.35 * swingCurve);
+        p.leftArm.rotation.set(-0.35, 0, -0.2);
+        refs.playerVisual.rotation.y = 0.35 * swingCurve;
+      } else if (gameState.comboStep === 1) {
+        p.leftArm.rotation.set(-1.35 * swingCurve, -1.1 * swingCurve, -0.35 * swingCurve);
+        p.rightArm.rotation.set(-0.35, 0, 0.2);
+        refs.playerVisual.rotation.y = -0.35 * swingCurve;
+      } else {
+        p.leftArm.rotation.set(-1.55 * swingCurve, 0.85 * swingCurve, 0.4 * swingCurve);
+        p.rightArm.rotation.set(-1.55 * swingCurve, -0.85 * swingCurve, -0.4 * swingCurve);
+        refs.playerVisual.rotation.y = 0;
+      }
+    } else {
+      refs.playerVisual.rotation.y = 0;
+      if (!gameState.isGrounded) {
+        p.leftArm.rotation.set(-0.65, 0, -0.2);
+        p.rightArm.rotation.set(-0.65, 0, 0.2);
+      } else if (speed > 0.2) {
+        const amp = isSprinting ? 0.82 : 0.52;
+        p.leftArm.rotation.set(-Math.sin(p.animTime) * amp * 0.75, 0, -0.15);
+        p.rightArm.rotation.set(Math.sin(p.animTime) * amp * 0.75, 0, 0.15);
+      } else {
+        p.leftArm.rotation.set(-0.22, 0, -0.18);
+        p.rightArm.rotation.set(-0.22, 0, 0.18);
+      }
+    }
+    return;
+  }
+
+  // Left Arm (Shield) pose
+  if (gameState.isBlocking) {
+    p.leftArm.rotation.x = -1.32;
+    p.leftArm.rotation.y = 0.88;
+    p.leftArm.rotation.z = 0.25;
+  } else if (!gameState.isGrounded) {
+    p.leftArm.rotation.set(-0.65, 0, 0);
+  } else if (speed > 0.2) {
+    const amp = isSprinting ? 0.82 : 0.52;
+    p.leftArm.rotation.set(-Math.sin(p.animTime) * amp * 0.7, 0, 0);
+  } else {
+    p.leftArm.rotation.set(0, 0, 0);
+  }
+
+  // Right Arm (Sword) pose
+  if (gameState.attackType === "light") {
+    const t = 1 - Math.max(0, gameState.attackTimer) / gameState.attackDuration;
+    if (t < 0.25) {
+      const k = t / 0.25;
+      p.rightArm.rotation.set(-1.15 * k, -0.6 * k, -0.35 * k);
+      refs.playerVisual.rotation.y = -0.25 * k;
+    } else if (t < 0.6) {
+      const k = (t - 0.25) / 0.35;
+      p.rightArm.rotation.set(-1.15 + 1.85 * k, -0.6 + 1.45 * k, -0.35 + 0.65 * k);
+      refs.playerVisual.rotation.y = -0.25 + 0.55 * k;
+    } else {
+      const k = (t - 0.6) / 0.4;
+      p.rightArm.rotation.set(0.7 * (1 - k), 0.85 * (1 - k), 0.3 * (1 - k));
+      refs.playerVisual.rotation.y = 0.3 * (1 - k);
+    }
+    p.swordPivot.rotation.x = Math.PI * 0.46;
+  } else if (gameState.attackType === "heavy") {
+    const t = 1 - Math.max(0, gameState.attackTimer) / gameState.attackDuration;
+    if (t < 0.42) {
+      const k = t / 0.42;
+      p.rightArm.rotation.set(-2.35 * k, -0.25 * k, -0.2 * k);
+      refs.playerVisual.rotation.y = -0.35 * k;
+    } else if (t < 0.68) {
+      const k = (t - 0.42) / 0.26;
+      p.rightArm.rotation.set(-2.35 + 2.85 * k, -0.25 + 0.65 * k, -0.2 + 0.3 * k);
+      refs.playerVisual.rotation.y = -0.35 + 0.65 * k;
+    } else {
+      const k = (t - 0.68) / 0.32;
+      p.rightArm.rotation.set(0.5 * (1 - k), 0.4 * (1 - k), 0.1 * (1 - k));
+      refs.playerVisual.rotation.y = 0.3 * (1 - k);
+    }
+    p.swordPivot.rotation.x = Math.PI * 0.48;
+  } else {
+    refs.playerVisual.rotation.y = 0;
+    p.swordPivot.rotation.x = Math.PI * 0.42;
+    if (!gameState.isGrounded) {
+      p.rightArm.rotation.set(-0.65, 0, 0);
+    } else if (speed > 0.2) {
+      const amp = isSprinting ? 0.82 : 0.52;
+      p.rightArm.rotation.set(Math.sin(p.animTime) * amp * 0.75, 0, 0);
+    } else {
+      p.rightArm.rotation.set(-0.18, 0, 0.08);
+    }
+  }
+}
+
+
+export function getWeaponStatsSummary(weaponName) {
+  const m = getWeaponUpgradeMults(weaponName);
+  const lvl = (gameState.weaponLevels && gameState.weaponLevels[weaponName]) || 1;
+  const prefix = lvl > 1 ? ("Lv." + lvl + " • ") : "";
+
+  if (weaponName === "sword") {
+    const l = getScaledAttackSpec(WEAPON_STATS.sword.light, "sword");
+    const h = getScaledAttackSpec(WEAPON_STATS.sword.heavy, "sword");
+    return prefix + "DMG " + l.damage + "/" + h.damage + " • SPD " + l.duration + "s • RCH " + l.reach + " • STAM " + l.stamina + "/" + h.stamina;
+  }
+  if (weaponName === "bow") {
+    const dmg = Math.round(CONFIG.bowBaseDamage * m.dmgMult);
+    const hs = Math.round(dmg * CONFIG.bowHeadshotMult);
+    const spd = (CONFIG.bowCooldown * m.speedMult).toFixed(2);
+    const stam = Math.max(3, Math.round(CONFIG.bowDrawCost * m.stamMult));
+    return prefix + "DMG " + dmg + " (" + hs + " HS) • SPD " + spd + "s • RCH 50+ • STAM " + stam;
+  }
+  if (weaponName === "spear") {
+    const t = getScaledAttackSpec(WEAPON_STATS.spear.thrust, "spear");
+    const s = getScaledAttackSpec(WEAPON_STATS.spear.sweep, "spear");
+    const th = Math.round(WEAPON_STATS.spear.throwDamage * m.dmgMult);
+    return prefix + "DMG " + t.damage + "/" + s.damage + "/" + th + " • SPD " + t.duration + "s • RCH " + t.reach + " • STAM " + t.stamina + "/" + s.stamina;
+  }
+  if (weaponName === "dualswords") {
+    const c0 = getScaledAttackSpec(WEAPON_STATS.dualswords.combo[0], "dualswords");
+    const c2 = getScaledAttackSpec(WEAPON_STATS.dualswords.combo[2], "dualswords");
+    const sp = getScaledAttackSpec(WEAPON_STATS.dualswords.spin, "dualswords");
+    return prefix + "DMG " + c0.damage + "-" + c2.damage + " / " + sp.damage + " • SPD " + c0.duration + "s • RCH " + c0.reach + " • STAM " + c0.stamina + "/" + sp.stamina;
+  }
+  return "";
+}
+
+export function updateWeaponVisualGlow() {
+  if (!refs.playerParts || !refs.playerParts.weaponGlowMats) return;
+  const gm = refs.playerParts.weaponGlowMats;
+
+  function applyGlow(mat, lvl, baseHex) {
+    if (!mat) return;
+    if (lvl <= 1) {
+      mat.emissive.setHex(baseHex);
+      mat.emissiveIntensity = baseHex === 0x000000 ? 0 : 0.35;
+    } else if (lvl === 2) {
+      mat.emissive.setHex(0x286a8a);
+      mat.emissiveIntensity = 0.5;
+    } else if (lvl === 3) {
+      mat.emissive.setHex(0x36b5e8);
+      mat.emissiveIntensity = 0.78;
+    } else {
+      mat.emissive.setHex(0xffc94a);
+      mat.emissiveIntensity = 0.95;
+    }
+  }
+
+  applyGlow(gm.sword, gameState.weaponLevels.sword, 0x000000);
+  applyGlow(gm.spear, gameState.weaponLevels.spear, 0x1c657a);
+  if (gm.dualswords) {
+    gm.dualswords.forEach(function (m) { applyGlow(m, gameState.weaponLevels.dualswords, 0x164a5e); });
+  }
+  if (gm.bow) {
+    gm.bow.emissiveIntensity = 0.95 + (gameState.weaponLevels.bow - 1) * 0.45;
+  }
+}

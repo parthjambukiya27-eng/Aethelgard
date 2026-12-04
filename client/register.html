@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Register — Aethelgard</title>
+  <link rel="stylesheet" href="/auth.css" />
+</head>
+<body data-auth-page="register">
+  <main class="auth-shell">
+    <section class="auth-card">
+      <div class="auth-eyebrow">AETHELGARD ACCOUNT</div>
+      <h1>Create Hero Account</h1>
+      <p class="auth-subtitle">
+        Register to link your traveler identity with MongoDB Atlas. Passwords are hashed securely using bcrypt.
+      </p>
+
+      <div id="auth-banner" class="auth-banner hidden" role="alert"></div>
+
+      <form id="register-form" novalidate>
+        <div class="form-group">
+          <label for="username">Username</label>
+          <input
+            id="username"
+            name="username"
+            type="text"
+            autocomplete="username"
+            minlength="3"
+            maxlength="24"
+            placeholder="e.g. WardenLyra"
+            required
+          />
+          <div class="field-hint">3–24 characters (letters, numbers, underscore, or hyphen).</div>
+        </div>
+
+        <div class="form-group">
+          <label for="email">Email Address</label>
+          <input
+            id="email"
+            name="email"
+            type="email"
+            autocomplete="email"
+            maxlength="120"
+            placeholder="hero@example.com"
+            required
+          />
+        </div>
+
+        <div class="form-group">
+          <label for="password">Password</label>
+          <input
+            id="password"
+            name="password"
+            type="password"
+            autocomplete="new-password"
+            minlength="8"
+            maxlength="128"
+            required
+          />
+          <div class="field-hint">8–128 characters, including at least 1 letter and 1 number.</div>
+        </div>
+
+        <div class="form-group">
+          <label for="confirmPassword">Confirm Password</label>
+          <input
+            id="confirmPassword"
+            name="confirmPassword"
+            type="password"
+            autocomplete="new-password"
+            minlength="8"
+            maxlength="128"
+            required
+          />
+        </div>
+
+        <div class="btn-stack">
+          <button id="register-submit-btn" type="submit" class="btn primary">Create Account</button>
+          <a href="/" class="btn">Back to Game</a>
+        </div>
+      </form>
+
+      <div class="auth-footer">
+        <span>Already have an account? <a href="/login">Log In</a></span>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="/js/authPage.js"></script>
+</body>
+</html>
