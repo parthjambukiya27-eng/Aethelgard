@@ -257,6 +257,17 @@
   - Elevated howdah melee reach (`+0.55`) & vertical attack tolerance (`3.8`), catalog camera boost (`+4.4` dist / `+1.45` height), unlocks Story Ch.3 / Survival Lv.1, persisted in `rides.elephant`, and synced/validated in Survival Multiplayer.
 - **Queued Next (one at a time after testing War Elephant)**: Boat (with navigable Rivers & Lake), Ox Cart, Giant Eagle, and Flying Carpet.
 
+### Dynamic Story Mode Expansion & New Item Tutorial (Chapter 1 Built)
+- **Basic Sword Only Start (`client/js/catalog.js`, `client/js/worldLife.js`)**:
+  - Story Mode Chapter 1 now starts with **only Basic Sword & Shield (`sword`)** (`0` spells, `0` vehicles, `1` weapon) while keeping older saves compatible via `resolveOwnedCatalogItems` legacy preservation.
+- **Catalog-Driven 12-Chapter Story Engine (`client/js/catalog.js`, `client/js/modes.js`, `client/js/state.js`, `server/utils/saveValidation.js`, `server/models/GameSave.js`)**:
+  - Expanded Story progression into **12 chapters + Epilogue (`Ch. 13`)** using `STORY_CHAPTER_TEMPLATES`, `getDynamicStoryPlan()`, `getStoryChapterBounds()`, and `refreshDynamicStoryChapters()`.
+  - Adding or removing any weapon, spell, or vehicle in `client/js/catalog.js` automatically updates Story chapter unlocks, chapter count/bounds, cutscenes, objectives, HUD hints, tutorials, and server save validation.
+  - Low-level companion utility items (`Healing [8]` in Ch.1, `+2 Sun Wood` in Ch.2, `Ice Freeze [6]` in Ch.4, `Arcane Shield [9]` in Ch.8) unlock free alongside main quest/boss rewards.
+- **Chapter 1 Complete & "New Item" Tutorial UI (`client/index.html`, `client/style.css`, `client/js/modes.js`, `client/js/ui.js`)**:
+  - Completing **Chapter 1 — Shadows Over Courtyard** (`2` Courtyard defeats) advances to Chapter 2, unlocks **Ancient Bow (`bow`)** + free low-level **Healing (`heal`)** (`+10 Arrows`, `+75 Gold`, `+1 Ore`), plays the chapter cutscene, and pops up `#item-tutorial-overlay` with stats, controls, tactical tip, and one-click **Equip & Try Now**.
+- **Queued Next (Chapter by Chapter)**: Build/polish Chapter 2 (**Timber & Steeds** -> `horse`), Chapter 3 (**Grotto Flame Guardian** -> `fireball`), Chapter 4 (`axe` + `freeze`), and subsequent chapters & bosses one at a time.
+
 ## How to Run
 1. Install dependencies once: `npm install`
 2. Add your MongoDB Atlas connection string (`MONGODB_URI`) in `.env`

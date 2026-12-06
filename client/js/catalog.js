@@ -26,6 +26,10 @@ export const WEAPON_CATALOG = {
       requirement: "Starter gear",
       description: "Equipped from the start in Chapter 1."
     },
+    tutorial: {
+      controls: "[Left-Click / J] Light Slash • [E] Heavy Cleave • [Right-Click / F] Shield Block",
+      tip: "Your sole starting gear in Story Mode. Block frontal blows or Dodge Roll [C] while learning enemy attacks."
+    },
     survivalUnlockLevel: 1
   },
   bow: {
@@ -49,8 +53,12 @@ export const WEAPON_CATALOG = {
     },
     storyUnlock: {
       chapter: 2,
-      requirement: "Defeat 2 Ruins enemies in Chapter 1",
-      description: "Unlocks in Story Chapter 2 after proving yourself in the Courtyard Ruins."
+      requirement: "Defeat 2 Courtyard raiders in Chapter 1",
+      description: "Unlocks after completing Chapter 1 (Courtyard Raiders)."
+    },
+    tutorial: {
+      controls: "[2] Equip Bow • Hold [Right-Click] Aim • [Q] Crystal Sight • [Left-Click / J] Fire",
+      tip: "Arrows drop with gravity — aim slightly above distant targets and shoot heads for 2x damage!"
     },
     survivalUnlockLevel: 1
   },
@@ -70,9 +78,13 @@ export const WEAPON_CATALOG = {
       pvpBaseDamage: { thrust: 26, sweep: 36, throw: 52 }
     },
     storyUnlock: {
-      chapter: 3,
-      requirement: "Defeat Forest Shadow Stalker & Desert Obsidian Brute + gather 2 Wood, 2 Ore, 2 Crystal",
-      description: "Unlocks in Story Chapter 3 at the Iron Forge."
+      chapter: 9,
+      requirement: "Defeat Moonlight Warden at Moonlight Temple (Chapter 8)",
+      description: "Unlocks after clearing Story Chapter 8."
+    },
+    tutorial: {
+      controls: "[3] Equip Spear • [J] Thrust • [E] 220° Sweep • Hold [Right-Click / F] Throw",
+      tip: "Longest melee reach in your arsenal! Retrieve thrown spears at the glowing cyan ground beacon."
     },
     survivalUnlockLevel: 1
   },
@@ -92,9 +104,13 @@ export const WEAPON_CATALOG = {
       pvpBaseDamage: { combo: 18, spin: 38 }
     },
     storyUnlock: {
-      chapter: 4,
-      requirement: "Defeat Summit Obsidian Brute on Frostpeak Mountains",
-      description: "Unlocks in Story Chapter 4 before storming the Fortified City."
+      chapter: 12,
+      requirement: "Defeat Summit Obsidian Brute on Frostpeak Mountains (Chapter 11)",
+      description: "Unlocks after clearing Story Chapter 11 before the Citadel Siege."
+    },
+    tutorial: {
+      controls: "[4] Equip Dual Swords • Tap [J] 3-Hit Combo • [E / F] 360° Spin Attack",
+      tip: "Blistering 0.24s combo swings — overwhelm Malakor's elite Citadel guards up close!"
     },
     survivalUnlockLevel: 1
   },
@@ -111,9 +127,13 @@ export const WEAPON_CATALOG = {
       pvpBaseDamage: { cleave: 30, sunder: 56 }
     },
     storyUnlock: {
-      chapter: 2,
-      requirement: "Defeat 2 Ruins enemies in Chapter 1",
-      description: "Unlocks in Story Chapter 2 alongside the Ancient Bow."
+      chapter: 5,
+      requirement: "Deliver 3 Ancient Ore to Blacksmith Bram (Chapter 4)",
+      description: "Unlocks after clearing Story Chapter 4 at the Iron Forge."
+    },
+    tutorial: {
+      controls: "Hold [Tab] Weapon Wheel -> Battle Axe • [J] Cleave • [E / F] Armor Sunder",
+      tip: "Heavy bearded axe: Armor Sunder (56 DMG) shatters shields and staggers armored guardians."
     },
     survivalUnlockLevel: 1
   },
@@ -130,9 +150,13 @@ export const WEAPON_CATALOG = {
       pvpBaseDamage: { crush: 36, seismic_slam: 62 }
     },
     storyUnlock: {
-      chapter: 3,
-      requirement: "Complete Relics of Three Lands (Chapter 2)",
-      description: "Unlocks in Story Chapter 3 at the Iron Forge."
+      chapter: 8,
+      requirement: "Defeat Hollow Boneguard near Shadow Hollow (Chapter 7)",
+      description: "Unlocks after clearing Story Chapter 7."
+    },
+    tutorial: {
+      controls: "Hold [Tab] Weapon Wheel -> War Hammer • [J] Crush • [E / F] Seismic Slam AoE",
+      tip: "Seismic Slam slams a 4.4-unit shockwave into the earth (62 DMG), sending groups flying."
     },
     survivalUnlockLevel: 1
   }
@@ -160,9 +184,13 @@ export const SPELL_CATALOG = {
       pvpCooldownMs: 2200
     },
     storyUnlock: {
-      chapter: 1,
-      requirement: "Starter arcana",
-      description: "Available from the start in Chapter 1."
+      chapter: 4,
+      requirement: "Inspect Crystal Grotto Stele & defeat Grotto Flame Guardian (Chapter 3)",
+      description: "Unlocks after clearing Story Chapter 3."
+    },
+    tutorial: {
+      controls: "[5] Select Fireball • [X] Cast AoE Fire Orb (42 DMG, 22 Mana, 2.2s CD)",
+      tip: "Blasts a 3.4-unit fiery explosion on impact — upgrade spells Lv.1-4 inside Journal [I]!"
     },
     survivalUnlockLevel: 1
   },
@@ -185,9 +213,14 @@ export const SPELL_CATALOG = {
       pvpCooldownMs: 5000
     },
     storyUnlock: {
-      chapter: 2,
-      requirement: "Defeat 2 Ruins enemies in Chapter 1",
-      description: "Unlocks in Story Chapter 2 alongside the Ancient Bow."
+      chapter: 5,
+      isFreeBonus: true,
+      requirement: "Free low-level frost rune gifted by Blacksmith Bram (Chapter 4)",
+      description: "Unlocks free alongside the Battle Axe after Story Chapter 4."
+    },
+    tutorial: {
+      controls: "[6] Select Ice Freeze • [X] Cast Frost Nova (22 DMG + 3.5s Freeze, 24 Mana)",
+      tip: "Low-level utility magic gifted free at the Forge — locks fast enemies in solid ice!"
     },
     survivalUnlockLevel: 1
   },
@@ -209,9 +242,13 @@ export const SPELL_CATALOG = {
       pvpCooldownMs: 6000
     },
     storyUnlock: {
-      chapter: 4,
-      requirement: "Defeat Summit Obsidian Brute on Frostpeak Mountains",
-      description: "Unlocks in Story Chapter 4 before storming the Fortified City."
+      chapter: 13,
+      requirement: "Defeat Malakor, Iron Sovereign inside Fortified City (Chapter 12)",
+      description: "Unlocks upon conquering Story Chapter 12 (Final Boss)."
+    },
+    tutorial: {
+      controls: "[7] Select Lightning Strike • Aim • [X] Call Sky Bolt (64 DMG, 34 Mana)",
+      tip: "Calls a thunderbolt from the sky onto the targeted area. Reign supreme in Epilogue Free Roam!"
     },
     survivalUnlockLevel: 1
   },
@@ -230,9 +267,14 @@ export const SPELL_CATALOG = {
       pvpCooldownMs: 7000
     },
     storyUnlock: {
-      chapter: 1,
-      requirement: "Starter arcana",
-      description: "Available from the start in Chapter 1."
+      chapter: 2,
+      isFreeBonus: true,
+      requirement: "Free low-level healing magic earned after clearing Chapter 1",
+      description: "Unlocks free alongside the Ancient Bow after Story Chapter 1."
+    },
+    tutorial: {
+      controls: "[8] Select Healing • [X] Restore +38 HP (28 Mana, 7.0s CD)",
+      tip: "Introduces your blue Mana Bar! Cast whenever wounded in the wilds; Mana regenerates passively."
     },
     survivalUnlockLevel: 1
   },
@@ -252,9 +294,14 @@ export const SPELL_CATALOG = {
       pvpCooldownMs: 8000
     },
     storyUnlock: {
-      chapter: 3,
-      requirement: "Complete Relics of Three Lands (Chapter 2)",
-      description: "Unlocks in Story Chapter 3 at the Iron Forge."
+      chapter: 9,
+      isFreeBonus: true,
+      requirement: "Lunar ward granted alongside Ancient Spear (Chapter 8)",
+      description: "Unlocks after clearing Story Chapter 8."
+    },
+    tutorial: {
+      controls: "[9] Select Arcane Shield • [X] Activate (-60% Incoming DMG for 5.5s)",
+      tip: "Wraps your hero in a rune dome that cuts melee, arrow, and magic damage taken."
     },
     survivalUnlockLevel: 1
   },
@@ -274,9 +321,13 @@ export const SPELL_CATALOG = {
       pvpCooldownMs: 2800
     },
     storyUnlock: {
-      chapter: 2,
-      requirement: "Defeat 2 Ruins enemies in Chapter 1",
-      description: "Unlocks in Story Chapter 2 alongside the Chestnut Warhorse."
+      chapter: 7,
+      requirement: "Defeat Forest Shadow Stalker in Whispering Forest (Chapter 6)",
+      description: "Unlocks after clearing Story Chapter 6."
+    },
+    tutorial: {
+      controls: "[0] Select Wind Dash • [X] Cast Forward Burst (16 Mana, 2.8s CD)",
+      tip: "Propel forward on foot with brief invulnerability frames to slip past heavy boss swings."
     },
     survivalUnlockLevel: 1
   }
@@ -302,9 +353,13 @@ export const VEHICLE_CATALOG = {
       maxServerSpeed: 24
     },
     storyUnlock: {
-      chapter: 2,
-      requirement: "Defeat 2 Ruins enemies in Chapter 1",
-      description: "Unlocks in Story Chapter 2 alongside the Ancient Bow."
+      chapter: 3,
+      requirement: "Complete Elder Rowan's Timber quest in Sunlit Village (Chapter 2)",
+      description: "Unlocks after clearing Story Chapter 2."
+    },
+    tutorial: {
+      controls: "[G] Mount/Dismount • [Shift] Gallop • [Space] Jump • [V] Whistle",
+      tip: "Gallops at 16.5 speed across Aethelgard, supports horseback combat, and answers [V] Whistle anywhere."
     },
     survivalUnlockLevel: 1
   },
@@ -327,9 +382,13 @@ export const VEHICLE_CATALOG = {
       maxServerSpeed: 25
     },
     storyUnlock: {
-      chapter: 3,
-      requirement: "Complete Relics of Three Lands (Chapter 2)",
-      description: "Unlocks in Story Chapter 3 at the Iron Forge."
+      chapter: 10,
+      requirement: "Defeat Gate Shadow Stalker & secure Northern Aqueduct (Chapter 9)",
+      description: "Unlocks after clearing Story Chapter 9."
+    },
+    tutorial: {
+      controls: "[G] Board/Dismount • [W/S] Drive • [A/D] Wide Turn • [Shift] Charge • [2] Shoot",
+      tip: "High-speed war cart with sweeping turns — loose Bow arrows 360° while rolling forward!"
     },
     survivalUnlockLevel: 1
   },
@@ -360,9 +419,13 @@ export const VEHICLE_CATALOG = {
       maxServerSpeed: 30
     },
     storyUnlock: {
-      chapter: 4,
-      requirement: "Defeat Summit Obsidian Brute on Frostpeak Mountains",
-      description: "Unlocks in Story Chapter 4 for aerial flight over the Citadel."
+      chapter: 12,
+      requirement: "Defeat Summit Obsidian Brute atop Frostpeak Mountains (Chapter 11)",
+      description: "Unlocks after clearing Story Chapter 11 for aerial flight over the Citadel."
+    },
+    tutorial: {
+      controls: "[G] Mount • [Space] Take Off & Climb • Release Glide • [Shift] Boost • [C] Descend",
+      tip: "Refuel at glowing cyan Fuel Crystals (+35) to soar over city walls and fire arrows from the sky!"
     },
     survivalUnlockLevel: 1
   },
@@ -385,9 +448,13 @@ export const VEHICLE_CATALOG = {
       maxServerSpeed: 24
     },
     storyUnlock: {
-      chapter: 2,
-      requirement: "Defeat 2 Ruins enemies in Chapter 1",
-      description: "Unlocks in Story Chapter 2 for crossing the Scorched Desert."
+      chapter: 6,
+      requirement: "Defeat Desert Obsidian Brute & aid Scholar Tariq (Chapter 5)",
+      description: "Unlocks after clearing Story Chapter 5."
+    },
+    tutorial: {
+      controls: "[G] Mount/Dismount • [Shift] Desert Stride (+35% on Sand) • [Space] Jump",
+      tip: "Pacing gait uses half Warhorse stamina drain and gains +35% speed across Scorched Desert dunes!"
     },
     survivalUnlockLevel: 1
   },
@@ -417,9 +484,13 @@ export const VEHICLE_CATALOG = {
       maxServerSpeed: 18
     },
     storyUnlock: {
-      chapter: 3,
-      requirement: "Complete Relics of Three Lands (Chapter 2)",
-      description: "Unlocks in Story Chapter 3 to trample Fortress defenders."
+      chapter: 11,
+      requirement: "Defeat Sun Temple Colossus east of Riverford (Chapter 10)",
+      description: "Unlocks after clearing Story Chapter 10."
+    },
+    tutorial: {
+      controls: "[G] Mount Howdah • [W/S] March • [A/D] Steer • [Shift] Trample • [Space] Earth Stomp",
+      tip: "Heavy siege beast: [Shift] tramples foes (48 DMG) and [Space] triggers a 52 DMG Earth Stomp AoE!"
     },
     survivalUnlockLevel: 1
   }
@@ -498,10 +569,215 @@ export function computeSurvivalLevel(params) {
   return Math.min(99, Math.max(savedLevel, earned));
 }
 
+// Dynamic Story Progression Templates — auto-adapts whenever items are added or removed
+export const STORY_CHAPTER_TEMPLATES = {
+  1: {
+    eyebrow: "CHAPTER 1 — AWAKENING",
+    title: "Shadows Over Courtyard",
+    region: "Ancient Courtyard",
+    requirementLabel: "Defeat 2 Courtyard raiders",
+    kind: "quest",
+    npcHint: "Speak with Hunter Lyra [T] at (-5.5, -6.5) or clear 2 Courtyard guards.",
+    goldReward: 75,
+    extraNote: "+10 Arrows, +1 Ancient Ore"
+  },
+  2: {
+    eyebrow: "CHAPTER 2 — TIMBER & STEEDS",
+    title: "Aid for Sunlit Village",
+    region: "Sunlit Village (SW)",
+    requirementLabel: "Collect 3 Sun Wood & complete Elder Rowan's quest",
+    kind: "quest",
+    npcHint: "Speak with Elder Rowan [T] at Sunlit Village (-91.5, 84.5).",
+    goldReward: 100,
+    extraNote: "+2 Sun Wood (Free Builder Gift)"
+  },
+  3: {
+    eyebrow: "CHAPTER 3 — EMBER OF THE GROTTO",
+    title: "Secrets Beneath the Roots",
+    region: "Crystal Grotto Cave (NW)",
+    requirementLabel: "Inspect Crystal Grotto Stele or defeat cavern/ruins threat",
+    kind: "boss",
+    bossKey: "grotto_guardian",
+    npcHint: "Venture northwest to Crystal Grotto Cave (-195, -179).",
+    goldReward: 120,
+    extraNote: "Mana Conduit Awakened"
+  },
+  4: {
+    eyebrow: "CHAPTER 4 — IRON OF THE FORGE",
+    title: "Master Bram's Tempering",
+    region: "Sunlit Village / Peaks",
+    requirementLabel: "Collect 3 Ancient Ore & speak with Blacksmith Bram",
+    kind: "quest",
+    npcHint: "Deliver Ancient Ore to Blacksmith Bram [T] at (-102.5, 81.5).",
+    goldReward: 140,
+    extraNote: "+1 Guardian Core"
+  },
+  5: {
+    eyebrow: "CHAPTER 5 — DUNES OF THE SOVEREIGN",
+    title: "Trial of the Scorched Desert",
+    region: "Scorched Desert (SE)",
+    requirementLabel: "Defeat Desert Obsidian Brute",
+    kind: "boss",
+    bossKey: "desert_brute",
+    npcHint: "Battle the brute near the Grand Pyramid & Oasis (105, 85).",
+    goldReward: 160,
+    extraNote: "+2 Desert Crystals"
+  },
+  6: {
+    eyebrow: "CHAPTER 6 — CURSE OF THE CANOPY",
+    title: "Shadows in Whispering Forest",
+    region: "Whispering Forest (NW)",
+    requirementLabel: "Defeat Forest Shadow Stalker",
+    kind: "boss",
+    bossKey: "forest_stalker",
+    npcHint: "Hunt the Forest Shadow Stalker near (-96, -78).",
+    goldReward: 175,
+    extraNote: "Full Health & Mana"
+  },
+  7: {
+    eyebrow: "CHAPTER 7 — HOLLOW OF IRON",
+    title: "Frontier Watch at Highwatch",
+    region: "Highwatch & Shadow Hollow (W)",
+    requirementLabel: "Defeat 8 total foes or clear Frontier Guardian",
+    kind: "boss",
+    bossKey: "hollow_warden",
+    npcHint: "Report to Ranger Astrid (-251, 168) or purge Shadow Hollow.",
+    goldReward: 190,
+    extraNote: "+2 Ancient Ore"
+  },
+  8: {
+    eyebrow: "CHAPTER 8 — SANCTUM OF THE MOON",
+    title: "Trials of Moonlight Temple",
+    region: "Moonlight Temple (Deep NW)",
+    requirementLabel: "Inspect Moonlight Temple or defeat 10 total foes",
+    kind: "boss",
+    bossKey: "moonlight_warden",
+    npcHint: "Visit Moonlight Temple (-255, -210) in the deep northwest.",
+    goldReward: 210,
+    extraNote: "+1 Guardian Core"
+  },
+  9: {
+    eyebrow: "CHAPTER 9 — ROAD OF THE CHARIOTEER",
+    title: "Breach the Outer Gate",
+    region: "Fortified City Gatehouse (N)",
+    requirementLabel: "Defeat Gate Shadow Stalker",
+    kind: "boss",
+    bossKey: "gate_stalker",
+    npcHint: "Clear the Gate Shadow Stalker guarding (-18, -114).",
+    goldReward: 230,
+    extraNote: "+10 Arrows"
+  },
+  10: {
+    eyebrow: "CHAPTER 10 — COLOSSUS OF THE SUN",
+    title: "Eastern River & Temple",
+    region: "Riverford & Sun Temple (E/SE)",
+    requirementLabel: "Speak with Ferryman Corin or defeat 12 total foes",
+    kind: "boss",
+    bossKey: "sun_colossus",
+    npcHint: "Cross Silverflow Bridge to Riverford (220, 18) & Sun Temple.",
+    goldReward: 260,
+    extraNote: "+2 Guardian Cores"
+  },
+  11: {
+    eyebrow: "CHAPTER 11 — ASCENT OF FROSTPEAK",
+    title: "Wings Above the Glacier",
+    region: "Frostpeak Mountains (NE)",
+    requirementLabel: "Defeat Summit Obsidian Brute",
+    kind: "boss",
+    bossKey: "mountain_brute",
+    npcHint: "Climb northeast to Frostpeak Summit (114, -96).",
+    goldReward: 290,
+    extraNote: "Full Bird Fuel"
+  },
+  12: {
+    eyebrow: "CHAPTER 12 — THE IRON SOVEREIGN",
+    title: "Fall of Malakor",
+    region: "Fortified City Keep (N)",
+    requirementLabel: "Defeat Malakor, Iron Sovereign",
+    kind: "boss",
+    bossKey: "malakor",
+    isFinale: true,
+    npcHint: "Storm the Citadel Keep at (0, -135) & defeat Malakor!",
+    goldReward: 400,
+    extraNote: "All Relics & Epilogue Restored"
+  }
+};
+
+export function getAllCatalogItems() {
+  const out = [];
+  Object.values(WEAPON_CATALOG).forEach((entry) => out.push(entry));
+  Object.values(SPELL_CATALOG).forEach((entry) => out.push(entry));
+  Object.values(VEHICLE_CATALOG).forEach((entry) => out.push(entry));
+  return out;
+}
+
+export function getStoryItemsUnlockedAt(targetChapter) {
+  const ch = Math.max(1, Math.floor(Number(targetChapter) || 1));
+  return getAllCatalogItems().filter((entry) => {
+    const unlockCh = entry && entry.storyUnlock ? Number(entry.storyUnlock.chapter) : 1;
+    return unlockCh === ch;
+  });
+}
+
+export function getStoryChapterBounds(extraMaxChapter) {
+  let maxUnlockChapter = 2;
+  const items = getAllCatalogItems();
+  for (let i = 0; i < items.length; i++) {
+    const uc = Number(items[i] && items[i].storyUnlock && items[i].storyUnlock.chapter) || 1;
+    if (uc > maxUnlockChapter) maxUnlockChapter = uc;
+  }
+  const tplNums = Object.keys(STORY_CHAPTER_TEMPLATES).map(Number).filter(Number.isFinite);
+  const highestTpl = tplNums.length ? Math.max(...tplNums) : 1;
+  const minEnd = Math.max(highestTpl + 1, maxUnlockChapter, Number(extraMaxChapter) || 1);
+  // Epilogue chapter starts immediately after the final playable chapter
+  const epilogueChapter = Math.max(maxUnlockChapter, highestTpl + 1, minEnd);
+  const finalPlayableChapter = Math.max(1, epilogueChapter - 1);
+  return {
+    starterChapter: 1,
+    maxUnlockChapter,
+    finalPlayableChapter,
+    epilogueChapter
+  };
+}
+
+export function getDynamicStoryPlan() {
+  const bounds = getStoryChapterBounds();
+  const chapters = {};
+  for (let ch = 1; ch <= bounds.finalPlayableChapter; ch++) {
+    const tpl = STORY_CHAPTER_TEMPLATES[ch] || null;
+    const rewardItems = getStoryItemsUnlockedAt(ch + 1);
+    const primaryRewards = rewardItems.filter((item) => !(item.storyUnlock && item.storyUnlock.isFreeBonus));
+    const bonusRewards = rewardItems.filter((item) => Boolean(item.storyUnlock && item.storyUnlock.isFreeBonus));
+    const unlockSummary = rewardItems.length
+      ? rewardItems.map((it) => it.label + (it.storyUnlock && it.storyUnlock.isFreeBonus ? " (Free)" : "")).join(" + ")
+      : "Gold & Relic Milestone";
+
+    chapters[ch] = {
+      chapter: ch,
+      eyebrow: tpl ? tpl.eyebrow : `CHAPTER ${ch} — EXPEDITION`,
+      title: tpl ? tpl.title : (primaryRewards[0] ? `Relic of ${primaryRewards[0].label}` : `Trail Milestone ${ch}`),
+      region: tpl ? tpl.region : "Aethelgard Realm",
+      requirementLabel: tpl ? tpl.requirementLabel : `Defeat ${ch + 2} enemies or complete frontier quest`,
+      kind: tpl ? tpl.kind : "quest",
+      bossKey: tpl ? tpl.bossKey || null : null,
+      isFinale: tpl ? Boolean(tpl.isFinale) : (ch === bounds.finalPlayableChapter),
+      npcHint: tpl ? tpl.npcHint : "Explore nearby landmarks and defeat regional threats.",
+      goldReward: tpl ? tpl.goldReward : 100 + ch * 20,
+      extraNote: tpl ? tpl.extraNote : "",
+      rewardItems,
+      primaryRewards,
+      bonusRewards,
+      unlockSummary
+    };
+  }
+  return { bounds, chapters };
+}
+
 export function resolveOwnedCatalogItems(ctx) {
   const opts = ctx || {};
   const mode = opts.mode === "survival" ? "survival" : "story";
-  const chapter = Math.max(1, Math.min(5, Math.floor(Number(opts.storyChapter) || 1)));
+  const maxChapter = getStoryChapterBounds().epilogueChapter;
+  const chapter = Math.max(1, Math.min(maxChapter, Math.floor(Number(opts.storyChapter) || 1)));
   const survivalLevel = Math.max(1, Math.floor(Number(opts.survivalLevel) || 1));
 
   // Preserve any valid legacy unlocks already persisted on an existing MongoDB save

@@ -1967,5 +1967,86 @@ kbd {
   border-radius: 8px;
 }
 
+.spell-slot.locked {
+  opacity: 0.4;
+  filter: grayscale(0.75);
+}
+
+#item-tutorial-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 265;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 10, 14, 0.62);
+  backdrop-filter: blur(4px);
+  pointer-events: auto;
+}
+
+.tutorial-card {
+  width: min(560px, 92vw);
+  padding: 22px 24px;
+  background: rgba(16, 18, 22, 0.96);
+  border: 2px solid rgba(112, 232, 255, 0.76);
+  border-radius: 14px;
+  box-shadow: 0 20px 52px rgba(0, 0, 0, 0.85);
+}
+
+.tut-top-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.tut-free-badge {
+  padding: 2px 9px;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  color: #102418;
+  background: linear-gradient(180deg, #88f7b8 0%, #48c97e 100%);
+  border-radius: 999px;
+}
+
+.tutorial-card h2 {
+  font-size: 24px;
+  color: #ffd97d;
+  margin: 2px 0 10px;
+}
+
+.tut-stats-pill {
+  display: inline-block;
+  padding: 5px 11px;
+  margin-bottom: 10px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #b7f4ff;
+  background: rgba(24, 52, 66, 0.75);
+  border: 1px solid rgba(102, 226, 255, 0.45);
+  border-radius: 7px;
+}
+
+.tut-controls-box {
+  padding: 10px 13px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.45;
+  color: #ffe9a8;
+  background: rgba(212, 175, 110, 0.14);
+  border: 1px solid rgba(218, 182, 108, 0.55);
+  border-radius: 8px;
+}
+
+.tut-tip {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: #e6dfd0;
+  margin-bottom: 16px;
+}
+
 
 

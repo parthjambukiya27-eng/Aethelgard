@@ -7,7 +7,8 @@ import {
   VALID_SPELL_IDS,
   VALID_VEHICLE_IDS,
   computeSurvivalLevel,
-  resolveOwnedCatalogItems
+  resolveOwnedCatalogItems,
+  getStoryChapterBounds
 } from "../../client/js/catalog.js";
 
 export const VALID_GAME_MODES = new Set(["story", "survival"]);
@@ -16,7 +17,17 @@ const VALID_SPELLS = new Set(VALID_SPELL_IDS);
 const VALID_MOUNTS = new Set(VALID_VEHICLE_IDS);
 const VALID_RIDES = new Set(["foot", ...VALID_VEHICLE_IDS]);
 const VALID_QUEST_STATES = new Set(["available", "active", "completed"]);
-const VALID_BOSSES = new Set(["forest_stalker", "desert_brute", "mountain_brute", "malakor"]);
+const VALID_BOSSES = new Set([
+  "grotto_guardian",
+  "forest_stalker",
+  "desert_brute",
+  "hollow_warden",
+  "moonlight_warden",
+  "gate_stalker",
+  "sun_colossus",
+  "mountain_brute",
+  "malakor"
+]);
 const VALID_CAMP_KINDS = new Set(["campfire", "tent", "palisade", "watchtower"]);
 const VALID_REASONS = new Set([
   "manual",
@@ -24,6 +35,7 @@ const VALID_REASONS = new Set([
   "quest_accepted",
   "quest_completed",
   "story_chapter",
+  "shrine_claimed",
   "weapon_upgrade",
   "spell_upgrade",
   "boss_defeated",
@@ -178,9 +190,10 @@ export function validateGameSavePayload(body) {
     q5: pickQ("q5")
   };
 
+  const maxStoryChapter = getStoryChapterBounds().epilogueChapter;
   const worldRaw = isPlainObject(body.world) ? body.world : {};
   const world = {
-    storyPart: clampInt(worldRaw.storyPart, 1, 5, 1),
+    storyPart: clampInt(worldRaw.storyPart, 1, maxStoryChapter, 1),
     bossDefeated: Boolean(worldRaw.bossDefeated),
     enemiesDefeated: clampInt(worldRaw.enemiesDefeated, 0, 999999, 0),
     timeOfDay: clampNum(worldRaw.timeOfDay, 0, 1, 0.36)
@@ -190,12 +203,12 @@ export function validateGameSavePayload(body) {
   const seenCutscenes = [];
   if (Array.isArray(storyRaw.seenCutscenes)) {
     for (const num of storyRaw.seenCutscenes) {
-      if (typeof num === "number" && Number.isInteger(num) && num >= 1 && num <= 5 && !seenCutscenes.includes(num)) {
+      if (typeof num === "number" && Number.isInteger(num) && num >= 1 && num <= maxStoryChapter && !seenCutscenes.includes(num)) {
         seenCutscenes.push(num);
       }
     }
   }
-  const chapter = clampInt(storyRaw.chapter, 1, 5, world.storyPart);
+  const chapter = clampInt(storyRaw.chapter, 1, maxStoryChapter, world.storyPart);
   const survRaw = isPlainObject(body.survival) ? body.survival : {};
   const campStructures = [];
   if (Array.isArray(survRaw.campStructures)) {
@@ -288,10 +301,11 @@ export function applyServerOwnershipToSave(saveData, existingDoc) {
   const prevSurv = (existing && existing.survival) || {};
   const prevOwn = (existing && existing.ownership) || {};
 
+  const maxStoryChapter = getStoryChapterBounds().epilogueChapter;
   const curChapter = clampInt(
     Math.max(saveData.story ? saveData.story.chapter : 1, prevStory.chapter || 1),
     1,
-    5,
+    maxStoryChapter,
     1
   );
 

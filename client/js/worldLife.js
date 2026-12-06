@@ -3,7 +3,7 @@
 // ============================================================================
 import { CONFIG, MATERIAL_INFO, WEAPON_STATS, WEAPON_UPGRADE_RECIPES, GRAPHICS_PRESETS } from "./config.js";
 import { SPELL_CATALOG, SPELL_UPGRADE_RECIPES, VALID_WEAPON_IDS, VALID_SPELL_IDS, getSpellUpgradeMults, getCatalogEntry } from "./catalog.js";
-import { gameState, refs, addCollectedMaterial, STORY_CHAPTERS, QUEST_DEFINITIONS } from "./state.js";
+import { gameState, refs, addCollectedMaterial, STORY_CHAPTERS, QUEST_DEFINITIONS, refreshDynamicStoryChapters } from "./state.js";
 import { SoundFX } from "./audio.js";
 import { getTerrainHeight, getRegionAt, updateDayNight, advanceTimeOfDay, updateWorldStreaming, updateSunShadow, addCylinderCollider } from "./world.js";
 import { spawnImpactSparks, showCombatToast } from "./effects.js";
@@ -758,6 +758,7 @@ export function handleDialoguePrimaryOrClose() {
       spawnImpactSparks(refs.playerGroup.position.clone().add(new THREE.Vector3(0, 1.4, 0)), 0x66f5ff, 20);
       showCombatToast("Shrine Relic Claimed: +60 Gold & +2 " + rewardMat.toUpperCase() + "!", 2.4);
       triggerCheckpointSave("shrine_claimed", "Checkpoint Saved (Lore Shrine!)");
+      updateStoryProgression();
       renderDialogueBox();
       return;
     }
@@ -787,6 +788,7 @@ export function handleDialoguePrimaryOrClose() {
     spawnImpactSparks(refs.playerGroup.position.clone().add(new THREE.Vector3(0, 1.4, 0)), 0xffdf6b, 22);
     showCombatToast("Quest Complete: " + q.title + " (" + q.rewardText + ")", 2.8);
     triggerCheckpointSave("quest_completed", "Checkpoint Saved (Quest Complete!)");
+    updateStoryProgression();
     renderDialogueBox();
     return;
   }
@@ -1464,9 +1466,15 @@ export async function loadGameFromCloud(requestedMode, isStartup) {
       gameState.weapon = "";
       setActiveWeapon(weap.active);
     }
-    const desiredSpell = (data.spells && data.spells.active) || gameState.ownership.spells[0] || "fireball";
-    if (!setActiveSpell(desiredSpell, true)) {
-      gameState.activeSpell = (gameState.ownership.spells && gameState.ownership.spells[0]) || "fireball";
+    const desiredSpell = (data.spells && data.spells.active && gameState.ownership.spells.includes(data.spells.active))
+      ? data.spells.active
+      : (gameState.ownership.spells[0] || "");
+    if (desiredSpell) {
+      if (!setActiveSpell(desiredSpell, true)) {
+        gameState.activeSpell = gameState.ownership.spells[0] || "";
+      }
+    } else {
+      gameState.activeSpell = "";
     }
 
     rebuildCampStructures();
@@ -1597,7 +1605,6 @@ export function startNewMode(mode) {
   VALID_WEAPON_IDS.forEach(function (wKey) { gameState.weaponLevels[wKey] = 1; });
   gameState.spellLevels = { fireball: 1, freeze: 1, lightning: 1, heal: 1, shield: 1, dash: 1 };
   gameState.mana = CONFIG.maxMana;
-  gameState.activeSpell = "fireball";
   gameState.quests = { q1: "available", q2: "available", q3: "available", q4: "available", q5: "available" };
   gameState.claimedShrines = [];
   gameState.timeOfDay = 0.36;
@@ -1608,6 +1615,7 @@ export function startNewMode(mode) {
   refs.lastSavedRegion = "Ancient Courtyard";
 
   if (targetMode === "story") {
+    refreshDynamicStoryChapters();
     gameState.storyProgress = {
       chapter: 1,
       unlockedWeapons: ["sword"],
@@ -1620,15 +1628,16 @@ export function startNewMode(mode) {
   } else {
     gameState.storyProgress = {
       chapter: 1,
-      unlockedWeapons: ["sword", "bow", "spear", "dualswords"],
+      unlockedWeapons: [],
       unlockedSpells: [],
-      unlockedMounts: ["horse", "chariot", "bird"],
+      unlockedMounts: [],
       bossesDefeated: [],
       seenCutscenes: []
     };
     gameState.survival = { level: 1, hunger: 100, rations: 3, daysSurvived: 0, nightKills: 0, campStructures: [] };
   }
   syncLocalCatalogOwnership();
+  gameState.activeSpell = (gameState.ownership && gameState.ownership.spells && gameState.ownership.spells[0]) || "";
 
   gameState.weapon = "";
   setActiveWeapon("sword");
@@ -1727,7 +1736,15 @@ export function setupPhase10Menus() {
   registerModeHooks({
     onCheckpoint: triggerCheckpointSave,
     onEnding: openEndingScreen,
-    onInventoryRefresh: renderInventoryModal
+    onInventoryRefresh: renderInventoryModal,
+    onEquipItem: function (item) {
+      if (!item) return;
+      if (item.category === "weapon") {
+        setActiveWeapon(item.id);
+      } else if (item.category === "spell") {
+        setActiveSpell(item.id, false);
+      }
+    }
   });
 
   if (hudRefs.pauseMenuBtn) {

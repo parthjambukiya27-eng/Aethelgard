@@ -134,13 +134,13 @@ const gameSaveSchema = new mongoose.Schema(
       q5: { type: String, enum: ["available", "active", "completed"], default: "available" }
     },
     world: {
-      storyPart: { type: Number, default: 1, min: 1, max: 5 },
+      storyPart: { type: Number, default: 1, min: 1, max: 99 },
       bossDefeated: { type: Boolean, default: false },
       enemiesDefeated: { type: Number, default: 0, min: 0 },
       timeOfDay: { type: Number, default: 0.36, min: 0, max: 1 }
     },
     story: {
-      chapter: { type: Number, default: 1, min: 1, max: 5 },
+      chapter: { type: Number, default: 1, min: 1, max: 99 },
       unlockedWeapons: { type: [String], default: ["sword"] },
       unlockedSpells: { type: [String], default: [] },
       unlockedMounts: { type: [String], default: [] },

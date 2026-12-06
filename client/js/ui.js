@@ -10,8 +10,8 @@ import { setActiveWeapon, tryJump, tryDodgeRoll, handlePrimaryAttack, handleSeco
 import { setActiveSpell, cycleActiveSpell, tryCastSpell, getSpellStatsSummary } from "./magic.js";
 import { whistleForHorse, tryMountOrDismount, getChariotDriverPosition } from "./mounts.js";
 import { getNearestVillager, tryTalkToNearestVillager, closeDialogue, handleDialoguePrimaryOrClose, toggleInventoryModal, saveGameToCloud, loadGameFromCloud, togglePauseMenu } from "./worldLife.js";
-import { isWeaponUnlocked, isSpellUnlocked, advanceCutscene, closeCutscene, toggleSurvivalModal, eatSurvivalRation } from "./modes.js";
-import { VALID_WEAPON_IDS, VALID_SPELL_IDS, WEAPON_CATALOG } from "./catalog.js";
+import { isWeaponUnlocked, isSpellUnlocked, advanceCutscene, closeCutscene, advanceItemTutorial, closeItemTutorial, toggleSurvivalModal, eatSurvivalRation } from "./modes.js";
+import { VALID_WEAPON_IDS, VALID_SPELL_IDS, WEAPON_CATALOG, SPELL_CATALOG } from "./catalog.js";
 import { toggleFastTravelModal } from "./wildlife.js";
 
 export const hudRefs = {
@@ -527,7 +527,7 @@ export function updateHUD() {
     const slotEl = pair[0];
     const cdEl = pair[1];
     const cdSec = (gameState.spellCooldowns && gameState.spellCooldowns[sId]) || 0;
-    slotEl.classList.toggle("active", gameState.activeSpell === sId);
+    slotEl.classList.toggle("active", isSpellUnlocked(sId) && gameState.activeSpell === sId);
     slotEl.classList.toggle("locked", !isSpellUnlocked(sId));
     slotEl.classList.toggle("on-cd", cdSec > 0.05);
     if (cdEl) {
@@ -535,7 +535,17 @@ export function updateHUD() {
     }
   }
   if (hudRefs.spellStats) {
-    hudRefs.spellStats.textContent = getSpellStatsSummary(gameState.activeSpell);
+    if (gameState.activeSpell && isSpellUnlocked(gameState.activeSpell)) {
+      hudRefs.spellStats.textContent = getSpellStatsSummary(gameState.activeSpell);
+    } else {
+      const sortedSpells = Object.values(SPELL_CATALOG).sort(function (a, b) {
+        return (a.storyUnlock.chapter || 99) - (b.storyUnlock.chapter || 99);
+      });
+      const firstSpell = sortedSpells[0];
+      hudRefs.spellStats.textContent = firstSpell
+        ? ("No Spells Yet • Clear Ch." + Math.max(1, (firstSpell.storyUnlock.chapter || 2) - 1) + " -> " + firstSpell.label)
+        : "No Spells Unlocked Yet";
+    }
   }
 
   if (hudRefs.slotSword) {
@@ -991,7 +1001,7 @@ export function setupInputAndCamera() {
 
   function openWeaponWheel() {
     if (gameState.weaponWheelOpen || gameState.isDead || gameState.screenMode !== "playing") return;
-    if (gameState.inventoryOpen || gameState.survivalModalOpen || gameState.fastTravelOpen || gameState.activeDialogueNpc || gameState.cutsceneOpen) return;
+    if (gameState.inventoryOpen || gameState.survivalModalOpen || gameState.fastTravelOpen || gameState.activeDialogueNpc || gameState.cutsceneOpen || gameState.tutorialOpen) return;
     gameState.weaponWheelOpen = true;
     gameState.isAiming = false;
     gameState.isBlocking = false;
@@ -1088,6 +1098,16 @@ export function setupInputAndCamera() {
         advanceCutscene();
       } else if (code === "Escape") {
         closeCutscene();
+      }
+      return;
+    }
+
+    if (gameState.tutorialOpen) {
+      if (code === "Space" || code === "Enter") {
+        e.preventDefault();
+        advanceItemTutorial();
+      } else if (code === "Escape") {
+        closeItemTutorial();
       }
       return;
     }

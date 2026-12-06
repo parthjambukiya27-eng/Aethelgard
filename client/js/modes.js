@@ -4,8 +4,18 @@
 // 2. Survival/Adventure Mode: hunger, gathering, crafting, camp & night fury.
 // ============================================================================
 import { CONFIG, WEAPON_STATS, MATERIAL_INFO } from "./config.js";
-import { WEAPON_CATALOG, VEHICLE_CATALOG, SPELL_CATALOG, resolveOwnedCatalogItems, computeSurvivalLevel } from "./catalog.js";
-import { gameState, refs, addCollectedMaterial } from "./state.js";
+import {
+  WEAPON_CATALOG,
+  VEHICLE_CATALOG,
+  SPELL_CATALOG,
+  getAllCatalogItems,
+  getDynamicStoryPlan,
+  getStoryChapterBounds,
+  getStoryItemsUnlockedAt,
+  resolveOwnedCatalogItems,
+  computeSurvivalLevel
+} from "./catalog.js";
+import { gameState, refs, addCollectedMaterial, refreshDynamicStoryChapters } from "./state.js";
 import { SoundFX } from "./audio.js";
 import { spawnImpactSparks, showCombatToast } from "./effects.js";
 import {
@@ -20,62 +30,81 @@ import {
 const modeHooks = {
   onCheckpoint: null,
   onEnding: null,
-  onInventoryRefresh: null
+  onInventoryRefresh: null,
+  onEquipItem: null
 };
 
 export function registerModeHooks(hooks) {
   if (hooks.onCheckpoint) modeHooks.onCheckpoint = hooks.onCheckpoint;
   if (hooks.onEnding) modeHooks.onEnding = hooks.onEnding;
   if (hooks.onInventoryRefresh) modeHooks.onInventoryRefresh = hooks.onInventoryRefresh;
+  if (hooks.onEquipItem) modeHooks.onEquipItem = hooks.onEquipItem;
 }
 
 // ----------------------------------------------------------------------------
-// 1. STORY MODE: CUTSCENES, CHAPTERS, BOSSES & ORDERED UNLOCKS
+// 1. STORY MODE: DYNAMIC CUTSCENES, CHAPTERS, TUTORIALS & ORDERED UNLOCKS
 // ----------------------------------------------------------------------------
-export const STORY_CUTSCENES = {
-  1: {
-    eyebrow: "CHAPTER 1 — AWAKENING",
-    title: "Shadows Over the Courtyard",
-    slides: [
-      "Once-peaceful Aethelgard lies beneath the shadow of Malakor, the Iron Sovereign. Ancient constructs now patrol the northern archway and surrounding wilds.",
-      "Armed only with your Sword & Shield [1], prove your mettle: speak with Hunter Lyra [T] or defeat 2 Ruins enemies to earn the Ancient Bow and a Chestnut Warhorse."
-    ]
-  },
-  2: {
-    eyebrow: "CHAPTER 2 — THE SCOUT'S TRAIL",
-    title: "Ancient Bow & Steed Unlocked",
-    slides: [
-      "The courtyard guard falls, and Scout Lyra entrusts you with the Ancient Bow [2] (+10 Arrows) and her swift Chestnut Warhorse ([G] Mount / [V] Whistle).",
-      "Ride west to Whispering Forest and southeast to Scorched Desert. Defeat the Forest Shadow Stalker and Desert Obsidian Brute while gathering 2 Sun Wood, 2 Ancient Ore, and 2 Desert Crystals."
-    ]
-  },
-  3: {
-    eyebrow: "CHAPTER 3 — THE IRON FORGE",
-    title: "Ancient Spear & Two-Horse Chariot Unlocked",
-    slides: [
-      "Both regional beasts have fallen and the relics of three lands burn bright. Blacksmith Bram reforges the Ancient Spear [3] and hitches the Two-Horse War Chariot [G].",
-      "Drive northeast up Frostpeak Mountains and shatter the Summit Obsidian Brute guarding the alpine shrine to unlock the skyward relics!"
-    ]
-  },
-  4: {
-    eyebrow: "CHAPTER 4 — WINGS OVER THE CITADEL",
-    title: "Double Swords & Flying Wooden Bird Unlocked",
-    slides: [
-      "Atop Frostpeak Summit, ancient cedar magic awakens! You unlock swift Double Swords [4] and the Flying Wooden Bird ([G] Mount, [Space] Take Off & Climb).",
-      "Storm the Fortified City in the far north and overthrow Malakor, Iron Sovereign to restore dawn across all five lands!"
-    ]
-  },
-  5: {
-    eyebrow: "EPILOGUE — DAWN OF AETHELGARD",
-    title: "The Sun Crown Restored",
-    slides: [
-      "Malakor collapses inside the Citadel Keep, and his dark magic scatters into golden morning mist across Sunlit Village, Whispering Forest, Scorched Desert, and Frostpeak Mountains.",
-      "Every relic, steed, and sky-ship of Aethelgard now answers your call freely. Thank you for completing Story Mode!"
-    ]
+export const STORY_CUTSCENES = {};
+
+export function getStoryCutsceneDef(chapterNum) {
+  const plan = getDynamicStoryPlan();
+  const bounds = plan.bounds;
+  const ch = Math.max(1, Math.min(bounds.epilogueChapter, Math.floor(Number(chapterNum) || 1)));
+
+  if (ch === 1) {
+    const ch1Meta = plan.chapters[1];
+    return {
+      eyebrow: ch1Meta ? ch1Meta.eyebrow : "CHAPTER 1 — AWAKENING",
+      title: ch1Meta ? ch1Meta.title : "Shadows Over the Courtyard",
+      slides: [
+        "Once-peaceful Aethelgard lies beneath the shadow of Malakor, the Iron Sovereign. Ancient constructs now patrol the northern archway and outer wilds.",
+        "You begin armed ONLY with your Basic Sword & Shield [1] — no bow, no spells, no steed yet. Defeat 2 Courtyard raiders (or speak with Hunter Lyra [T]) to unlock: " + (ch1Meta ? ch1Meta.unlockSummary : "Ancient Bow") + "."
+      ]
+    };
   }
-};
+
+  if (ch >= bounds.epilogueChapter) {
+    const epiUnlocks = getStoryItemsUnlockedAt(bounds.epilogueChapter);
+    const epiNames = epiUnlocks.length ? (" Final relic unlocked: " + epiUnlocks.map((it) => it.label).join(" + ") + "!") : "";
+    return {
+      eyebrow: "EPILOGUE — DAWN OF AETHELGARD",
+      title: "The Sun Crown Restored",
+      slides: [
+        "Malakor collapses inside the Citadel Keep, and his dark sorcery scatters into golden morning mist across Sunlit Village, Whispering Forest, Scorched Desert, and Frostpeak Mountains.",
+        "Every unlocked relic, spell, and mount of Aethelgard now answers your call freely across all regions." + epiNames + " Thank you for completing Story Mode!"
+      ]
+    };
+  }
+
+  const prevMeta = plan.chapters[ch - 1];
+  const curMeta = plan.chapters[ch];
+  const unlockedItems = getStoryItemsUnlockedAt(ch);
+  const unlockNames = unlockedItems.length
+    ? unlockedItems.map((it) => it.label + (it.storyUnlock && it.storyUnlock.isFreeBonus ? " (Free Bonus)" : "")).join(" & ")
+    : "Chapter Milestone Rewards";
+
+  return {
+    eyebrow: curMeta ? curMeta.eyebrow : ("CHAPTER " + ch),
+    title: curMeta ? curMeta.title : ("Chapter " + ch),
+    slides: [
+      (prevMeta ? (prevMeta.title + " complete! ") : "") + "Unlocked: " + unlockNames + ". After this scene, a short New Item Tutorial will walk you through the controls.",
+      (curMeta ? (curMeta.npcHint + " Objective: " + curMeta.requirementLabel + " -> Unlocks " + curMeta.unlockSummary + ".") : "Press onward across Aethelgard!")
+    ]
+  };
+}
+
+export function rebuildDynamicStoryCutscenes() {
+  const bounds = getStoryChapterBounds();
+  Object.keys(STORY_CUTSCENES).forEach((k) => delete STORY_CUTSCENES[k]);
+  for (let ch = 1; ch <= bounds.epilogueChapter; ch++) {
+    STORY_CUTSCENES[ch] = getStoryCutsceneDef(ch);
+  }
+}
+
+rebuildDynamicStoryCutscenes();
 
 let activeCutsceneState = null;
+let activeTutorialState = null;
 
 function releaseCursorLock() {
   if (document.pointerLockElement && document.exitPointerLock) {
@@ -105,7 +134,8 @@ export function renderCutsceneOverlay() {
 }
 
 export function playCutscene(cutsceneId, onFinishCallback) {
-  const def = STORY_CUTSCENES[cutsceneId];
+  rebuildDynamicStoryCutscenes();
+  const def = STORY_CUTSCENES[cutsceneId] || getStoryCutsceneDef(cutsceneId);
   if (!def) {
     if (onFinishCallback) onFinishCallback();
     return;
@@ -194,24 +224,130 @@ export function isMountUnlocked(mountKey) {
   return list.includes(mountKey);
 }
 
+function renderItemTutorialOverlay() {
+  if (!activeTutorialState) return;
+  const item = activeTutorialState.items[activeTutorialState.index];
+  if (!item) return;
+
+  const eyebrowEl = document.getElementById("tut-eyebrow");
+  const freeBadgeEl = document.getElementById("tut-free-badge");
+  const titleEl = document.getElementById("tut-title");
+  const statsEl = document.getElementById("tut-stats");
+  const controlsEl = document.getElementById("tut-controls");
+  const tipEl = document.getElementById("tut-tip");
+  const stepEl = document.getElementById("tut-step");
+  const equipBtn = document.getElementById("tut-equip-btn");
+  const nextBtn = document.getElementById("tut-next-btn");
+
+  const catLabel = (item.category || "item").toUpperCase();
+  const isFree = Boolean(item.storyUnlock && item.storyUnlock.isFreeBonus);
+  if (eyebrowEl) {
+    eyebrowEl.textContent = "NEW " + catLabel + " UNLOCKED • CH." + activeTutorialState.chapterCleared + " COMPLETE";
+  }
+  if (freeBadgeEl) freeBadgeEl.classList.toggle("hidden", !isFree);
+  if (titleEl) titleEl.textContent = item.label || item.id;
+  if (statsEl) statsEl.textContent = item.summary || (item.storyUnlock && item.storyUnlock.description) || "";
+  if (controlsEl) {
+    controlsEl.textContent = (item.tutorial && item.tutorial.controls) ||
+      (item.category === "vehicle" ? "Press [G] near mount to ride / dismount" : "Select from HUD or Weapon Wheel [Tab]");
+  }
+  if (tipEl) {
+    tipEl.textContent = (item.tutorial && item.tutorial.tip) ||
+      (item.storyUnlock && item.storyUnlock.description) ||
+      "Test your newly unlocked gear in the world!";
+  }
+  if (stepEl) {
+    stepEl.textContent = (activeTutorialState.index + 1) + " / " + activeTutorialState.items.length;
+  }
+  if (equipBtn) {
+    const canEquip = item.category === "weapon" || item.category === "spell";
+    equipBtn.classList.toggle("hidden", !canEquip);
+    equipBtn.textContent = item.category === "spell" ? "Select Spell & Try" : "Equip & Try Now";
+  }
+  if (nextBtn) {
+    nextBtn.textContent = activeTutorialState.index + 1 < activeTutorialState.items.length
+      ? "Next New Item [Space]"
+      : "Got It [Space / Enter]";
+  }
+}
+
+export function openItemTutorialQueue(items, chapterCleared, onFinishCallback) {
+  const list = Array.isArray(items) ? items.filter(Boolean) : [];
+  if (list.length === 0) {
+    if (onFinishCallback) onFinishCallback();
+    return;
+  }
+  activeTutorialState = {
+    items: list,
+    index: 0,
+    chapterCleared: chapterCleared || 1,
+    onFinish: onFinishCallback || null
+  };
+  gameState.tutorialOpen = true;
+  gameState.isAiming = false;
+  gameState.isBlocking = false;
+  releaseCursorLock();
+  renderItemTutorialOverlay();
+  const overlay = document.getElementById("item-tutorial-overlay");
+  if (overlay) overlay.classList.remove("hidden");
+}
+
+export function closeItemTutorial() {
+  const cb = activeTutorialState ? activeTutorialState.onFinish : null;
+  activeTutorialState = null;
+  gameState.tutorialOpen = false;
+  const overlay = document.getElementById("item-tutorial-overlay");
+  if (overlay) overlay.classList.add("hidden");
+  if (cb) cb();
+}
+
+export function advanceItemTutorial() {
+  if (!activeTutorialState) return;
+  SoundFX.uiClick();
+  if (activeTutorialState.index + 1 < activeTutorialState.items.length) {
+    activeTutorialState.index += 1;
+    renderItemTutorialOverlay();
+  } else {
+    closeItemTutorial();
+  }
+}
+
+export function equipCurrentTutorialItem() {
+  if (!activeTutorialState) return;
+  const item = activeTutorialState.items[activeTutorialState.index];
+  if (item && modeHooks.onEquipItem) {
+    modeHooks.onEquipItem(item);
+  }
+  advanceItemTutorial();
+}
+
 function unlockStoryItemsForChapter(chapterNum) {
   const sp = gameState.storyProgress;
-  Object.values(WEAPON_CATALOG).forEach(function (item) {
-    if (item.storyUnlock.chapter <= chapterNum && !sp.unlockedWeapons.includes(item.id)) {
-      sp.unlockedWeapons.push(item.id);
-    }
-  });
-  Object.values(SPELL_CATALOG).forEach(function (item) {
-    if (item.storyUnlock.chapter <= chapterNum && !sp.unlockedSpells.includes(item.id)) {
-      sp.unlockedSpells.push(item.id);
-    }
-  });
-  Object.values(VEHICLE_CATALOG).forEach(function (item) {
-    if (item.storyUnlock.chapter <= chapterNum && !sp.unlockedMounts.includes(item.id)) {
-      sp.unlockedMounts.push(item.id);
+  const newlyUnlocked = [];
+  getAllCatalogItems().forEach(function (item) {
+    if (!item || !item.storyUnlock || item.storyUnlock.chapter > chapterNum) return;
+    if (item.category === "weapon") {
+      if (!sp.unlockedWeapons.includes(item.id)) {
+        sp.unlockedWeapons.push(item.id);
+        newlyUnlocked.push(item);
+      }
+    } else if (item.category === "spell") {
+      if (!sp.unlockedSpells.includes(item.id)) {
+        sp.unlockedSpells.push(item.id);
+        newlyUnlocked.push(item);
+      }
+    } else if (item.category === "vehicle") {
+      if (!sp.unlockedMounts.includes(item.id)) {
+        sp.unlockedMounts.push(item.id);
+        newlyUnlocked.push(item);
+      }
     }
   });
   syncLocalCatalogOwnership();
+  if (gameState.ownership && gameState.ownership.spells && gameState.ownership.spells.length > 0 && !gameState.activeSpell) {
+    gameState.activeSpell = gameState.ownership.spells[0];
+  }
+  return newlyUnlocked;
 }
 
 export function getBossKeyForEnemy(en) {
@@ -220,6 +356,11 @@ export function getBossKeyForEnemy(en) {
   if (en.name === "Forest Shadow Stalker") return "forest_stalker";
   if (en.name === "Desert Obsidian Brute") return "desert_brute";
   if (en.name === "Summit Obsidian Brute") return "mountain_brute";
+  if (en.name === "Gate Shadow Stalker") return "gate_stalker";
+  if (en.name === "Grotto Flame Guardian") return "grotto_guardian";
+  if (en.name === "Hollow Boneguard") return "hollow_warden";
+  if (en.name === "Moonlight Warden") return "moonlight_warden";
+  if (en.name === "Sun Temple Colossus") return "sun_colossus";
   return null;
 }
 
@@ -235,64 +376,80 @@ export function recordStoryEnemyDefeat(en) {
   updateStoryProgression();
 }
 
+function isStoryChapterComplete(ch, meta, sp) {
+  const mc = gameState.materialsCollected || {};
+  const m = gameState.materials || {};
+  const shrines = Array.isArray(gameState.claimedShrines) ? gameState.claimedShrines : [];
+  if (ch === 1) return gameState.enemiesDefeated >= 2;
+  if (ch === 2) return Math.max(mc.wood || 0, m.wood || 0) >= 3 || gameState.quests.q1 === "completed";
+  if (ch === 3) return sp.bossesDefeated.includes("grotto_guardian") || shrines.includes("lore_crystal_grotto");
+  if (ch === 4) return Math.max(mc.ore || 0, m.ore || 0) >= 3 || gameState.quests.q2 === "completed";
+  if (ch === 5) return sp.bossesDefeated.includes("desert_brute");
+  if (ch === 6) return sp.bossesDefeated.includes("forest_stalker");
+  if (ch === 7) return sp.bossesDefeated.includes("hollow_warden") || gameState.enemiesDefeated >= 8;
+  if (ch === 8) return sp.bossesDefeated.includes("moonlight_warden") || shrines.includes("lore_moontemple") || gameState.enemiesDefeated >= 10;
+  if (ch === 9) return sp.bossesDefeated.includes("gate_stalker") || gameState.quests.q5 === "completed";
+  if (ch === 10) return sp.bossesDefeated.includes("sun_colossus") || shrines.includes("lore_suntemple") || gameState.enemiesDefeated >= 12;
+  if (ch === 11) return sp.bossesDefeated.includes("mountain_brute");
+  if (meta && meta.isFinale) return Boolean(gameState.bossDefeated || sp.bossesDefeated.includes("malakor"));
+  if (meta && meta.bossKey) return sp.bossesDefeated.includes(meta.bossKey);
+  return gameState.enemiesDefeated >= Math.min(18, ch + 2);
+}
+
 export function updateStoryProgression() {
   if (gameState.gameMode !== "story") return;
   if (gameState.screenMode !== "playing" || gameState.isDead) return;
 
+  const plan = refreshDynamicStoryChapters();
+  const bounds = plan.bounds;
   const sp = gameState.storyProgress;
   const ch = sp.chapter || 1;
+  if (ch >= bounds.epilogueChapter) return;
 
-  if (ch === 1 && gameState.enemiesDefeated >= 2) {
-    sp.chapter = 2;
-    gameState.storyPart = 2;
-    unlockStoryItemsForChapter(2);
-    gameState.gold += 75;
+  const meta = plan.chapters[ch];
+  if (!meta || !isStoryChapterComplete(ch, meta, sp)) return;
+
+  const nextCh = ch + 1;
+  sp.chapter = nextCh;
+  gameState.storyPart = nextCh;
+  const newlyUnlocked = unlockStoryItemsForChapter(nextCh);
+
+  gameState.gold += meta.goldReward || 100;
+  if (ch === 1) {
     gameState.arrows = Math.min(CONFIG.maxArrows, gameState.arrows + 10);
     addCollectedMaterial("ore", 1);
-    SoundFX.questComplete();
-    if (modeHooks.onCheckpoint) modeHooks.onCheckpoint("story_chapter", "Chapter 2 Checkpoint Saved!");
-    playCutscene(2);
   } else if (ch === 2) {
-    const mc = gameState.materialsCollected;
-    const hasWood = Math.max(mc.wood, gameState.materials.wood) >= 2;
-    const hasOre = Math.max(mc.ore, gameState.materials.ore) >= 2;
-    const hasCrystal = Math.max(mc.crystal, gameState.materials.crystal) >= 2;
-    const hasBosses =
-      sp.bossesDefeated.includes("forest_stalker") &&
-      sp.bossesDefeated.includes("desert_brute");
-
-    if (hasWood && hasOre && hasCrystal && hasBosses) {
-      sp.chapter = 3;
-      gameState.storyPart = 3;
-      unlockStoryItemsForChapter(3);
-      gameState.gold += 150;
-      addCollectedMaterial("core", 1);
-      gameState.health = CONFIG.maxHealth;
-      SoundFX.questComplete();
-      if (modeHooks.onCheckpoint) modeHooks.onCheckpoint("story_chapter", "Chapter 3 Checkpoint Saved!");
-      playCutscene(3);
-    }
-  } else if (ch === 3) {
-    if (sp.bossesDefeated.includes("mountain_brute")) {
-      sp.chapter = 4;
-      gameState.storyPart = 4;
-      unlockStoryItemsForChapter(4);
-      gameState.birdFuel = CONFIG.birdMaxFuel;
-      gameState.gold += 200;
-      addCollectedMaterial("core", 2);
-      gameState.health = CONFIG.maxHealth;
-      SoundFX.questComplete();
-      if (modeHooks.onCheckpoint) modeHooks.onCheckpoint("story_chapter", "Chapter 4 Checkpoint Saved!");
-      playCutscene(4);
-    }
-  } else if (ch === 4 && (gameState.bossDefeated || sp.bossesDefeated.includes("malakor"))) {
-    sp.chapter = 5;
-    gameState.storyPart = 5;
-    if (modeHooks.onCheckpoint) modeHooks.onCheckpoint("boss_defeated", "Story Victory Saved!");
-    playCutscene(5, function () {
-      if (modeHooks.onEnding) modeHooks.onEnding();
-    });
+    addCollectedMaterial("wood", 2);
+  } else if (ch === 4 || ch === 8 || ch === 10) {
+    addCollectedMaterial("core", 1);
+  } else if (ch === 5) {
+    addCollectedMaterial("crystal", 2);
+  } else if (ch === 11) {
+    gameState.birdFuel = CONFIG.birdMaxFuel;
+    addCollectedMaterial("core", 2);
   }
+  gameState.health = CONFIG.maxHealth;
+  gameState.mana = CONFIG.maxMana;
+
+  SoundFX.questComplete();
+  const isEndingNow = nextCh >= bounds.epilogueChapter;
+  if (modeHooks.onCheckpoint) {
+    modeHooks.onCheckpoint(
+      isEndingNow ? "boss_defeated" : "story_chapter",
+      isEndingNow ? "Story Victory Saved!" : ("Chapter " + nextCh + " Checkpoint Saved!")
+    );
+  }
+
+  playCutscene(nextCh, function () {
+    const afterTutorials = isEndingNow
+      ? function () { if (modeHooks.onEnding) modeHooks.onEnding(); }
+      : null;
+    if (newlyUnlocked.length > 0) {
+      openItemTutorialQueue(newlyUnlocked, ch, afterTutorials);
+    } else if (afterTutorials) {
+      afterTutorials();
+    }
+  });
 }
 
 // ----------------------------------------------------------------------------
@@ -858,6 +1015,11 @@ export function setupModeOverlaysUI() {
   const csSkip = document.getElementById("cutscene-skip-btn");
   if (csNext) csNext.addEventListener("click", advanceCutscene);
   if (csSkip) csSkip.addEventListener("click", function () { SoundFX.uiClick(); closeCutscene(); });
+
+  const tutNext = document.getElementById("tut-next-btn");
+  const tutEquip = document.getElementById("tut-equip-btn");
+  if (tutNext) tutNext.addEventListener("click", advanceItemTutorial);
+  if (tutEquip) tutEquip.addEventListener("click", equipCurrentTutorialItem);
 
   const survClose = document.getElementById("surv-close-btn");
   const survEat = document.getElementById("surv-eat-btn");

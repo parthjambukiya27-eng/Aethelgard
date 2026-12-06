@@ -539,6 +539,12 @@ function applyPveSpellEffect(spellId, stats, castOrigin, shootDir, strikePos) {
 
 export function tryCastSpell(spellOverride) {
   if (gameState.isDead || gameState.isRolling || isModalOpen()) return false;
+  const ownedSpells = (gameState.ownership && Array.isArray(gameState.ownership.spells)) ? gameState.ownership.spells : [];
+  if (!spellOverride && (!gameState.activeSpell || ownedSpells.length === 0)) {
+    SoundFX.spellFail();
+    showCombatToast("No spells unlocked yet! Clear Chapter 1 to earn free Healing magic.", 2.0);
+    return false;
+  }
   const spellId = spellOverride || gameState.activeSpell || "fireball";
   const entry = getCatalogEntry("spell", spellId);
   if (!entry) return false;

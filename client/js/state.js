@@ -2,7 +2,7 @@
 // SHARED MUTABLE GAME STATE, INPUT, CAMERA, REFS & QUEST DEFINITIONS
 // ============================================================================
 import { CONFIG } from "./config.js";
-import { resolveOwnedCatalogItems } from "./catalog.js";
+import { resolveOwnedCatalogItems, getDynamicStoryPlan } from "./catalog.js";
 
 export const refs = {
   scene: null, camera: null, renderer: null, clock: null, sunLight: null, hemiLight: null,
@@ -59,7 +59,7 @@ export const gameState = {
   isDead: false,
 
   weapon: "sword",          // "sword" | "bow" | "spear" | "dualswords"
-  activeSpell: "fireball",  // "fireball" | "freeze" | "lightning" | "heal" | "shield" | "dash"
+  activeSpell: "",          // "" until first spell unlocks (or "fireball" in Survival)
   spellCooldowns: { fireball: 0, freeze: 0, lightning: 0, heal: 0, shield: 0, dash: 0 },
   spellLevels: { fireball: 1, freeze: 1, lightning: 1, heal: 1, shield: 1, dash: 1 },
   shieldTimer: 0,
@@ -156,6 +156,7 @@ export const gameState = {
   storyPart: 1,        // 1 | 2 | 3 | 4 | 5 (epilogue)
   bossDefeated: false,
   cutsceneOpen: false,
+  tutorialOpen: false,
   survivalModalOpen: false,
   fastTravelOpen: false,
   weaponWheelOpen: false,
@@ -285,42 +286,85 @@ export const QUEST_DEFINITIONS = [
   }
 ];
 
-export const STORY_CHAPTERS = {
-  1: {
-    label: "CHAPTER 1: SHADOWS OVER RUINS",
-    getObjective: function () {
-      return "Defeat 2 Ruins enemies (" + Math.min(2, gameState.enemiesDefeated) + " / 2) to unlock Bow & Horse";
-    }
-  },
-  2: {
-    label: "CHAPTER 2: FOREST & DUNES",
-    getObjective: function () {
-      const hasForest = gameState.storyProgress.bossesDefeated.includes("forest_stalker") ? 1 : 0;
-      const hasDesert = gameState.storyProgress.bossesDefeated.includes("desert_brute") ? 1 : 0;
-      const w = Math.min(2, gameState.materialsCollected.wood);
-      const o = Math.min(2, gameState.materialsCollected.ore);
-      const c = Math.min(2, gameState.materialsCollected.crystal);
-      return "Bosses " + (hasForest + hasDesert) + "/2 • Wood " + w + "/2 Ore " + o + "/2 Crys " + c + "/2";
-    }
-  },
-  3: {
-    label: "CHAPTER 3: ASCENT OF FROSTPEAK",
-    getObjective: function () {
-      const done = gameState.storyProgress.bossesDefeated.includes("mountain_brute") ? 1 : 0;
-      return "Defeat Summit Obsidian Brute (NE Peaks) (" + done + " / 1) to unlock Bird & Dual Swords";
-    }
-  },
-  4: {
-    label: "CHAPTER 4: THE FINAL FORTRESS",
-    getObjective: function () {
-      return "Storm Fortified City (North) & defeat Malakor, Iron Sovereign";
-    }
-  },
-  5: {
-    label: "EPILOGUE: SUN CROWN RESTORED",
-    getObjective: function () {
-      return "Peace restored across Aethelgard!";
-    }
+export const STORY_CHAPTERS = {};
+
+export function computeDynamicChapterObjective(chNum, chapterMeta) {
+  if (chNum === 1) {
+    return "Basic Sword only • Defeat 2 Courtyard raiders (" + Math.min(2, gameState.enemiesDefeated) + " / 2) -> Unlock " + chapterMeta.unlockSummary;
   }
-};
+  if (chNum === 2) {
+    const w = Math.min(3, gameState.materials.wood);
+    return "Village Timber (" + w + "/3 Sun Wood) for Elder Rowan -> Unlock " + chapterMeta.unlockSummary;
+  }
+  if (chNum === 3) {
+    const done = (gameState.storyProgress.bossesDefeated.includes("grotto_guardian") ||
+      (gameState.claimedShrines && gameState.claimedShrines.includes("lore_crystal_grotto"))) ? 1 : 0;
+    return "Crystal Grotto (NW): Inspect Stele or purge threat (" + done + "/1) -> Unlock " + chapterMeta.unlockSummary;
+  }
+  if (chNum === 4) {
+    const o = Math.min(3, gameState.materials.ore);
+    return "Iron Ore (" + o + "/3 Ancient Ore) for Blacksmith Bram -> Unlock " + chapterMeta.unlockSummary;
+  }
+  if (chNum === 5) {
+    const done = gameState.storyProgress.bossesDefeated.includes("desert_brute") ? 1 : 0;
+    return "Scorched Desert: Defeat Desert Obsidian Brute (" + done + "/1) -> Unlock " + chapterMeta.unlockSummary;
+  }
+  if (chNum === 6) {
+    const done = gameState.storyProgress.bossesDefeated.includes("forest_stalker") ? 1 : 0;
+    return "Whispering Forest: Defeat Forest Shadow Stalker (" + done + "/1) -> Unlock " + chapterMeta.unlockSummary;
+  }
+  if (chNum === 7) {
+    const prog = Math.min(8, gameState.enemiesDefeated);
+    return "Highwatch Frontier: Defeat 8 total foes (" + prog + "/8) -> Unlock " + chapterMeta.unlockSummary;
+  }
+  if (chNum === 8) {
+    const done = (gameState.storyProgress.bossesDefeated.includes("moonlight_warden") ||
+      (gameState.claimedShrines && gameState.claimedShrines.includes("lore_moontemple")) ||
+      gameState.enemiesDefeated >= 10) ? 1 : 0;
+    return "Moonlight Temple (Deep NW): Claim Relic or 10 kills (" + done + "/1) -> Unlock " + chapterMeta.unlockSummary;
+  }
+  if (chNum === 9) {
+    const done = gameState.storyProgress.bossesDefeated.includes("gate_stalker") ? 1 : 0;
+    return "City Gate: Defeat Gate Shadow Stalker (" + done + "/1) -> Unlock " + chapterMeta.unlockSummary;
+  }
+  if (chNum === 10) {
+    const done = (gameState.storyProgress.bossesDefeated.includes("sun_colossus") ||
+      (gameState.claimedShrines && gameState.claimedShrines.includes("lore_suntemple")) ||
+      gameState.enemiesDefeated >= 12) ? 1 : 0;
+    return "Riverford & Sun Temple: Claim Solar Relic or 12 kills (" + done + "/1) -> Unlock " + chapterMeta.unlockSummary;
+  }
+  if (chNum === 11) {
+    const done = gameState.storyProgress.bossesDefeated.includes("mountain_brute") ? 1 : 0;
+    return "Frostpeak Summit: Defeat Summit Obsidian Brute (" + done + "/1) -> Unlock " + chapterMeta.unlockSummary;
+  }
+  if (chapterMeta.isFinale) {
+    return "Fortified City Keep: Defeat Malakor, Iron Sovereign -> Unlock " + chapterMeta.unlockSummary;
+  }
+  const targetKills = Math.min(18, chNum + 2);
+  return chapterMeta.requirementLabel + " (" + Math.min(targetKills, gameState.enemiesDefeated) + "/" + targetKills + ") -> Unlock " + chapterMeta.unlockSummary;
+}
+
+export function refreshDynamicStoryChapters() {
+  const plan = getDynamicStoryPlan();
+  Object.keys(STORY_CHAPTERS).forEach((k) => delete STORY_CHAPTERS[k]);
+
+  for (let ch = 1; ch <= plan.bounds.finalPlayableChapter; ch++) {
+    const meta = plan.chapters[ch];
+    STORY_CHAPTERS[ch] = {
+      label: "CH. " + ch + "/" + plan.bounds.finalPlayableChapter + ": " + meta.title.toUpperCase(),
+      getObjective: function () {
+        return computeDynamicChapterObjective(ch, meta);
+      }
+    };
+  }
+  STORY_CHAPTERS[plan.bounds.epilogueChapter] = {
+    label: "EPILOGUE: DAWN OF AETHELGARD",
+    getObjective: function () {
+      return "Peace restored! Every unlocked weapon, spell & vehicle is yours.";
+    }
+  };
+  return plan;
+}
+
+refreshDynamicStoryChapters();
 

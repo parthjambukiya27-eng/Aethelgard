@@ -844,6 +844,7 @@ export function isModalOpen() {
     gameState.activeDialogueNpc ||
     gameState.inventoryOpen ||
     gameState.cutsceneOpen ||
+    gameState.tutorialOpen ||
     gameState.survivalModalOpen ||
     gameState.fastTravelOpen ||
     gameState.weaponWheelOpen ||
