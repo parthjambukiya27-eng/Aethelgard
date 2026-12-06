@@ -276,6 +276,25 @@
   - Added kingdom road `[265, -255, 380, -450]` from Skywatch Temple, Fast-Travel Waystone `#snowmountains`, and minimap snow/glacier terrain shading.
 - **Queued Regions (One at a time + FPS Check)**: Swamp, Volcano, Ocean, Islands, Underground Dungeons, Floating Sky Ruins.
 
+### Friends System, Online Presence & Anti-Spam (`/friends`)
+- **MongoDB Models & Presence (`server/models/Friendship.js`, `server/models/FriendNotification.js`, `server/presence.js`)**:
+  - Added canonical `pairKey`-indexed `Friendship` schema (`pending`, `accepted`, `declined`, `blocked`, `blockedBy`, `declinedAt`) and persistent `FriendNotification` schema (`friend_request`, `friend_accepted`, `read`).
+  - Added live presence tracking combining authenticated Socket.IO connections (`inRoom` multiplayer room detection) and `/api/friends/heartbeat` + `/api/auth/me` activity heartbeats.
+- **Permissions & Anti-Spam Backend (`server/routes/friends.js`, `server/index.js`, `server/multiplayer/rooms.js`)**:
+  - Added `/api/friends` routes for username prefix search (hides emails & users who blocked the searcher), send/accept/decline/cancel requests, remove friends, block/unblock users, and read/mark notifications.
+  - Enforces server-side ownership/role permissions (`403` if sender tries to accept, recipient tries to cancel, third party modifies friendship, or blocked user tries to unblock) plus multi-layer anti-spam (`express-rate-limit` 10 requests/15min, 20 max pending outgoing requests, and 5-minute cooldown after decline).
+- **Dedicated `/friends` Page & In-Game Badge (`client/friends.html`, `client/js/friendsPage.js`, `client/auth.css`, `client/js/authClient.js`)**:
+  - Built the `/friends` page with live search, request controls, online/multiplayer/offline status dots, block management, unread notification alerts + `Mark All Read`, Socket.IO push updates, and live `Friends` badge links in the Start & Pause menus.
+
+### Private Friend Survival Parties (Co-op Up to 4 Players)
+- **Private Invite-Only Rooms (`server/multiplayer/rooms.js`, `client/js/multiplayer.js`)**:
+  - Added **Host Private (Friends)** (`privateFriendsOnly: true`, max `4` players) rejecting any uninvited user attempting to join by room code (`"Only invited friends can join"`).
+  - Online accepted friends list (`party:online_friends`), permission-verified invites (`party:invite`, blocked/offline/non-friend rejected), and floating invite alerts (`#mp-invite-popup`) with **Join Party** / **Decline** (`party:respond_invite`; declined invites are revoked).
+- **Party List, Shared Quests, Co-op Revive & Disconnect Grace (`server/multiplayer/rooms.js`, `client/js/multiplayer.js`, `client/index.html`, `client/js/enemies.js`, `client/js/worldLife.js`, `client/js/ui.js`)**:
+  - Added HUD **Party Panel (`#mp-party-panel`)** displaying live 4-player party roster, HP bars, `DOWNED` / `DISCONNECTED` badges, online-friend `+ Invite Friends` drawer, and **Room Chat** announcements.
+  - Added server-synced **Shared Party Quests** (`Borderland Defense`, `Fellowship Stockpile`, `Champions of the Wilds`) advancing together on party enemy kills & material pickups and granting shared gold/heal/mana/ration rewards.
+  - Added proximity-checked **Revive Teammate (`[R]` / `party:revive`)** restoring downed allies in-place at `50 HP` / `35 Mana` with `1.5s` spawn grace, plus a **60-second Disconnect Reconnect Window** (`disconnectedPlayers`) preserving position, HP, cloak color, and invite access on drop.
+
 ## How to Run
 1. Install dependencies once: `npm install`
 2. Add your MongoDB Atlas connection string (`MONGODB_URI`) in `.env`

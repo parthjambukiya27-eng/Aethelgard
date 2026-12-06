@@ -533,6 +533,7 @@ export function damageEnemy(en, amount, isHeavy, attackerPos, isHeadshot) {
     en.isSlamWindup = false;
     if (en.parts.slamRing) en.parts.slamRing.visible = false;
     gameState.enemiesDefeated += 1;
+    if (refs.mp && refs.mp.onEnemyKill) refs.mp.onEnemyKill();
     addCollectedMaterial("core", en.isBoss ? 3 : 1);
     gameState.gold += en.isBoss ? 300 : 25;
     if (gameState.gameMode === "survival" && isNightTime()) {

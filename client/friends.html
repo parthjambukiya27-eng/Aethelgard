@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Friends — Aethelgard</title>
+  <link rel="stylesheet" href="/auth.css" />
+</head>
+<body data-page="friends">
+  <main class="friends-shell">
+    <section class="auth-card friends-card">
+      <div class="friends-topbar">
+        <div>
+          <div class="auth-eyebrow">AETHELGARD FELLOWSHIP</div>
+          <h1>Friends &amp; Allies</h1>
+          <p id="friends-user-subtitle" class="auth-subtitle">
+            Search players, manage friend requests, see online status, and stay notified.
+          </p>
+        </div>
+        <div class="friends-top-actions">
+          <button id="friends-refresh-btn" type="button" class="btn btn-sm">Refresh</button>
+          <a href="/" class="btn btn-sm primary">Back to Game</a>
+        </div>
+      </div>
+
+      <div id="friends-banner" class="auth-banner hidden" role="alert"></div>
+
+      <div id="friends-login-gate" class="friends-login-gate hidden">
+        <p class="auth-subtitle">Sign in to your Aethelgard account to add friends, view online presence, and receive requests.</p>
+        <div class="friends-gate-actions">
+          <a href="/login" class="btn primary">Log In</a>
+          <a href="/register" class="btn">Register</a>
+        </div>
+      </div>
+
+      <div id="friends-main-grid" class="friends-grid hidden">
+        <!-- Left column: Search + Friends + Blocked -->
+        <div class="friends-col">
+          <section class="friends-panel">
+            <h2>Search Players by Username</h2>
+            <form id="friend-search-form" class="friend-search-row" autocomplete="off">
+              <input
+                id="friend-search-input"
+                type="text"
+                minlength="2"
+                maxlength="24"
+                placeholder="Type username (2-24 chars)..."
+                required
+              />
+              <button id="friend-search-btn" type="submit" class="btn btn-sm primary">Search</button>
+            </form>
+            <div id="friend-search-results" class="friends-list"></div>
+          </section>
+
+          <section class="friends-panel">
+            <div class="panel-header-row">
+              <h2>Friends (<span id="friends-online-count">0</span>/<span id="friends-total-count">0</span> online)</h2>
+            </div>
+            <div id="friends-list" class="friends-list"></div>
+          </section>
+
+          <section class="friends-panel">
+            <h2>Blocked Users (<span id="blocked-count">0</span>)</h2>
+            <div id="blocked-list" class="friends-list"></div>
+          </section>
+        </div>
+
+        <!-- Right column: Notifications + Incoming + Outgoing -->
+        <div class="friends-col">
+          <section class="friends-panel">
+            <div class="panel-header-row">
+              <h2>Notifications <span id="notif-unread-badge" class="notif-badge hidden">0</span></h2>
+              <button id="notif-mark-read-btn" type="button" class="btn btn-sm">Mark All Read</button>
+            </div>
+            <div id="notifications-list" class="friends-list"></div>
+          </section>
+
+          <section class="friends-panel">
+            <h2>Incoming Requests (<span id="incoming-count">0</span>)</h2>
+            <div id="incoming-list" class="friends-list"></div>
+          </section>
+
+          <section class="friends-panel">
+            <h2>Sent Requests (<span id="outgoing-count">0</span>)</h2>
+            <div id="outgoing-list" class="friends-list"></div>
+          </section>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    (function () {
+      var s = document.createElement("script");
+      s.src = (window.location.hostname.toLowerCase().endsWith(".vercel.app")
+        ? "https://aethelgard-wj2h.onrender.com"
+        : "") + "/socket.io/socket.io.js";
+      document.head.appendChild(s);
+    })();
+  </script>
+  <script type="module" src="/js/friendsPage.js"></script>
+</body>
+</html>

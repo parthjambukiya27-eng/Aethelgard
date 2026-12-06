@@ -42,11 +42,17 @@ export const mpState = {
   socket: null,
   connected: false,
   inRoom: false,
+  isPrivate: false,
   roomCode: "",
   hostId: "",
   selfId: "",
   maxPlayers: 4,
   players: [],
+  disconnectedPlayers: [],
+  sharedQuests: [],
+  pendingInvite: null,
+  inviteDrawerOpen: false,
+  nearestDownedTarget: null,
   remoteActors: new Map(),
   localAttackSeq: 0,
   syncTimer: 0,
@@ -354,6 +360,251 @@ export function refreshMultiplayerLobbyUI() {
   if (chatBox) {
     chatBox.classList.toggle("hidden", !mpState.inRoom || gameState.screenMode === "start");
   }
+
+  renderPartyPanel();
+}
+
+function renderPartyPanel() {
+  const panel = document.getElementById("mp-party-panel");
+  const titleEl = document.getElementById("mp-party-title");
+  const rosterEl = document.getElementById("mp-party-roster");
+  const sqEl = document.getElementById("mp-shared-quests");
+  const drawerEl = document.getElementById("mp-invite-drawer");
+  if (!panel) return;
+
+  const showPanel = mpState.inRoom && gameState.screenMode !== "start";
+  panel.classList.toggle("hidden", !showPanel);
+  if (!showPanel) return;
+
+  if (titleEl) {
+    titleEl.textContent = (mpState.isPrivate ? "PRIVATE PARTY (" : "PARTY (") +
+      mpState.players.length + "/" + mpState.maxPlayers + ") • " + mpState.roomCode;
+  }
+
+  if (drawerEl) {
+    drawerEl.classList.toggle("hidden", !mpState.inviteDrawerOpen);
+  }
+
+  if (rosterEl) {
+    rosterEl.innerHTML = "";
+    mpState.players.forEach((p) => {
+      const row = document.createElement("div");
+      row.className = "mp-party-row" + (p.isDead ? " downed" : "");
+
+      const top = document.createElement("div");
+      top.className = "mp-party-top";
+
+      const nameWrap = document.createElement("span");
+      nameWrap.className = "mp-party-name";
+      const dot = document.createElement("span");
+      dot.className = "mp-party-dot";
+      const hex = CLOAK_PALETTE[(p.colorIndex || 0) % CLOAK_PALETTE.length];
+      dot.style.background = "#" + hex.toString(16).padStart(6, "0");
+      const label = document.createElement("span");
+      label.textContent = (p.username || "Player") + (p.id === mpState.hostId ? " ★" : "") + (p.id === mpState.selfId ? " (You)" : "");
+      nameWrap.appendChild(dot);
+      nameWrap.appendChild(label);
+
+      const hpText = document.createElement("span");
+      const liveActor = p.id === mpState.selfId ? null : mpState.remoteActors.get(p.id);
+      const hpVal = p.id === mpState.selfId ? Math.round(gameState.health) : Math.round(liveActor ? liveActor.health : (p.health ?? 100));
+      const deadFlag = p.id === mpState.selfId ? gameState.isDead : Boolean(liveActor ? liveActor.isDead : p.isDead);
+      hpText.textContent = deadFlag ? "DOWNED" : (hpVal + " HP");
+
+      top.appendChild(nameWrap);
+      top.appendChild(hpText);
+
+      const track = document.createElement("div");
+      track.className = "mp-party-hp-track";
+      const fill = document.createElement("div");
+      fill.className = "mp-party-hp-fill";
+      fill.style.width = Math.max(0, Math.min(100, hpVal)) + "%";
+      track.appendChild(fill);
+
+      row.appendChild(top);
+      row.appendChild(track);
+      rosterEl.appendChild(row);
+    });
+
+    (mpState.disconnectedPlayers || []).forEach((dc) => {
+      const row = document.createElement("div");
+      row.className = "mp-party-row disconnected";
+      const top = document.createElement("div");
+      top.className = "mp-party-top";
+      const nameWrap = document.createElement("span");
+      nameWrap.className = "mp-party-name";
+      nameWrap.textContent = dc.username || "Player";
+      const st = document.createElement("span");
+      st.textContent = "DISCONNECTED";
+      top.appendChild(nameWrap);
+      top.appendChild(st);
+      const sub = document.createElement("div");
+      sub.className = "mp-party-status";
+      sub.textContent = "Reconnect slot held (" + (dc.secondsLeft || 60) + "s)";
+      row.appendChild(top);
+      row.appendChild(sub);
+      rosterEl.appendChild(row);
+    });
+  }
+
+  if (sqEl) {
+    sqEl.innerHTML = "";
+    (mpState.sharedQuests || []).forEach((q) => {
+      const row = document.createElement("div");
+      row.className = "mp-shared-quest-row" + (q.status === "completed" ? " done" : "");
+      const top = document.createElement("div");
+      top.className = "mp-sq-top";
+
+      const title = document.createElement("span");
+      title.textContent = q.title;
+      top.appendChild(title);
+
+      if (q.status === "available") {
+        const startBtn = document.createElement("button");
+        startBtn.type = "button";
+        startBtn.className = "mp-mini-action";
+        startBtn.textContent = "Start";
+        startBtn.addEventListener("click", () => {
+          if (mpState.socket) {
+            mpState.socket.emit("quest:share_start", { questId: q.id }, (res) => {
+              if (res && !res.ok && res.error) showCombatToast(res.error, 1.5);
+            });
+          }
+        });
+        top.appendChild(startBtn);
+      } else {
+        const stSpan = document.createElement("span");
+        stSpan.textContent = q.status === "completed" ? "DONE" : (q.progress + "/" + q.target);
+        top.appendChild(stSpan);
+      }
+
+      const sub = document.createElement("div");
+      sub.className = "mp-party-status";
+      sub.textContent = q.rewardText || "";
+      row.appendChild(top);
+      row.appendChild(sub);
+      sqEl.appendChild(row);
+    });
+  }
+}
+
+function renderInviteFriendsDrawer(friends) {
+  const listEl = document.getElementById("mp-invite-friends-list");
+  if (!listEl) return;
+  listEl.innerHTML = "";
+  if (!Array.isArray(friends) || friends.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "mp-party-status";
+    empty.textContent = "No friends yet. Add friends at /friends!";
+    listEl.appendChild(empty);
+    return;
+  }
+
+  friends.forEach((f) => {
+    const row = document.createElement("div");
+    row.className = "mp-inv-row";
+
+    const name = document.createElement("span");
+    name.textContent = f.username + (f.online ? "" : " (Offline)");
+    row.appendChild(name);
+
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "mp-mini-action";
+    if (f.inThisRoom) {
+      btn.textContent = "In Party";
+      btn.disabled = true;
+    } else if (f.alreadyInvited) {
+      btn.textContent = "Invited";
+      btn.disabled = true;
+    } else if (!f.online) {
+      btn.textContent = "Offline";
+      btn.disabled = true;
+    } else {
+      btn.textContent = "Invite";
+      btn.addEventListener("click", () => {
+        if (!mpState.socket) return;
+        btn.disabled = true;
+        mpState.socket.emit("party:invite", { targetUserId: f.userId }, (res) => {
+          if (res && res.ok) {
+            btn.textContent = "Invited";
+            showCombatToast("Invited " + f.username + "!", 1.8);
+          } else {
+            btn.disabled = false;
+            showCombatToast((res && res.error) || "Could not send invite.", 2.0);
+          }
+        });
+      });
+    }
+    row.appendChild(btn);
+    listEl.appendChild(row);
+  });
+}
+
+function refreshOnlineFriendsInviteList() {
+  if (!mpState.socket || !mpState.connected) return;
+  mpState.socket.emit("party:online_friends", {}, (res) => {
+    if (res && res.ok) {
+      renderInviteFriendsDrawer(res.friends || []);
+    }
+  });
+}
+
+function showPartyInvitePopup(invite) {
+  mpState.pendingInvite = invite || null;
+  const box = document.getElementById("mp-invite-popup");
+  const textEl = document.getElementById("mp-invite-popup-text");
+  if (!box) return;
+  if (!invite) {
+    box.classList.add("hidden");
+    return;
+  }
+  if (textEl) {
+    textEl.textContent =
+      (invite.inviterName || "A friend") + " invited you to a " +
+      (invite.isPrivate ? "Private " : "") + "Survival Party (" +
+      invite.roomCode + " • " + (invite.playerCount || 1) + "/" + (invite.maxPlayers || 4) + ").";
+  }
+  box.classList.remove("hidden");
+}
+
+function respondToPendingInvite(accept) {
+  const invite = mpState.pendingInvite;
+  if (!invite || !mpState.socket) {
+    showPartyInvitePopup(null);
+    return;
+  }
+  const code = invite.roomCode;
+  showPartyInvitePopup(null);
+  mpState.socket.emit("party:respond_invite", {
+    roomCode: code,
+    accept: Boolean(accept),
+    initialState: accept ? buildInitialPlayerStatePayload() : undefined
+  }, (res) => {
+    if (!accept) {
+      showCombatToast("Declined party invite.", 1.5);
+      return;
+    }
+    if (!res || !res.ok || !res.room) {
+      showCombatToast((res && res.error) || "Could not join party.", 2.2);
+      return;
+    }
+    applyJoinedRoomSnapshot(res);
+    showCombatToast(res.reconnected ? ("Reconnected to Party " + res.room.code + "!") : ("Joined Private Party " + res.room.code + "!"), 2.4);
+  });
+}
+
+export function tryReviveNearestTeammate() {
+  if (!isMultiplayerActive() || !mpState.socket || gameState.isDead || !mpState.nearestDownedTarget) {
+    return false;
+  }
+  const target = mpState.nearestDownedTarget;
+  mpState.socket.emit("party:revive", { targetId: target.id }, (res) => {
+    if (res && !res.ok && res.error) {
+      showCombatToast(res.error, 1.5);
+    }
+  });
+  return true;
 }
 
 function attachSocketListeners(socket) {
@@ -374,12 +625,75 @@ function attachSocketListeners(socket) {
     mpState.connected = false;
     if (mpState.inRoom) {
       mpState.inRoom = false;
+      mpState.isPrivate = false;
       mpState.roomCode = "";
       mpState.players = [];
+      mpState.disconnectedPlayers = [];
+      mpState.sharedQuests = [];
       clearAllRemoteActors();
       showCombatToast("Disconnected from multiplayer room.", 2.4);
     }
     refreshMultiplayerLobbyUI();
+  });
+
+  socket.on("party:roster", (data) => {
+    if (!data) return;
+    if (data.hostId) mpState.hostId = data.hostId;
+    if (typeof data.isPrivate === "boolean") mpState.isPrivate = data.isPrivate;
+    if (Array.isArray(data.disconnectedPlayers)) mpState.disconnectedPlayers = data.disconnectedPlayers;
+    if (Array.isArray(data.players)) syncRemoteRoster(data.players);
+    else renderPartyPanel();
+    if (mpState.inviteDrawerOpen) refreshOnlineFriendsInviteList();
+  });
+
+  socket.on("party:quests", (data) => {
+    if (!data || !Array.isArray(data.sharedQuests)) return;
+    mpState.sharedQuests = data.sharedQuests;
+    renderPartyPanel();
+  });
+
+  socket.on("party:quest_completed", (data) => {
+    if (!data) return;
+    gameState.gold += Number(data.rewardGold || 0);
+    gameState.mana = Math.min(CONFIG.maxMana, gameState.mana + 25);
+    if (data.questId === "party_harvest" && gameState.survival) {
+      gameState.survival.rations = Math.min(12, (gameState.survival.rations || 0) + 2);
+    }
+    SoundFX.questComplete();
+    showCombatToast("Shared Quest Complete: " + (data.title || "Party Objective") + "!", 2.8);
+  });
+
+  socket.on("party:invite_received", (invite) => {
+    if (!invite || !invite.roomCode) return;
+    SoundFX.pickup(true);
+    showPartyInvitePopup(invite);
+    showCombatToast((invite.inviterName || "Friend") + " invited you to Survival Party " + invite.roomCode + "!", 3.2);
+  });
+
+  socket.on("player:revived", (data) => {
+    if (!data) return;
+    if (data.targetId === mpState.selfId) {
+      gameState.isDead = false;
+      gameState.health = data.health || 50;
+      gameState.mana = data.mana || Math.max(gameState.mana, 35);
+      const gov = document.getElementById("gameover-overlay");
+      if (gov) gov.classList.add("hidden");
+      if (refs.playerParts) {
+        refs.playerParts.rollPivot.rotation.set(0, 0, 0);
+        refs.playerParts.rollPivot.position.y = 0.9;
+      }
+      SoundFX.spellHeal();
+      if (refs.playerGroup) spawnHealVFX(refs.playerGroup.position);
+      showCombatToast("Revived by " + (data.reviverName || "Teammate") + "!", 2.2);
+    } else {
+      const target = mpState.remoteActors.get(data.targetId);
+      if (target) {
+        target.isDead = false;
+        target.health = data.health || 50;
+        if (target.hero && target.hero.group) spawnHealVFX(target.hero.group.position);
+      }
+    }
+    renderPartyPanel();
   });
 
   socket.on("room:player_joined", (data) => {
@@ -783,7 +1097,7 @@ function enterSurvivalForRoom() {
   }
 }
 
-export async function createSurvivalRoom() {
+export async function createSurvivalRoom(privateFriendsOnly) {
   try {
     setLobbyStatus("Connecting...", false);
     const sock = await ensureSocketConnected();
@@ -791,6 +1105,7 @@ export async function createSurvivalRoom() {
 
     sock.emit("room:create", {
       mode: "survival",
+      privateFriendsOnly: Boolean(privateFriendsOnly),
       timeOfDay: gameState.timeOfDay,
       campStructures: (gameState.survival && gameState.survival.campStructures) || [],
       initialState: buildInitialPlayerStatePayload()
@@ -803,10 +1118,13 @@ export async function createSurvivalRoom() {
       clearChatMessages();
       clearAllRemoteActors();
       mpState.inRoom = true;
+      mpState.isPrivate = Boolean(res.room.isPrivate);
       mpState.selfId = res.selfId || sock.id;
       mpState.roomCode = res.room.code;
       mpState.hostId = res.room.hostId;
       mpState.maxPlayers = res.room.maxPlayers || 4;
+      mpState.disconnectedPlayers = res.room.disconnectedPlayers || [];
+      mpState.sharedQuests = res.room.sharedQuests || [];
       syncRemoteRoster(res.room.players || []);
       const selfEntry = (res.room.players || []).find((p) => p.id === mpState.selfId);
       if (selfEntry && selfEntry.ownership) {
@@ -819,14 +1137,60 @@ export async function createSurvivalRoom() {
           gameState.survival.level = selfEntry.survivalLevel;
         }
       }
-      setLobbyStatus("Created room " + res.room.code, false);
-      showCombatToast("Survival Room " + res.room.code + " Created! Share code to invite up to 4 players.", 3.2);
+      setLobbyStatus((mpState.isPrivate ? "Private Party " : "Created room ") + res.room.code, false);
+      showCombatToast(
+        mpState.isPrivate
+          ? ("Private Party " + res.room.code + " created! Invite online friends from the HUD.")
+          : ("Survival Room " + res.room.code + " Created! Share code to invite up to 4 players."),
+        3.2
+      );
       refreshMultiplayerLobbyUI();
     });
   } catch (err) {
     setLobbyStatus(err.message || "Multiplayer error.", true);
     showCombatToast(err.message || "Multiplayer connection failed", 2.2);
   }
+}
+
+function applyJoinedRoomSnapshot(res) {
+  enterSurvivalForRoom();
+  clearChatMessages();
+  clearAllRemoteActors();
+  mpState.inRoom = true;
+  mpState.isPrivate = Boolean(res.room.isPrivate);
+  mpState.selfId = res.selfId || (mpState.socket && mpState.socket.id) || "";
+  mpState.roomCode = res.room.code;
+  mpState.hostId = res.room.hostId;
+  mpState.maxPlayers = res.room.maxPlayers || 4;
+  mpState.disconnectedPlayers = res.room.disconnectedPlayers || [];
+  mpState.sharedQuests = res.room.sharedQuests || [];
+
+  if (typeof res.room.timeOfDay === "number") {
+    gameState.timeOfDay = res.room.timeOfDay;
+    updateDayNight(0, true);
+  }
+  if (Array.isArray(res.room.campStructures)) {
+    res.room.campStructures.forEach((struct) => {
+      if (!gameState.survival.campStructures) gameState.survival.campStructures = [];
+      gameState.survival.campStructures.push(struct);
+      spawnCampStructureMesh(struct);
+    });
+  }
+
+  syncRemoteRoster(res.room.players || []);
+  const selfEntry = (res.room.players || []).find((p) => p.id === mpState.selfId);
+  if (selfEntry && selfEntry.ownership) {
+    gameState.ownership = {
+      weapons: selfEntry.ownership.weapons.slice(),
+      spells: (selfEntry.ownership.spells || []).slice(),
+      vehicles: selfEntry.ownership.vehicles.slice()
+    };
+    if (typeof selfEntry.survivalLevel === "number" && gameState.survival) {
+      gameState.survival.level = selfEntry.survivalLevel;
+    }
+  }
+  setLobbyStatus("Joined room " + res.room.code, false);
+  refreshMultiplayerLobbyUI();
 }
 
 export async function joinSurvivalRoom(rawCode) {
@@ -852,42 +1216,8 @@ export async function joinSurvivalRoom(rawCode) {
         showCombatToast(msg, 2.4);
         return;
       }
-      enterSurvivalForRoom();
-      clearChatMessages();
-      clearAllRemoteActors();
-      mpState.inRoom = true;
-      mpState.selfId = res.selfId || sock.id;
-      mpState.roomCode = res.room.code;
-      mpState.hostId = res.room.hostId;
-      mpState.maxPlayers = res.room.maxPlayers || 4;
-
-      if (typeof res.room.timeOfDay === "number") {
-        gameState.timeOfDay = res.room.timeOfDay;
-        updateDayNight(0, true);
-      }
-      if (Array.isArray(res.room.campStructures)) {
-        res.room.campStructures.forEach((struct) => {
-          if (!gameState.survival.campStructures) gameState.survival.campStructures = [];
-          gameState.survival.campStructures.push(struct);
-          spawnCampStructureMesh(struct);
-        });
-      }
-
-      syncRemoteRoster(res.room.players || []);
-      const selfEntry = (res.room.players || []).find((p) => p.id === mpState.selfId);
-      if (selfEntry && selfEntry.ownership) {
-        gameState.ownership = {
-          weapons: selfEntry.ownership.weapons.slice(),
-          spells: (selfEntry.ownership.spells || []).slice(),
-          vehicles: selfEntry.ownership.vehicles.slice()
-        };
-        if (typeof selfEntry.survivalLevel === "number" && gameState.survival) {
-          gameState.survival.level = selfEntry.survivalLevel;
-        }
-      }
-      setLobbyStatus("Joined room " + res.room.code, false);
-      showCombatToast("Joined Survival Room " + res.room.code + "!", 2.4);
-      refreshMultiplayerLobbyUI();
+      applyJoinedRoomSnapshot(res);
+      showCombatToast(res.reconnected ? ("Reconnected to Party " + res.room.code + "!") : ("Joined Survival Room " + res.room.code + "!"), 2.4);
     });
   } catch (err) {
     setLobbyStatus(err.message || "Multiplayer error.", true);
@@ -900,9 +1230,14 @@ export function leaveMultiplayerRoom() {
     mpState.socket.emit("room:leave");
   }
   mpState.inRoom = false;
+  mpState.isPrivate = false;
   mpState.roomCode = "";
   mpState.hostId = "";
   mpState.players = [];
+  mpState.disconnectedPlayers = [];
+  mpState.sharedQuests = [];
+  mpState.inviteDrawerOpen = false;
+  mpState.nearestDownedTarget = null;
   clearAllRemoteActors();
   clearChatMessages();
   setLobbyStatus("", false);
@@ -979,6 +1314,15 @@ export function initMultiplayer() {
         if (!isMultiplayerActive() || !mpState.socket) return;
         mpState.socket.emit("camp:built", structure);
       },
+      onEnemyKill: function () {
+        if (!isMultiplayerActive() || !mpState.socket) return;
+        mpState.socket.emit("quest:share_progress", { kind: "kills" });
+      },
+      onMaterialCollect: function () {
+        if (!isMultiplayerActive() || !mpState.socket) return;
+        mpState.socket.emit("quest:share_progress", { kind: "gather" });
+      },
+      tryReviveNearest: tryReviveNearestTeammate,
       notifyAttack: function () {
         mpState.localAttackSeq += 1;
         mpState.forceNextSync = true;
@@ -996,19 +1340,27 @@ export function initMultiplayer() {
   }
 
   // Wire Start Menu & Pause Menu multiplayer buttons and chat bar
+  const hostPrivateBtn = document.getElementById("mp-host-private-btn");
   const hostBtn = document.getElementById("mp-host-btn");
   const joinBtn = document.getElementById("mp-join-btn");
   const joinInput = document.getElementById("mp-join-code");
 
+  const pauseHostPrivateBtn = document.getElementById("pause-mp-host-private-btn");
   const pauseHostBtn = document.getElementById("pause-mp-host-btn");
   const pauseJoinBtn = document.getElementById("pause-mp-join-btn");
   const pauseJoinInput = document.getElementById("pause-mp-join-code");
   const pauseLeaveBtn = document.getElementById("pause-mp-leave-btn");
 
+  const hudInviteBtn = document.getElementById("mp-hud-invite-btn");
+  const inviteRefreshBtn = document.getElementById("mp-invite-refresh-btn");
+  const inviteAcceptBtn = document.getElementById("mp-invite-accept-btn");
+  const inviteDeclineBtn = document.getElementById("mp-invite-decline-btn");
+
   const chatForm = document.getElementById("mp-chat-form");
   const chatInput = document.getElementById("mp-chat-input");
 
-  if (hostBtn) hostBtn.addEventListener("click", createSurvivalRoom);
+  if (hostPrivateBtn) hostPrivateBtn.addEventListener("click", () => createSurvivalRoom(true));
+  if (hostBtn) hostBtn.addEventListener("click", () => createSurvivalRoom(false));
   if (joinBtn) {
     joinBtn.addEventListener("click", () => joinSurvivalRoom(joinInput ? joinInput.value : ""));
   }
@@ -1021,7 +1373,24 @@ export function initMultiplayer() {
     });
   }
 
-  if (pauseHostBtn) pauseHostBtn.addEventListener("click", createSurvivalRoom);
+  if (pauseHostPrivateBtn) pauseHostPrivateBtn.addEventListener("click", () => createSurvivalRoom(true));
+  if (pauseHostBtn) pauseHostBtn.addEventListener("click", () => createSurvivalRoom(false));
+  if (hudInviteBtn) {
+    hudInviteBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      mpState.inviteDrawerOpen = !mpState.inviteDrawerOpen;
+      renderPartyPanel();
+      if (mpState.inviteDrawerOpen) refreshOnlineFriendsInviteList();
+    });
+  }
+  if (inviteRefreshBtn) {
+    inviteRefreshBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      refreshOnlineFriendsInviteList();
+    });
+  }
+  if (inviteAcceptBtn) inviteAcceptBtn.addEventListener("click", () => respondToPendingInvite(true));
+  if (inviteDeclineBtn) inviteDeclineBtn.addEventListener("click", () => respondToPendingInvite(false));
   if (pauseJoinBtn) {
     pauseJoinBtn.addEventListener("click", () => joinSurvivalRoom(pauseJoinInput ? pauseJoinInput.value : ""));
   }
@@ -1058,7 +1427,12 @@ export function initMultiplayer() {
     });
   }
 
-  document.addEventListener("aethelgard:auth-ready", refreshMultiplayerLobbyUI);
+  document.addEventListener("aethelgard:auth-ready", () => {
+    refreshMultiplayerLobbyUI();
+    if (authSession.authenticated && authSession.dbConnected) {
+      ensureSocketConnected().catch(() => {});
+    }
+  });
   refreshMultiplayerLobbyUI();
 }
 
@@ -1331,6 +1705,30 @@ export function updateMultiplayer(dt) {
       }
     } else if (actor.shieldMesh) {
       actor.shieldMesh.visible = false;
+    }
+  }
+
+  // Update nearby downed teammate revive prompt
+  const revivePrompt = document.getElementById("mp-revive-prompt");
+  let bestDowned = null;
+  if (!gameState.isDead && gameState.screenMode === "playing" && refs.playerGroup) {
+    let bestD = 4.6;
+    for (const actor of mpState.remoteActors.values()) {
+      if (!actor.isDead || !actor.hero || !actor.hero.group) continue;
+      const d = actor.hero.group.position.distanceTo(refs.playerGroup.position);
+      if (d <= bestD) {
+        bestD = d;
+        bestDowned = actor;
+      }
+    }
+  }
+  mpState.nearestDownedTarget = bestDowned;
+  if (revivePrompt) {
+    if (bestDowned) {
+      revivePrompt.textContent = "Press [R] to Revive " + bestDowned.username;
+      revivePrompt.classList.remove("hidden");
+    } else {
+      revivePrompt.classList.add("hidden");
     }
   }
 

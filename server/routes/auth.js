@@ -7,6 +7,7 @@ import bcrypt from "bcrypt";
 import rateLimit from "express-rate-limit";
 import User from "../models/User.js";
 import { getDatabaseStatus, isDatabaseConnected } from "../db.js";
+import { touchUserPresence } from "../presence.js";
 import { validateRegistrationInput, validateLoginInput } from "../utils/validation.js";
 
 const router = express.Router();
@@ -76,6 +77,9 @@ router.get("/me", (req, res) => {
   const status = getDatabaseStatus();
   const rawUser = req.session && req.session.user ? req.session.user : null;
   const user = rawUser ? { id: String(rawUser.id), username: String(rawUser.username) } : null;
+  if (user) {
+    touchUserPresence(user.id);
+  }
   res.json({
     ok: true,
     authenticated: Boolean(user),

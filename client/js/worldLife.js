@@ -166,6 +166,7 @@ export function updateCollectables(dt) {
       item.respawnTimer = 35;
       item.group.visible = false;
       addCollectedMaterial(item.type, 1);
+      if (refs.mp && refs.mp.onMaterialCollect) refs.mp.onMaterialCollect();
       const info = MATERIAL_INFO[item.type];
       SoundFX.pickup(item.type === "crystal" || item.type === "core");
       spawnImpactSparks(item.group.position, info.hex, 12);

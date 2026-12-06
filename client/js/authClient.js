@@ -87,6 +87,23 @@ export function setCloudSavePresence(mode, hasSave, savedAt, extra) {
   updateSaveButtonsAvailability();
 }
 
+export async function refreshFriendsBadge() {
+  if (!authSession.authenticated || !authSession.dbConnected) return;
+  try {
+    const res = await fetch(apiUrl("/api/friends/summary"), { credentials: getFetchCredentials() });
+    if (!res.ok) return;
+    const data = await res.json();
+    if (!data || !data.ok) return;
+    const alertCount = Number(data.incomingCount || 0) + Number(data.unreadCount || 0);
+    const links = document.querySelectorAll(".friends-nav-link");
+    for (let i = 0; i < links.length; i++) {
+      links[i].textContent = alertCount > 0
+        ? `Friends (${alertCount} new)`
+        : (data.onlineFriends > 0 ? `Friends (${data.onlineFriends} online)` : "Friends");
+    }
+  } catch (_) {}
+}
+
 function renderAccountBar(el, data) {
   if (!el) return;
   el.innerHTML = "";
@@ -101,6 +118,12 @@ function renderAccountBar(el, data) {
     const anySave = authSession.modes.story.hasSave || authSession.modes.survival.hasSave;
     statusSpan.textContent = "Signed in: " + data.user.username + (anySave ? " • Choose a mode below" : " • Select Story or Survival");
     statusSpan.classList.add("signed-in");
+
+    const friendsLink = document.createElement("a");
+    friendsLink.href = "/friends";
+    friendsLink.className = "account-link friends-nav-link";
+    friendsLink.textContent = "Friends";
+    linksDiv.appendChild(friendsLink);
 
     const logoutLink = document.createElement("a");
     logoutLink.href = "/logout";
@@ -185,6 +208,9 @@ export async function initAccountBar() {
 
     renderAccountBar(startBar, data);
     renderAccountBar(pauseBar, data);
+    if (authSession.authenticated && authSession.dbConnected) {
+      refreshFriendsBadge();
+    }
     document.dispatchEvent(new Event("aethelgard:auth-ready"));
   } catch (_) {
     authSession.checked = true;

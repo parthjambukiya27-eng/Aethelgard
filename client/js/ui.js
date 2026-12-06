@@ -1089,6 +1089,9 @@ export function setupInputAndCamera() {
     }
 
     const allEnemiesDead = refs.enemies.length > 0 && refs.enemies.every(function (en) { return en.state === "DEAD"; });
+    if (code === "KeyR" && gameState.screenMode === "playing" && !gameState.isDead && !isModalOpen() && refs.mp && refs.mp.isActive && refs.mp.isActive() && refs.mp.tryReviveNearest && refs.mp.tryReviveNearest()) {
+      return;
+    }
     if (code === "KeyR" && (gameState.isDead || allEnemiesDead) && gameState.screenMode === "playing") {
       restartGame();
       return;

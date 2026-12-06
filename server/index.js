@@ -15,7 +15,9 @@ import { Server as SocketIOServer } from "socket.io";
 import { connectToDatabase, getDatabaseStatus } from "./db.js";
 import authRouter, { SESSION_COOKIE_NAME } from "./routes/auth.js";
 import saveRouter from "./routes/save.js";
+import friendsRouter from "./routes/friends.js";
 import { createMultiplayerController } from "./multiplayer/rooms.js";
+import { attachPresenceIO } from "./presence.js";
 import { GAME_CATALOG } from "../client/js/catalog.js";
 
 const __filename = fileURLToPath(import.meta.url);
@@ -149,9 +151,14 @@ app.get("/logout", (req, res) => {
   res.sendFile(path.join(clientDir, "logout.html"));
 });
 
+app.get("/friends", (req, res) => {
+  res.sendFile(path.join(clientDir, "friends.html"));
+});
+
 // API endpoints
 app.use("/api/auth", authRouter);
 app.use("/api/save", saveRouter);
+app.use("/api/friends", friendsRouter);
 
 app.get("/api/catalog", (_req, res) => {
   res.json({ ok: true, catalog: GAME_CATALOG });
@@ -200,6 +207,7 @@ const io = new SocketIOServer(httpServer, {
 
 // Share Express session middleware with Socket.IO so only logged-in users can connect
 io.engine.use(sessionMiddleware);
+attachPresenceIO(io);
 createMultiplayerController(io);
 
 httpServer.listen(PORT, () => {

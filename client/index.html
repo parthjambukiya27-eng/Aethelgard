@@ -234,6 +234,35 @@
     </form>
   </div>
 
+  <!-- PARTY LIST, SHARED QUESTS & FRIEND INVITES HUD -->
+  <div id="mp-party-panel" class="hidden">
+    <div class="mp-party-header">
+      <span id="mp-party-title">PARTY (1/4)</span>
+      <button id="mp-hud-invite-btn" type="button" class="mp-mini-action">+ Invite Friends</button>
+    </div>
+    <div id="mp-party-roster"></div>
+    <div id="mp-invite-drawer" class="hidden">
+      <div class="mp-sub-header">
+        <span>INVITE ONLINE FRIENDS</span>
+        <button id="mp-invite-refresh-btn" type="button" class="mp-mini-action">Refresh</button>
+      </div>
+      <div id="mp-invite-friends-list"></div>
+    </div>
+    <div class="mp-sub-header mp-sq-head"><span>SHARED PARTY QUESTS</span></div>
+    <div id="mp-shared-quests"></div>
+  </div>
+
+  <div id="mp-revive-prompt" class="hidden">Press [R] to Revive Teammate</div>
+
+  <div id="mp-invite-popup" class="hidden">
+    <div class="mp-invite-eyebrow">PRIVATE PARTY INVITE</div>
+    <div id="mp-invite-popup-text">A friend invited you to a Survival room.</div>
+    <div class="mp-invite-popup-actions">
+      <button id="mp-invite-accept-btn" type="button" class="dlg-btn primary">Join Party</button>
+      <button id="mp-invite-decline-btn" type="button" class="dlg-btn danger">Decline</button>
+    </div>
+  </div>
+
   <div id="combat-toast" class="hidden"></div>
 
   <div id="mount-prompt" class="hidden">Press [G] to Mount Horse</div>
@@ -354,7 +383,8 @@
             <div id="mp-auth-required" class="mp-auth-note">Log in (/login) required to Host or Join a room.</div>
             <div id="mp-lobby-controls" class="mp-lobby-controls hidden">
               <div class="mp-lobby-row">
-                <button id="mp-host-btn" type="button" class="dlg-btn">Host Room</button>
+                <button id="mp-host-private-btn" type="button" class="dlg-btn primary">Host Private (Friends)</button>
+                <button id="mp-host-btn" type="button" class="dlg-btn">Host Code Room</button>
                 <input id="mp-join-code" type="text" maxlength="8" placeholder="ROOM CODE" />
                 <button id="mp-join-btn" type="button" class="dlg-btn">Join</button>
               </div>
@@ -473,7 +503,8 @@
       <div id="pause-mp-section" class="mp-pause-section hidden">
         <div id="pause-mp-room-badge" class="mp-pause-status"></div>
         <div class="mp-lobby-row">
-          <button id="pause-mp-host-btn" type="button" class="dlg-btn">Host Room</button>
+          <button id="pause-mp-host-private-btn" type="button" class="dlg-btn primary">Host Private (Friends)</button>
+          <button id="pause-mp-host-btn" type="button" class="dlg-btn">Host Code Room</button>
           <input id="pause-mp-join-code" type="text" maxlength="8" placeholder="ROOM CODE" />
           <button id="pause-mp-join-btn" type="button" class="dlg-btn">Join</button>
           <button id="pause-mp-leave-btn" type="button" class="dlg-btn danger hidden">Leave Room</button>

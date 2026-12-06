@@ -4,7 +4,28 @@
 // ============================================================================
 import crypto from "crypto";
 import GameSave from "../models/GameSave.js";
+import User from "../models/User.js";
+import Friendship, { makePairKey } from "../models/Friendship.js";
 import { isDatabaseConnected } from "../db.js";
+import {
+  registerUserSocket,
+  unregisterUserSocket,
+  setUserRoomStatus,
+  isUserOnline,
+  getUserPresence,
+  emitToUser
+} from "../presence.js";
+
+const RECONNECT_GRACE_MS = 60 * 1000;
+const REVIVE_RANGE = 5.5;
+const REVIVE_COOLDOWN_MS = 2000;
+const MIN_INVITE_INTERVAL_MS = 800;
+const MIN_QUEST_PROGRESS_MS = 300;
+const SHARED_QUEST_TEMPLATES = [
+  { id: "party_guardians", title: "Borderland Defense", kind: "kills", target: 4, rewardGold: 120, rewardText: "+120 Gold, +25 HP & +25 Mana" },
+  { id: "party_harvest", title: "Fellowship Stockpile", kind: "gather", target: 6, rewardGold: 150, rewardText: "+150 Gold, +25 HP & +2 Rations" },
+  { id: "party_slayers", title: "Champions of the Wilds", kind: "kills", target: 8, rewardGold: 220, rewardText: "+220 Gold & Full Party Heal" }
+];
 import {
   WEAPON_CATALOG,
   SPELL_CATALOG,
@@ -186,14 +207,48 @@ function serializePlayer(p) {
   };
 }
 
+function createSharedQuestsState() {
+  return SHARED_QUEST_TEMPLATES.map((q) => ({
+    id: q.id,
+    title: q.title,
+    kind: q.kind,
+    target: q.target,
+    rewardGold: q.rewardGold,
+    rewardText: q.rewardText,
+    status: q.id === "party_guardians" ? "active" : "available",
+    progress: 0,
+    startedBy: null
+  }));
+}
+
+function serializeDisconnectedList(room) {
+  const now = Date.now();
+  const out = [];
+  if (!room || !room.disconnectedPlayers) return out;
+  for (const [uid, rec] of room.disconnectedPlayers.entries()) {
+    if (rec.reconnectUntil > now) {
+      out.push({
+        userId: uid,
+        username: rec.username,
+        colorIndex: rec.colorIndex,
+        secondsLeft: Math.max(1, Math.ceil((rec.reconnectUntil - now) / 1000))
+      });
+    }
+  }
+  return out;
+}
+
 function serializeRoom(room) {
   return {
     code: room.code,
     hostId: room.hostId,
+    isPrivate: Boolean(room.isPrivate),
     maxPlayers: MAX_PLAYERS_PER_ROOM,
     timeOfDay: room.timeOfDay,
     campStructures: room.campStructures.slice(),
-    players: Array.from(room.players.values()).map(serializePlayer)
+    players: Array.from(room.players.values()).map(serializePlayer),
+    disconnectedPlayers: serializeDisconnectedList(room),
+    sharedQuests: Array.isArray(room.sharedQuests) ? room.sharedQuests.map((q) => ({ ...q })) : []
   };
 }
 
@@ -230,10 +285,26 @@ function isNearCampHealSpot(room, player) {
 
 export function createMultiplayerController(io, {
   SaveModel = GameSave,
-  checkDbConnected = isDatabaseConnected
+  UserModel = User,
+  FriendshipModel = Friendship,
+  checkDbConnected = isDatabaseConnected,
+  presence = { isUserOnline, getUserPresence, emitToUser }
 } = {}) {
   const rooms = new Map();
   const socketToRoom = new Map();
+
+  function emitPartyRoster(room) {
+    if (!room) return;
+    io.to(room.code).emit("party:roster", {
+      hostId: room.hostId,
+      isPrivate: Boolean(room.isPrivate),
+      players: Array.from(room.players.values()).map(serializePlayer),
+      disconnectedPlayers: serializeDisconnectedList(room),
+      pendingInvites: room.pendingInvites
+        ? Array.from(room.pendingInvites.values()).map((inv) => ({ userId: inv.toUserId, username: inv.toUsername }))
+        : []
+    });
+  }
 
   async function resolvePlayerServerOwnership(userId) {
     let savedDoc = null;
@@ -282,6 +353,9 @@ export function createMultiplayerController(io, {
     if (!code) return;
     socketToRoom.delete(socket.id);
     socket.leave(code);
+    if (socket.data && socket.data.user) {
+      setUserRoomStatus(socket.data.user.id, null);
+    }
 
     const room = rooms.get(code);
     if (!room) return;
@@ -290,8 +364,45 @@ export function createMultiplayerController(io, {
     room.players.delete(socket.id);
 
     if (room.players.size === 0) {
+      if (room.disconnectedPlayers) {
+        for (const rec of room.disconnectedPlayers.values()) {
+          if (rec.timer) clearTimeout(rec.timer);
+        }
+        room.disconnectedPlayers.clear();
+      }
       rooms.delete(code);
       return;
+    }
+
+    if (leaving && notifyReason === "disconnect" && room.disconnectedPlayers) {
+      const uid = String(leaving.userId);
+      const prevRec = room.disconnectedPlayers.get(uid);
+      if (prevRec && prevRec.timer) clearTimeout(prevRec.timer);
+      const timer = setTimeout(() => {
+        const cur = room.disconnectedPlayers && room.disconnectedPlayers.get(uid);
+        if (cur && cur.timer === timer) {
+          room.disconnectedPlayers.delete(uid);
+          emitPartyRoster(room);
+        }
+      }, RECONNECT_GRACE_MS);
+      if (typeof timer.unref === "function") timer.unref();
+
+      room.disconnectedPlayers.set(uid, {
+        userId: uid,
+        username: leaving.username,
+        colorIndex: leaving.colorIndex,
+        x: leaving.x,
+        y: leaving.y,
+        z: leaving.z,
+        yaw: leaving.yaw,
+        health: leaving.health,
+        maxHealth: leaving.maxHealth,
+        isDead: leaving.isDead,
+        weapon: leaving.weapon,
+        mount: leaving.mount,
+        reconnectUntil: Date.now() + RECONNECT_GRACE_MS,
+        timer
+      });
     }
 
     if (room.hostId === socket.id) {
@@ -301,15 +412,17 @@ export function createMultiplayerController(io, {
 
     const who = leaving ? leaving.username : "Adventurer";
     const msgText = notifyReason === "disconnect"
-      ? `${who} disconnected.`
+      ? `${who} disconnected (60s reconnect window held).`
       : `${who} left the room.`;
 
     io.to(code).emit("room:player_left", {
       playerId: socket.id,
       username: who,
       hostId: room.hostId,
-      players: Array.from(room.players.values()).map(serializePlayer)
+      players: Array.from(room.players.values()).map(serializePlayer),
+      disconnectedPlayers: serializeDisconnectedList(room)
     });
+    emitPartyRoster(room);
     io.to(code).emit("chat:message", makeChatPacket("system", "System", msgText, true));
   }
 
@@ -384,7 +497,10 @@ export function createMultiplayerController(io, {
       lastTonicAt: 0,
       lastCraftAt: 0,
       lastStarveAt: 0,
-      lastChatAt: 0
+      lastChatAt: 0,
+      lastInviteAt: 0,
+      lastReviveAt: 0,
+      lastQuestProgressAt: 0
     };
   }
 
@@ -406,6 +522,7 @@ export function createMultiplayerController(io, {
     }
     socket.data.user = user;
     socket.data.lastRoomOpAt = 0;
+    registerUserSocket(user.id, socket);
 
     socket.on("room:create", async (payload, ack) => {
       const cb = typeof ack === "function" ? ack : () => {};
@@ -427,9 +544,16 @@ export function createMultiplayerController(io, {
       leaveCurrentRoom(socket, "left");
 
       const code = generateRoomCode(rooms);
+      const isPrivate = Boolean(payload && payload.privateFriendsOnly);
       const room = {
         code,
         hostId: socket.id,
+        hostUserId: authedUser.id,
+        isPrivate,
+        invitedUserIds: new Set([authedUser.id]),
+        pendingInvites: new Map(),
+        disconnectedPlayers: new Map(),
+        sharedQuests: createSharedQuestsState(),
         createdAt: now,
         timeOfDay: clampNum(payload && payload.timeOfDay, 0, 1, 0.36),
         players: new Map(),
@@ -449,16 +573,98 @@ export function createMultiplayerController(io, {
       rooms.set(code, room);
       socketToRoom.set(socket.id, code);
       socket.join(code);
+      setUserRoomStatus(authedUser.id, code);
 
       const snapshot = serializeRoom(room);
       cb({ ok: true, selfId: socket.id, room: snapshot });
+      emitPartyRoster(room);
       socket.emit("chat:message", makeChatPacket(
         "system",
         "System",
-        `Created Survival Room ${code} (1/${MAX_PLAYERS_PER_ROOM}). Share this code with friends!`,
+        isPrivate
+          ? `Created Private Friends Party (${code}, 1/${MAX_PLAYERS_PER_ROOM}). Invite online friends to join!`
+          : `Created Survival Room ${code} (1/${MAX_PLAYERS_PER_ROOM}). Share this code with friends!`,
         true
       ));
     });
+
+    async function joinValidatedRoom(socket, room, authedUser, initialState, cb) {
+      for (const existing of room.players.values()) {
+        if (existing.userId === authedUser.id && existing.id !== socket.id) {
+          return cb({
+            ok: false,
+            error: "This account is already in the room. Sign in with a second account to join together."
+          });
+        }
+      }
+
+      if (room.isPrivate && !room.invitedUserIds.has(authedUser.id)) {
+        return cb({
+          ok: false,
+          error: "This Survival room is private. Only invited friends can join."
+        });
+      }
+
+      if (room.players.size >= MAX_PLAYERS_PER_ROOM) {
+        return cb({ ok: false, error: `Room "${room.code}" is full (max ${MAX_PLAYERS_PER_ROOM} players).` });
+      }
+
+      const ownedCtx = await resolvePlayerServerOwnership(authedUser.id);
+      leaveCurrentRoom(socket, "left");
+
+      const player = createPlayerRecord(socket, room, initialState, ownedCtx);
+
+      // Restore disconnect grace snapshot if reconnecting within window
+      let reconnected = false;
+      const grace = room.disconnectedPlayers && room.disconnectedPlayers.get(authedUser.id);
+      if (grace && grace.reconnectUntil > Date.now()) {
+        if (grace.timer) clearTimeout(grace.timer);
+        room.disconnectedPlayers.delete(authedUser.id);
+        player.colorIndex = grace.colorIndex;
+        player.x = grace.x;
+        player.y = grace.y;
+        player.z = grace.z;
+        player.yaw = grace.yaw;
+        player.health = grace.health;
+        player.isDead = Boolean(grace.isDead);
+        player.weapon = grace.weapon;
+        player.mount = grace.mount;
+        reconnected = true;
+      } else {
+        const angle = (room.players.size * Math.PI) / 2;
+        player.x = Number((Math.cos(angle) * 2.8).toFixed(2));
+        player.z = Number((Math.sin(angle) * 2.8).toFixed(2));
+      }
+
+      if (room.pendingInvites) room.pendingInvites.delete(authedUser.id);
+
+      room.players.set(socket.id, player);
+      socketToRoom.set(socket.id, room.code);
+      socket.join(room.code);
+      setUserRoomStatus(authedUser.id, room.code);
+
+      const serializedPlayer = serializePlayer(player);
+      const snapshot = serializeRoom(room);
+
+      cb({ ok: true, selfId: socket.id, room: snapshot, reconnected });
+      socket.to(room.code).emit("room:player_joined", {
+        player: serializedPlayer,
+        hostId: room.hostId,
+        players: snapshot.players,
+        disconnectedPlayers: snapshot.disconnectedPlayers,
+        reconnected
+      });
+      emitPartyRoster(room);
+      io.to(room.code).emit("chat:message", makeChatPacket(
+        "system",
+        "System",
+        reconnected
+          ? `${player.username} reconnected to the party (${room.players.size}/${MAX_PLAYERS_PER_ROOM}).`
+          : `${player.username} joined Room ${room.code} (${room.players.size}/${MAX_PLAYERS_PER_ROOM}).`,
+        true
+      ));
+      return true;
+    }
 
     socket.on("room:join", async (payload, ack) => {
       const cb = typeof ack === "function" ? ack : () => {};
@@ -487,47 +693,7 @@ export function createMultiplayerController(io, {
         return cb({ ok: false, error: `Room "${code}" does not exist.` });
       }
 
-      // Prevent a single account from filling multiple seats in the same room
-      for (const existing of room.players.values()) {
-        if (existing.userId === authedUser.id && existing.id !== socket.id) {
-          return cb({
-            ok: false,
-            error: "This account is already in the room. Sign in with a second account to join together."
-          });
-        }
-      }
-
-      if (room.players.size >= MAX_PLAYERS_PER_ROOM) {
-        return cb({ ok: false, error: `Room "${code}" is full (max ${MAX_PLAYERS_PER_ROOM} players).` });
-      }
-
-      const ownedCtx = await resolvePlayerServerOwnership(authedUser.id);
-      leaveCurrentRoom(socket, "left");
-
-      const player = createPlayerRecord(socket, room, payload && payload.initialState, ownedCtx);
-      const angle = (room.players.size * Math.PI) / 2;
-      player.x = Number((Math.cos(angle) * 2.8).toFixed(2));
-      player.z = Number((Math.sin(angle) * 2.8).toFixed(2));
-
-      room.players.set(socket.id, player);
-      socketToRoom.set(socket.id, code);
-      socket.join(code);
-
-      const serializedPlayer = serializePlayer(player);
-      const snapshot = serializeRoom(room);
-
-      cb({ ok: true, selfId: socket.id, room: snapshot });
-      socket.to(code).emit("room:player_joined", {
-        player: serializedPlayer,
-        hostId: room.hostId,
-        players: snapshot.players
-      });
-      io.to(code).emit("chat:message", makeChatPacket(
-        "system",
-        "System",
-        `${player.username} joined Room ${code} (${room.players.size}/${MAX_PLAYERS_PER_ROOM}).`,
-        true
-      ));
+      return joinValidatedRoom(socket, room, authedUser, payload && payload.initialState, cb);
     });
 
     socket.on("room:leave", (_payload, ack) => {
@@ -1365,7 +1531,289 @@ export function createMultiplayerController(io, {
       return cb({ ok: true });
     });
 
+    // List accepted friends and their online / invited / in-party status
+    socket.on("party:online_friends", async (_payload, ack) => {
+      const cb = typeof ack === "function" ? ack : () => {};
+      const authedUser = getSessionUser(socket);
+      if (!authedUser) return cb({ ok: false, error: "Authentication required." });
+      if (!checkDbConnected()) return cb({ ok: false, error: "Database unavailable." });
+      try {
+        const meId = authedUser.id;
+        const rows = await FriendshipModel.find({
+          status: "accepted",
+          $or: [{ requesterId: meId }, { recipientId: meId }]
+        }).lean();
+
+        const otherIds = rows.map((r) => String(r.requesterId) === meId ? String(r.recipientId) : String(r.requesterId));
+        const friendUsers = otherIds.length > 0
+          ? await UserModel.find({ _id: { $in: otherIds } }).select("_id username").lean()
+          : [];
+
+        const ctx = getRoomAndPlayer(socket);
+        const room = ctx ? ctx.room : null;
+        const inRoomUserIds = room ? new Set(Array.from(room.players.values()).map((p) => String(p.userId))) : new Set();
+
+        const list = friendUsers.map((u) => {
+          const uid = String(u._id);
+          const p = presence.getUserPresence(uid);
+          return {
+            userId: uid,
+            username: u.username,
+            online: Boolean(p && p.online),
+            inRoom: Boolean(p && p.inRoom),
+            statusText: (p && p.statusText) || "Offline",
+            inThisRoom: inRoomUserIds.has(uid),
+            alreadyInvited: Boolean(room && room.pendingInvites && room.pendingInvites.has(uid))
+          };
+        });
+        list.sort((a, b) => (a.online !== b.online ? (a.online ? -1 : 1) : a.username.localeCompare(b.username)));
+        return cb({ ok: true, friends: list });
+      } catch (err) {
+        return cb({ ok: false, error: "Could not fetch friends list." });
+      }
+    });
+
+    // Invite an online accepted friend into current Survival room
+    socket.on("party:invite", async (data, ack) => {
+      const cb = typeof ack === "function" ? ack : () => {};
+      const authedUser = getSessionUser(socket);
+      if (!authedUser) return cb({ ok: false, error: "Authentication required." });
+      const ctx = getRoomAndPlayer(socket);
+      if (!ctx || !data || typeof data !== "object") {
+        return cb({ ok: false, error: "Join or host a Survival room first." });
+      }
+      const { room, player } = ctx;
+      const now = Date.now();
+      if (now - player.lastInviteAt < MIN_INVITE_INTERVAL_MS) {
+        return cb({ ok: false, error: "Please wait before sending another invite." });
+      }
+      if (room.players.size >= MAX_PLAYERS_PER_ROOM) {
+        return cb({ ok: false, error: `Room is full (${MAX_PLAYERS_PER_ROOM}/${MAX_PLAYERS_PER_ROOM}).` });
+      }
+
+      const targetUserId = typeof data.targetUserId === "string" ? data.targetUserId.trim() : "";
+      if (!targetUserId || targetUserId === authedUser.id) {
+        return cb({ ok: false, error: "Select an online friend to invite." });
+      }
+      if (!checkDbConnected()) {
+        return cb({ ok: false, error: "Database unavailable to verify friendship." });
+      }
+
+      const pairKey = makePairKey(authedUser.id, targetUserId);
+      const rel = await FriendshipModel.findOne({ pairKey, status: "accepted" });
+      if (!rel) {
+        return cb({ ok: false, error: "Only accepted friends can be invited to this private party." });
+      }
+      if (!presence.isUserOnline(targetUserId)) {
+        return cb({ ok: false, error: "That friend is currently offline." });
+      }
+
+      for (const member of room.players.values()) {
+        if (String(member.userId) === targetUserId) {
+          return cb({ ok: false, error: `${member.username} is already in your party.` });
+        }
+      }
+
+      const targetUser = await UserModel.findById(targetUserId).select("_id username").lean();
+      if (!targetUser) {
+        return cb({ ok: false, error: "Friend account not found." });
+      }
+
+      player.lastInviteAt = now;
+      room.invitedUserIds.add(targetUserId);
+      room.pendingInvites.set(targetUserId, {
+        fromUserId: authedUser.id,
+        fromUsername: player.username,
+        toUserId: targetUserId,
+        toUsername: targetUser.username,
+        createdAt: now
+      });
+
+      presence.emitToUser(targetUserId, "party:invite_received", {
+        roomCode: room.code,
+        isPrivate: Boolean(room.isPrivate),
+        inviterId: authedUser.id,
+        inviterName: player.username,
+        playerCount: room.players.size,
+        maxPlayers: MAX_PLAYERS_PER_ROOM
+      });
+
+      emitPartyRoster(room);
+      io.to(room.code).emit("chat:message", makeChatPacket(
+        "system",
+        "System",
+        `${player.username} invited ${targetUser.username} to the party.`,
+        true
+      ));
+      return cb({ ok: true, invitedUsername: targetUser.username });
+    });
+
+    // Accept (Join) or Decline a party invite
+    socket.on("party:respond_invite", async (data, ack) => {
+      const cb = typeof ack === "function" ? ack : () => {};
+      const authedUser = getSessionUser(socket);
+      if (!authedUser) return cb({ ok: false, error: "Authentication required." });
+      const rawCode = typeof (data && data.roomCode) === "string" ? data.roomCode : "";
+      const code = rawCode.trim().toUpperCase();
+      const room = rooms.get(code);
+      if (!room) {
+        return cb({ ok: false, error: "That party room has already closed." });
+      }
+      if (!room.invitedUserIds.has(authedUser.id)) {
+        return cb({ ok: false, error: "You do not have an active invite for this private room." });
+      }
+
+      const accept = Boolean(data && data.accept);
+      if (!accept) {
+        room.invitedUserIds.delete(authedUser.id);
+        if (room.pendingInvites) room.pendingInvites.delete(authedUser.id);
+        emitPartyRoster(room);
+        io.to(room.code).emit("chat:message", makeChatPacket(
+          "system",
+          "System",
+          `${authedUser.username} declined the party invite.`,
+          true
+        ));
+        return cb({ ok: true, declined: true });
+      }
+
+      return joinValidatedRoom(socket, room, authedUser, data && data.initialState, cb);
+    });
+
+    // Shared Party Quests: start / advance together
+    socket.on("quest:share_start", (data, ack) => {
+      const cb = typeof ack === "function" ? ack : () => {};
+      const ctx = getRoomAndPlayer(socket);
+      if (!ctx || !data || typeof data !== "object") return cb({ ok: false, error: "Not in a party room." });
+      const { room, player } = ctx;
+      const qId = typeof data.questId === "string" ? data.questId : "";
+      const quest = room.sharedQuests && room.sharedQuests.find((q) => q.id === qId);
+      if (!quest) return cb({ ok: false, error: "Unknown shared quest." });
+      if (quest.status !== "available") return cb({ ok: false, error: "Quest already active or completed." });
+
+      quest.status = "active";
+      quest.startedBy = player.username;
+      io.to(room.code).emit("party:quests", { sharedQuests: room.sharedQuests });
+      io.to(room.code).emit("chat:message", makeChatPacket(
+        "system",
+        "System",
+        `${player.username} started Shared Quest: ${quest.title} (0/${quest.target}).`,
+        true
+      ));
+      return cb({ ok: true, sharedQuests: room.sharedQuests });
+    });
+
+    socket.on("quest:share_progress", (data) => {
+      const ctx = getRoomAndPlayer(socket);
+      if (!ctx || !data || typeof data !== "object") return;
+      const { room, player } = ctx;
+      if (player.isDead) return;
+      const now = Date.now();
+      if (now - player.lastQuestProgressAt < MIN_QUEST_PROGRESS_MS) return;
+      player.lastQuestProgressAt = now;
+
+      const kind = data.kind === "gather" ? "gather" : "kills";
+      let updated = false;
+      for (const q of room.sharedQuests || []) {
+        if (q.status !== "active" || q.kind !== kind) continue;
+        q.progress = Math.min(q.target, q.progress + 1);
+        updated = true;
+        if (q.progress >= q.target) {
+          q.status = "completed";
+          const healAmt = q.id === "party_slayers" ? MAX_HEALTH : 25;
+          for (const ally of room.players.values()) {
+            if (!ally.isDead) {
+              ally.health = Math.min(MAX_HEALTH, ally.health + healAmt);
+              ally.mana = Math.min(MAX_MANA, ally.mana + 25);
+              if (q.id === "party_harvest") ally.rations = Math.min(12, ally.rations + 2);
+              io.to(room.code).emit("player:health", {
+                playerId: ally.id,
+                health: ally.health,
+                maxHealth: ally.maxHealth,
+                reason: "shared_quest"
+              });
+            }
+          }
+          io.to(room.code).emit("party:quest_completed", {
+            questId: q.id,
+            title: q.title,
+            rewardGold: q.rewardGold,
+            rewardText: q.rewardText,
+            completedBy: player.username
+          });
+          io.to(room.code).emit("chat:message", makeChatPacket(
+            "system",
+            "System",
+            `Shared Quest Complete: ${q.title}! (${q.rewardText})`,
+            true
+          ));
+        }
+      }
+      if (updated) {
+        io.to(room.code).emit("party:quests", { sharedQuests: room.sharedQuests });
+      }
+    });
+
+    // Co-op Revive Downed Teammate (server verifies alive reviver, dead target & proximity)
+    socket.on("party:revive", (data, ack) => {
+      const cb = typeof ack === "function" ? ack : () => {};
+      const ctx = getRoomAndPlayer(socket);
+      if (!ctx || !data || typeof data !== "object") return cb({ ok: false, error: "Not in a party room." });
+      const { room, player: reviver } = ctx;
+      if (reviver.isDead) return cb({ ok: false, error: "You cannot revive while defeated." });
+
+      const now = Date.now();
+      if (now - reviver.lastReviveAt < REVIVE_COOLDOWN_MS) {
+        return cb({ ok: false, error: "Revive cooling down." });
+      }
+
+      const targetId = typeof data.targetId === "string" ? data.targetId : "";
+      const target = room.players.get(targetId);
+      if (!target || target.id === reviver.id) {
+        return cb({ ok: false, error: "Teammate not found." });
+      }
+      if (!target.isDead) {
+        return cb({ ok: false, error: `${target.username} does not need reviving.` });
+      }
+
+      const distXZ = Math.hypot(target.x - reviver.x, target.z - reviver.z);
+      const distY = Math.abs(target.y - reviver.y);
+      if (distXZ > REVIVE_RANGE || distY > 4.0) {
+        return cb({ ok: false, error: `Move closer to ${target.username} to revive them.` });
+      }
+
+      reviver.lastReviveAt = now;
+      target.isDead = false;
+      target.health = 50;
+      target.mana = Math.max(target.mana || 0, 35);
+      target.rollExpiresAt = now + 1500;
+      target.lastStateAt = now;
+
+      io.to(room.code).emit("player:revived", {
+        targetId: target.id,
+        targetName: target.username,
+        reviverId: reviver.id,
+        reviverName: reviver.username,
+        health: target.health,
+        maxHealth: target.maxHealth,
+        mana: target.mana,
+        maxMana: target.maxMana,
+        x: target.x,
+        y: target.y,
+        z: target.z
+      });
+      emitPartyRoster(room);
+      io.to(room.code).emit("chat:message", makeChatPacket(
+        "system",
+        "System",
+        `${reviver.username} revived ${target.username}!`,
+        true
+      ));
+      return cb({ ok: true, targetId: target.id, health: target.health });
+    });
+
     socket.on("disconnect", () => {
+      unregisterUserSocket(user.id, socket);
       leaveCurrentRoom(socket, "disconnect");
     });
   });
