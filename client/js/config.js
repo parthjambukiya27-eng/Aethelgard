@@ -136,6 +136,17 @@ export const CONFIG = {
   birdCameraDistBoost: VEHICLE_CATALOG.bird.stats.cameraDistBoost,
   birdCameraHeightBoost: VEHICLE_CATALOG.bird.stats.cameraHeightBoost,
 
+  camelRadius: VEHICLE_CATALOG.camel.stats.radius,
+  camelHeight: VEHICLE_CATALOG.camel.stats.height,
+  camelWalkSpeed: VEHICLE_CATALOG.camel.stats.walkSpeed,
+  camelSprintSpeed: VEHICLE_CATALOG.camel.stats.sprintSpeed,
+  camelDesertMult: VEHICLE_CATALOG.camel.stats.desertSpeedMult,
+  camelJumpSpeed: VEHICLE_CATALOG.camel.stats.jumpSpeed,
+  camelTurnRate: VEHICLE_CATALOG.camel.stats.turnRate,
+  camelStaminaDrain: VEHICLE_CATALOG.camel.stats.staminaDrain,
+  camelCameraDistBoost: VEHICLE_CATALOG.camel.stats.cameraDistBoost,
+  camelCameraHeightBoost: VEHICLE_CATALOG.camel.stats.cameraHeightBoost,
+
   dayCycleSeconds: 180,
   autoSaveIntervalSec: 180,
   regionCheckpointCooldownSec: 45

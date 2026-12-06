@@ -111,6 +111,8 @@ function applyRemoteWeaponVisibility(parts, weapon) {
   if (parts.spearGroup) parts.spearGroup.visible = w === "spear";
   if (parts.dualRightSword) parts.dualRightSword.visible = w === "dualswords";
   if (parts.dualLeftSword) parts.dualLeftSword.visible = w === "dualswords";
+  if (parts.axeGroup) parts.axeGroup.visible = w === "axe";
+  if (parts.hammerGroup) parts.hammerGroup.visible = w === "hammer";
 }
 
 function createRemoteNameplate(data) {
@@ -420,10 +422,18 @@ function attachSocketListeners(socket) {
     if (typeof data.attackSeq === "number" && data.attackSeq > actor.lastAttackSeq) {
       actor.lastAttackSeq = data.attackSeq;
       actor.activeAttack = data.attackType || "light";
-      actor.attackDuration = actor.activeAttack === "heavy" ? 0.56 : (actor.activeAttack === "combo" ? 0.24 : 0.36);
+      actor.attackDuration = (actor.activeAttack === "heavy" || actor.activeAttack === "sunder")
+        ? 0.58
+        : (actor.activeAttack === "seismic_slam" ? 0.78 : (actor.activeAttack === "combo" ? 0.24 : 0.36));
       actor.attackTimer = actor.attackDuration;
       spawnSlashArc(actor.hero.group.position, actor.targetYaw, actor.activeAttack);
-      SoundFX.swing(actor.activeAttack === "heavy");
+      if (actor.activeAttack === "cleave" || actor.activeAttack === "sunder") {
+        SoundFX.axeSwing(actor.activeAttack === "sunder");
+      } else if (actor.activeAttack === "crush" || actor.activeAttack === "seismic_slam") {
+        SoundFX.hammerSwing(actor.activeAttack === "seismic_slam");
+      } else {
+        SoundFX.swing(actor.activeAttack === "heavy");
+      }
     }
   });
 
@@ -1111,6 +1121,12 @@ function animateRemoteActor(actor, dt, moveSpeed) {
       visual.rotation.y = t * Math.PI * 2;
       p.leftArm.rotation.set(-1.2, 0, -1.25);
       p.rightArm.rotation.set(-1.2, 0, 1.25);
+    } else if (actor.activeAttack === "seismic_slam") {
+      p.leftArm.rotation.set(-2.3 * swingCurve, -0.25, 0);
+      p.rightArm.rotation.set(-2.4 * swingCurve, 0.25, 0);
+    } else if (actor.activeAttack === "crush") {
+      p.leftArm.rotation.set(-1.1 * swingCurve, 0.4, 0);
+      p.rightArm.rotation.set(-1.4 * swingCurve, 0.9 * swingCurve, 0.35);
     } else if (actor.activeAttack === "thrust" || actor.activeAttack === "sweep") {
       p.leftArm.rotation.set(-0.65, 0.4, 0);
       p.rightArm.rotation.set(-1.65 * swingCurve, 0.65 * swingCurve, 0);

@@ -153,6 +153,38 @@ export function spawnSlashArc(pos, yaw, mode) {
     color = 0x6ef7ff;
     tiltX = Math.PI * 0.5;
     maxLife = 0.32;
+  } else if (mode === "cleave") {
+    radius = 2.1;
+    thickness = 0.44;
+    thetaStart = -Math.PI * 0.52;
+    thetaLen = Math.PI * 1.05;
+    color = 0xff934d;
+    tiltX = Math.PI * 0.38;
+    maxLife = 0.24;
+  } else if (mode === "sunder") {
+    radius = 2.55;
+    thickness = 0.52;
+    thetaStart = -Math.PI * 0.6;
+    thetaLen = Math.PI * 1.2;
+    color = 0xff5a36;
+    tiltX = Math.PI * 0.16;
+    maxLife = 0.3;
+  } else if (mode === "crush") {
+    radius = 2.15;
+    thickness = 0.48;
+    thetaStart = -Math.PI * 0.48;
+    thetaLen = Math.PI * 0.96;
+    color = 0xffcf5c;
+    tiltX = Math.PI * 0.44;
+    maxLife = 0.26;
+  } else if (mode === "seismic_slam") {
+    radius = 3.85;
+    thickness = 0.65;
+    thetaStart = 0;
+    thetaLen = Math.PI * 2;
+    color = 0xffb347;
+    tiltX = Math.PI * 0.5;
+    maxLife = 0.42;
   }
 
   const arcGeo = new THREE.RingGeometry(radius - thickness, radius, 22, 1, thetaStart, thetaLen);
@@ -163,7 +195,7 @@ export function spawnSlashArc(pos, yaw, mode) {
     opacity: 0.85
   });
   const arc = new THREE.Mesh(arcGeo, arcMat);
-  arc.position.set(pos.x, pos.y + 1.15, pos.z);
+  arc.position.set(pos.x, mode === "seismic_slam" ? pos.y + 0.16 : pos.y + 1.15, pos.z);
   arc.rotation.order = "YXZ";
   arc.rotation.y = yaw - Math.PI / 2;
   arc.rotation.x = tiltX;

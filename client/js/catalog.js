@@ -97,6 +97,44 @@ export const WEAPON_CATALOG = {
       description: "Unlocks in Story Chapter 4 before storming the Fortified City."
     },
     survivalUnlockLevel: 1
+  },
+  axe: {
+    id: "axe",
+    category: "weapon",
+    label: "Battle Axe",
+    shortLabel: "Axe",
+    summary: "DMG 30/56 Sunder • SPD 0.48s • RCH 3.1 • STAM 18/32",
+    stats: {
+      cleave: { damage: 30, duration: 0.48, reach: 3.05, stamina: 18, arcDot: 0.1, isHeavy: false, lunge: 2.8 },
+      sunder: { damage: 56, duration: 0.80, reach: 3.25, stamina: 32, arcDot: -0.25, isHeavy: true, lunge: 4.0, shieldBreak: true },
+      pvpCooldownMs: 320,
+      pvpBaseDamage: { cleave: 30, sunder: 56 }
+    },
+    storyUnlock: {
+      chapter: 2,
+      requirement: "Defeat 2 Ruins enemies in Chapter 1",
+      description: "Unlocks in Story Chapter 2 alongside the Ancient Bow."
+    },
+    survivalUnlockLevel: 1
+  },
+  hammer: {
+    id: "hammer",
+    category: "weapon",
+    label: "War Hammer",
+    shortLabel: "Hammer",
+    summary: "DMG 36/62 AoE • SPD 0.62s • RCH 3.0/4.4 • STAM 22/36",
+    stats: {
+      crush: { damage: 36, duration: 0.62, reach: 2.95, stamina: 22, arcDot: 0.25, isHeavy: true, lunge: 2.2 },
+      seismic_slam: { damage: 62, duration: 0.96, reach: 4.4, stamina: 36, arcDot: -1.0, isHeavy: true, lunge: 1.8, aoeRadius: 4.4 },
+      pvpCooldownMs: 420,
+      pvpBaseDamage: { crush: 36, seismic_slam: 62 }
+    },
+    storyUnlock: {
+      chapter: 3,
+      requirement: "Complete Relics of Three Lands (Chapter 2)",
+      description: "Unlocks in Story Chapter 3 at the Iron Forge."
+    },
+    survivalUnlockLevel: 1
   }
 };
 
@@ -325,6 +363,31 @@ export const VEHICLE_CATALOG = {
       chapter: 4,
       requirement: "Defeat Summit Obsidian Brute on Frostpeak Mountains",
       description: "Unlocks in Story Chapter 4 for aerial flight over the Citadel."
+    },
+    survivalUnlockLevel: 1
+  },
+  camel: {
+    id: "camel",
+    category: "vehicle",
+    label: "Desert Camel",
+    summary: "SPD 7.4 / 14.5 Stride • +35% Desert Speed • Half Stamina Drain",
+    stats: {
+      radius: 0.78,
+      height: 2.25,
+      walkSpeed: 7.4,
+      sprintSpeed: 14.5,
+      desertSpeedMult: 1.35,
+      jumpSpeed: 8.8,
+      turnRate: 6.5,
+      staminaDrain: 5.5,
+      cameraDistBoost: 2.6,
+      cameraHeightBoost: 0.55,
+      maxServerSpeed: 24
+    },
+    storyUnlock: {
+      chapter: 2,
+      requirement: "Defeat 2 Ruins enemies in Chapter 1",
+      description: "Unlocks in Story Chapter 2 for crossing the Scorched Desert."
     },
     survivalUnlockLevel: 1
   }

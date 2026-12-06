@@ -9,6 +9,7 @@ export const refs = {
   skyData: null,
   playerGroup: null, playerVisual: null, playerParts: null,
   horseGroup: null, horseParts: null, horseState: null,
+  camelGroup: null, camelParts: null, camelState: null,
   chariotGroup: null, chariotParts: null, chariotState: null,
   birdGroup: null, birdParts: null, birdState: null,
   fuelCrystals: [], collectables: [], villagers: [], enemies: [],
@@ -99,6 +100,10 @@ export const gameState = {
   birdFuel: 100,
   birdFuelShowTimer: 0,
 
+  isOnCamel: false,
+  camelBlend: 0,
+  camelDesertBoostActive: false,
+
   attackType: null,         // "light" | "heavy" | "thrust" | "sweep" | "combo" | "spin" | null
   attackTimer: 0,
   attackDuration: 0.38,
@@ -126,7 +131,9 @@ export const gameState = {
     sword: 1,
     bow: 1,
     spear: 1,
-    dualswords: 1
+    dualswords: 1,
+    axe: 1,
+    hammer: 1
   },
   quests: {
     q1: "available", // "available" | "active" | "completed"
@@ -147,6 +154,7 @@ export const gameState = {
   cutsceneOpen: false,
   survivalModalOpen: false,
   fastTravelOpen: false,
+  weaponWheelOpen: false,
   fpsText: "60 FPS",
   storyProgress: {
     chapter: 1,

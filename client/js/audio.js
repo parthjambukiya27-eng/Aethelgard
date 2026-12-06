@@ -76,6 +76,19 @@ export const SoundFX = (function () {
       playNoise(isHeavy ? 420 : 880, 1.0, isHeavy ? 0.24 : 0.14, isHeavy ? 0.18 : 0.12);
       playTone(isHeavy ? 180 : 260, 90, isHeavy ? 0.2 : 0.12, "triangle", 0.06);
     },
+    axeSwing: function (isSunder) {
+      playNoise(isSunder ? 320 : 540, 0.85, isSunder ? 0.30 : 0.19, isSunder ? 0.22 : 0.15);
+      playTone(isSunder ? 145 : 205, 62, isSunder ? 0.26 : 0.16, "sawtooth", 0.09);
+    },
+    hammerSwing: function (isSlam) {
+      playNoise(isSlam ? 240 : 380, 0.7, isSlam ? 0.32 : 0.22, isSlam ? 0.2 : 0.14);
+      playTone(isSlam ? 115 : 155, 48, isSlam ? 0.28 : 0.18, "triangle", 0.1);
+    },
+    hammerSlam: function () {
+      playTone(88, 28, 0.42, "sawtooth", 0.24);
+      playNoise(220, 0.6, 0.35, 0.24);
+      playTone(135, 55, 0.24, "triangle", 0.12, 0.04);
+    },
     bowShot: function () {
       playTone(340, 140, 0.12, "triangle", 0.12);
       playNoise(1800, 1.5, 0.1, 0.09);

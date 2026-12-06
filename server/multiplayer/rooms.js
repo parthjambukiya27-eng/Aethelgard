@@ -62,25 +62,19 @@ function isValidWaystoneDestination(x, z) {
   return false;
 }
 
-const WEAPON_DAMAGE = {
-  sword: {
-    ...WEAPON_CATALOG.sword.stats.pvpBaseDamage,
-    cooldownMs: WEAPON_CATALOG.sword.stats.pvpCooldownMs
-  },
-  bow: {
-    ...WEAPON_CATALOG.bow.stats.pvpBaseDamage,
-    headshotMult: WEAPON_CATALOG.bow.stats.pvpHeadshotMult,
-    cooldownMs: WEAPON_CATALOG.bow.stats.pvpCooldownMs
-  },
-  spear: {
-    ...WEAPON_CATALOG.spear.stats.pvpBaseDamage,
-    cooldownMs: WEAPON_CATALOG.spear.stats.pvpCooldownMs
-  },
-  dualswords: {
-    ...WEAPON_CATALOG.dualswords.stats.pvpBaseDamage,
-    cooldownMs: WEAPON_CATALOG.dualswords.stats.pvpCooldownMs
-  }
-};
+const WEAPON_DAMAGE = Object.fromEntries(
+  VALID_WEAPON_IDS.map((id) => {
+    const st = (WEAPON_CATALOG[id] && WEAPON_CATALOG[id].stats) || {};
+    return [
+      id,
+      {
+        ...(st.pvpBaseDamage || {}),
+        ...(st.pvpHeadshotMult ? { headshotMult: st.pvpHeadshotMult } : {}),
+        cooldownMs: st.pvpCooldownMs || 240
+      }
+    ];
+  })
+);
 
 const UPGRADE_DMG_MULT = {
   1: 1.0,
@@ -676,12 +670,13 @@ export function createMultiplayerController(io, {
       attacker.lastCombatAt = now;
 
       const attackType = typeof data.attackType === "string" ? data.attackType : "light";
-      const baseDmg = specTable[attackType] || specTable.light || specTable.thrust || specTable.combo || 20;
+      const baseDmg = specTable[attackType] || specTable.light || specTable.thrust || specTable.combo || specTable.cleave || specTable.crush || 20;
       const lvlMult = UPGRADE_DMG_MULT[attacker.weaponLevel] || 1.0;
       let dmg = Math.round(baseDmg * lvlMult);
 
       let dodged = false;
       let blocked = false;
+      let guardBroken = false;
       let shielded = false;
       if (now <= target.rollExpiresAt) {
         dodged = true;
@@ -693,8 +688,13 @@ export function createMultiplayerController(io, {
         const tFwdX = Math.sin(target.yaw);
         const tFwdZ = Math.cos(target.yaw);
         if (tFwdX * toAttackerX + tFwdZ * toAttackerZ > -0.3) {
-          blocked = true;
-          dmg = 0;
+          if (attackType === "sunder") {
+            guardBroken = true;
+            dmg = Math.round(dmg * 0.65);
+          } else {
+            blocked = true;
+            dmg = 0;
+          }
         }
       }
       if (!dodged && !blocked && dmg > 0) {
@@ -718,6 +718,7 @@ export function createMultiplayerController(io, {
         weapon,
         damage: dmg,
         blocked,
+        guardBroken,
         dodged,
         shielded,
         isHeadshot: false,

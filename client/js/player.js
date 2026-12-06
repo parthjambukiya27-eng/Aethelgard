@@ -325,6 +325,82 @@ export function buildHeroVisual(cloakHex) {
   dualLeftSword.visible = false;
   leftArm.add(dualLeftSword);
 
+  // Bearded Battle Axe in Right Hand (hidden until weapon === "axe")
+  const axeGroup = new THREE.Group();
+  axeGroup.position.set(0, -0.56, 0.04);
+  axeGroup.rotation.x = Math.PI * 0.42;
+  const axeHeadMat = new THREE.MeshStandardMaterial({
+    color: 0xd0d8e2,
+    emissive: 0x000000,
+    metalness: 0.78,
+    roughness: 0.28
+  });
+  const axeHaft = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.042, 1.38, 8), bowWoodMat);
+  axeHaft.position.y = 0.5;
+  axeHaft.castShadow = true;
+  axeGroup.add(axeHaft);
+  const axePommel = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.045, 0.1, 8), armorMat);
+  axePommel.position.y = -0.2;
+  axeGroup.add(axePommel);
+  const axeCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.052, 0.16, 8), armorMat);
+  axeCollar.position.y = 1.02;
+  axeGroup.add(axeCollar);
+  const axeSocket = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.24, 0.16), axeHeadMat);
+  axeSocket.position.set(0, 1.02, 0.06);
+  axeSocket.castShadow = true;
+  axeGroup.add(axeSocket);
+  const axeBlade = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.46, 0.34), axeHeadMat);
+  axeBlade.position.set(0, 0.96, 0.25);
+  axeBlade.rotation.x = 0.12;
+  axeBlade.castShadow = true;
+  axeGroup.add(axeBlade);
+  const axeBeard = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.26, 4), axeHeadMat);
+  axeBeard.position.set(0, 0.72, 0.31);
+  axeBeard.rotation.x = Math.PI;
+  axeBeard.scale.set(0.25, 1.0, 1.1);
+  axeGroup.add(axeBeard);
+  const axeBackSpike = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.22, 5), axeHeadMat);
+  axeBackSpike.position.set(0, 1.02, -0.14);
+  axeBackSpike.rotation.x = -Math.PI / 2;
+  axeGroup.add(axeBackSpike);
+  axeGroup.visible = false;
+  rightArm.add(axeGroup);
+
+  // Seismic War Hammer in Right Hand (hidden until weapon === "hammer")
+  const hammerGroup = new THREE.Group();
+  hammerGroup.position.set(0, -0.58, 0.05);
+  hammerGroup.rotation.x = Math.PI * 0.42;
+  const hammerHeadMat = new THREE.MeshStandardMaterial({
+    color: 0x9aa4b2,
+    emissive: 0x000000,
+    metalness: 0.82,
+    roughness: 0.32
+  });
+  const hamHaft = new THREE.Mesh(new THREE.CylinderGeometry(0.044, 0.048, 1.54, 8), hiltMat);
+  hamHaft.position.y = 0.56;
+  hamHaft.castShadow = true;
+  hammerGroup.add(hamHaft);
+  const hamGripBand = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.058, 0.14, 8), armorMat);
+  hamGripBand.position.y = -0.18;
+  hammerGroup.add(hamGripBand);
+  const hamHeadCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.072, 0.064, 0.18, 8), armorMat);
+  hamHeadCollar.position.y = 1.18;
+  hammerGroup.add(hamHeadCollar);
+  const hamBlock = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.28, 0.44), hammerHeadMat);
+  hamBlock.position.set(0, 1.24, 0.06);
+  hamBlock.castShadow = true;
+  hammerGroup.add(hamBlock);
+  const hamStrikeFace = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.09, 8), armorMat);
+  hamStrikeFace.rotation.x = Math.PI / 2;
+  hamStrikeFace.position.set(0, 1.24, 0.3);
+  hammerGroup.add(hamStrikeFace);
+  const hamPick = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.28, 4), hammerHeadMat);
+  hamPick.rotation.x = -Math.PI / 2;
+  hamPick.position.set(0, 1.24, -0.26);
+  hammerGroup.add(hamPick);
+  hammerGroup.visible = false;
+  rightArm.add(hammerGroup);
+
   // Legs with bronze shin greaves above leather boots
   function makeLeg(sideX) {
     const pivot = new THREE.Group();
@@ -364,11 +440,15 @@ export function buildHeroVisual(cloakHex) {
       spearGroup: spearGroup,
       dualRightSword: dualRightSword,
       dualLeftSword: dualLeftSword,
+      axeGroup: axeGroup,
+      hammerGroup: hammerGroup,
       weaponGlowMats: {
         sword: bladeMat,
         bow: crystalMat,
         spear: spearGroup.userData ? spearGroup.userData.headMat : null,
-        dualswords: dualBladeMats
+        dualswords: dualBladeMats,
+        axe: axeHeadMat,
+        hammer: hammerHeadMat
       },
       animTime: 0,
       velocity: new THREE.Vector3(0, 0, 0)
@@ -696,6 +776,8 @@ export function setActiveWeapon(weaponName) {
   refs.playerParts.spearGroup.visible = weaponName === "spear" && gameState.hasSpear;
   refs.playerParts.dualRightSword.visible = weaponName === "dualswords";
   refs.playerParts.dualLeftSword.visible = weaponName === "dualswords";
+  if (refs.playerParts.axeGroup) refs.playerParts.axeGroup.visible = weaponName === "axe";
+  if (refs.playerParts.hammerGroup) refs.playerParts.hammerGroup.visible = weaponName === "hammer";
 
   showCombatToast("Equipped: " + WEAPON_STATS[weaponName].label, 1.1);
 }
@@ -710,6 +792,10 @@ export function handlePrimaryAttack(isShift) {
     else tryAttack(isShift ? "sweep" : "thrust");
   } else if (gameState.weapon === "dualswords") {
     tryAttack(isShift ? "spin" : "combo");
+  } else if (gameState.weapon === "axe") {
+    tryAttack(isShift ? "sunder" : "cleave");
+  } else if (gameState.weapon === "hammer") {
+    tryAttack(isShift ? "seismic_slam" : "crush");
   }
 }
 
@@ -720,6 +806,10 @@ export function handleSecondaryAttack() {
     tryAttack("sweep");
   } else if (gameState.weapon === "dualswords") {
     tryAttack("spin");
+  } else if (gameState.weapon === "axe") {
+    tryAttack("sunder");
+  } else if (gameState.weapon === "hammer") {
+    tryAttack("seismic_slam");
   }
 }
 
@@ -730,6 +820,7 @@ export function isModalOpen() {
     gameState.cutsceneOpen ||
     gameState.survivalModalOpen ||
     gameState.fastTravelOpen ||
+    gameState.weaponWheelOpen ||
     (refs.mp && refs.mp.isChatFocused && refs.mp.isChatFocused()) ||
     gameState.screenMode !== "playing"
   );
@@ -808,7 +899,13 @@ export function tryAttack(type) {
   gameState.attackHitDone = false;
   gameState.attackHitIds = [];
   gameState.queuedCombo = false;
-  SoundFX.swing(Boolean(spec.isHeavy));
+  if (gameState.weapon === "axe") {
+    SoundFX.axeSwing(type === "sunder");
+  } else if (gameState.weapon === "hammer") {
+    SoundFX.hammerSwing(type === "seismic_slam");
+  } else {
+    SoundFX.swing(Boolean(spec.isHeavy));
+  }
   if (refs.mp && refs.mp.notifyAttack) refs.mp.notifyAttack(type);
 
   // Aim toward movement input or camera look direction
@@ -1562,13 +1659,24 @@ export function checkPlayerMeleeHit() {
   if (!spec) return;
 
   const pPos = refs.playerGroup.position;
+  const isSeismicSlam = gameState.attackType === "seismic_slam";
+  const isSunder = gameState.attackType === "sunder";
   const reach = spec.reach + (gameState.isMounted ? 0.45 : 0);
-  const maxVertDiff = gameState.isMounted ? 3.0 : 2.2;
+  const maxVertDiff = gameState.isMounted ? 3.0 : (isSeismicSlam ? 3.2 : 2.2);
   const playerForward = new THREE.Vector3(
     Math.sin(refs.playerGroup.rotation.y),
     0,
     Math.cos(refs.playerGroup.rotation.y)
   );
+  const hitCenter = isSeismicSlam
+    ? new THREE.Vector3(pPos.x + playerForward.x * 1.1, pPos.y, pPos.z + playerForward.z * 1.1)
+    : pPos;
+
+  if (isSeismicSlam) {
+    SoundFX.hammerSlam();
+    spawnImpactSparks(hitCenter.clone().add(new THREE.Vector3(0, 0.35, 0)), 0xffb347, 26);
+    triggerCameraShake(0.3, 0.24);
+  }
 
   for (let i = 0; i < refs.enemies.length; i++) {
     const en = refs.enemies[i];
@@ -1576,7 +1684,7 @@ export function checkPlayerMeleeHit() {
     if (gameState.attackHitIds.indexOf(i) !== -1) continue;
 
     const ePos = en.group.position;
-    const toEnemy = new THREE.Vector3(ePos.x - pPos.x, 0, ePos.z - pPos.z);
+    const toEnemy = new THREE.Vector3(ePos.x - hitCenter.x, 0, ePos.z - hitCenter.z);
     const dist = toEnemy.length();
 
     if (dist > reach || Math.abs(pPos.y - ePos.y) > maxVertDiff) continue;
@@ -1584,9 +1692,12 @@ export function checkPlayerMeleeHit() {
     const dir = dist > 0.001 ? toEnemy.clone().divideScalar(dist) : playerForward;
     const dot = playerForward.dot(dir);
 
-    if (dot >= spec.arcDot || dist < 1.45) {
+    if (isSeismicSlam || dot >= spec.arcDot || dist < 1.45) {
       gameState.attackHitIds.push(i);
       damageEnemy(en, spec.damage, spec.isHeavy, pPos, false);
+      if (isSunder) {
+        spawnImpactSparks(new THREE.Vector3(ePos.x, ePos.y + 1.2, ePos.z), 0xff5a36, 12);
+      }
     }
   }
 
@@ -1599,18 +1710,26 @@ export function checkPlayerMeleeHit() {
       if (gameState.attackHitIds.indexOf(hitKey) !== -1) continue;
 
       const tPos = target.group.position;
-      const toTarget = new THREE.Vector3(tPos.x - pPos.x, 0, tPos.z - pPos.z);
+      const toTarget = new THREE.Vector3(tPos.x - hitCenter.x, 0, tPos.z - hitCenter.z);
       const dist = toTarget.length();
       if (dist > reach || Math.abs(pPos.y - tPos.y) > maxVertDiff) continue;
 
       const dir = dist > 0.001 ? toTarget.clone().divideScalar(dist) : playerForward;
       const dot = playerForward.dot(dir);
-      if (dot >= spec.arcDot || dist < 1.55) {
+      if (isSeismicSlam || dot >= spec.arcDot || dist < 1.55) {
         gameState.attackHitIds.push(hitKey);
         refs.mp.onMeleeHit(target.id, gameState.weapon, gameState.attackType);
       }
     }
   }
+}
+
+function getAttackHitStart(attackType) {
+  if (attackType === "seismic_slam") return 0.52;
+  if (attackType === "heavy" || attackType === "sunder") return 0.44;
+  if (attackType === "crush") return 0.36;
+  if (attackType === "spin") return 0.15;
+  return 0.25;
 }
 
 export function updatePlayer(dt) {
@@ -1702,7 +1821,7 @@ export function updatePlayer(dt) {
       const totalDur = gameState.attackDuration || 0.38;
       gameState.attackTimer -= dt;
       const progress = 1 - Math.max(0, gameState.attackTimer) / totalDur;
-      const activeStart = gameState.attackType === "heavy" ? 0.42 : (gameState.attackType === "spin" ? 0.15 : 0.25);
+      const activeStart = getAttackHitStart(gameState.attackType);
       if (progress >= activeStart && !gameState.attackHitDone) {
         gameState.attackHitDone = true;
         spawnSlashArc(pos, refs.playerGroup.rotation.y, gameState.attackType);
@@ -1796,7 +1915,7 @@ export function updatePlayer(dt) {
       const totalDur = gameState.attackDuration || 0.38;
       gameState.attackTimer -= dt;
       const progress = 1 - Math.max(0, gameState.attackTimer) / totalDur;
-      const activeStart = gameState.attackType === "heavy" ? 0.42 : (gameState.attackType === "spin" ? 0.15 : 0.25);
+      const activeStart = getAttackHitStart(gameState.attackType);
 
       if (progress >= activeStart && !gameState.attackHitDone) {
         gameState.attackHitDone = true;
@@ -1886,7 +2005,7 @@ export function updatePlayer(dt) {
       const totalDur = gameState.attackDuration || 0.38;
       gameState.attackTimer -= dt;
       const progress = 1 - Math.max(0, gameState.attackTimer) / totalDur;
-      const activeStart = gameState.attackType === "heavy" ? 0.42 : (gameState.attackType === "spin" ? 0.15 : 0.25);
+      const activeStart = getAttackHitStart(gameState.attackType);
 
       if (progress >= activeStart && !gameState.attackHitDone) {
         gameState.attackHitDone = true;
@@ -2000,7 +2119,7 @@ export function updatePlayer(dt) {
     gameState.attackTimer -= dt;
     const progress = 1 - Math.max(0, gameState.attackTimer) / totalDur;
 
-    const activeStart = gameState.attackType === "heavy" ? 0.42 : (gameState.attackType === "spin" ? 0.15 : 0.25);
+    const activeStart = getAttackHitStart(gameState.attackType);
     if (spec && progress >= activeStart && progress <= activeStart + 0.35) {
       pos.x += Math.sin(refs.playerGroup.rotation.y) * spec.lunge * dt;
       pos.z += Math.cos(refs.playerGroup.rotation.y) * spec.lunge * dt;
@@ -2036,6 +2155,10 @@ export function updatePlayer(dt) {
     else if (finishedType === "sweep") gameState.actionLabel = "SPEAR SWEEP";
     else if (finishedType === "combo") gameState.actionLabel = "DUAL COMBO " + (gameState.comboStep + 1) + "/3";
     else if (finishedType === "spin") gameState.actionLabel = "SPIN ATTACK";
+    else if (finishedType === "cleave") gameState.actionLabel = "AXE CLEAVE";
+    else if (finishedType === "sunder") gameState.actionLabel = "ARMOR SUNDER";
+    else if (finishedType === "crush") gameState.actionLabel = "HAMMER CRUSH";
+    else if (finishedType === "seismic_slam") gameState.actionLabel = "SEISMIC SLAM";
     else if (finishedType === "heavy") gameState.actionLabel = "HEAVY ATTACK";
     else gameState.actionLabel = "LIGHT ATTACK";
   } else if (moveDir) {
@@ -2323,6 +2446,114 @@ export function animateCharacter(dt, speed, isSprinting) {
     return;
   }
 
+  // Battle Axe mode arm poses
+  if (gameState.weapon === "axe") {
+    p.axeGroup.rotation.x = Math.PI * 0.42;
+    if (gameState.attackType === "cleave") {
+      const t = 1 - Math.max(0, gameState.attackTimer) / gameState.attackDuration;
+      p.leftArm.rotation.set(-0.35, 0.2, 0);
+      if (t < 0.28) {
+        const k = t / 0.28;
+        p.rightArm.rotation.set(-1.35 * k, -0.75 * k, -0.45 * k);
+        refs.playerVisual.rotation.y = -0.32 * k;
+      } else if (t < 0.65) {
+        const k = (t - 0.28) / 0.37;
+        p.rightArm.rotation.set(-1.35 + 2.05 * k, -0.75 + 1.65 * k, -0.45 + 0.8 * k);
+        refs.playerVisual.rotation.y = -0.32 + 0.68 * k;
+      } else {
+        const k = (t - 0.65) / 0.35;
+        p.rightArm.rotation.set(0.7 * (1 - k), 0.9 * (1 - k), 0.35 * (1 - k));
+        refs.playerVisual.rotation.y = 0.36 * (1 - k);
+      }
+    } else if (gameState.attackType === "sunder") {
+      const t = 1 - Math.max(0, gameState.attackTimer) / gameState.attackDuration;
+      p.leftArm.rotation.set(-0.55, 0.35, 0);
+      if (t < 0.44) {
+        const k = t / 0.44;
+        p.rightArm.rotation.set(-2.55 * k, -0.35 * k, -0.3 * k);
+        refs.playerVisual.rotation.y = -0.42 * k;
+      } else if (t < 0.72) {
+        const k = (t - 0.44) / 0.28;
+        p.rightArm.rotation.set(-2.55 + 3.15 * k, -0.35 + 0.75 * k, -0.3 + 0.4 * k);
+        refs.playerVisual.rotation.y = -0.42 + 0.78 * k;
+      } else {
+        const k = (t - 0.72) / 0.28;
+        p.rightArm.rotation.set(0.6 * (1 - k), 0.4 * (1 - k), 0.1 * (1 - k));
+        refs.playerVisual.rotation.y = 0.36 * (1 - k);
+      }
+    } else {
+      refs.playerVisual.rotation.y = 0;
+      if (!gameState.isGrounded) {
+        p.leftArm.rotation.set(-0.65, 0, 0);
+        p.rightArm.rotation.set(-0.65, 0, 0);
+      } else if (speed > 0.2) {
+        const amp = isSprinting ? 0.82 : 0.52;
+        p.leftArm.rotation.set(-Math.sin(p.animTime) * amp * 0.65, 0, 0);
+        p.rightArm.rotation.set(Math.sin(p.animTime) * amp * 0.45 - 0.22, 0, 0.16);
+      } else {
+        p.leftArm.rotation.set(-0.12, 0, -0.1);
+        p.rightArm.rotation.set(-0.26, 0, 0.14);
+      }
+    }
+    return;
+  }
+
+  // War Hammer mode arm poses (braced heavy maul)
+  if (gameState.weapon === "hammer") {
+    p.hammerGroup.rotation.x = Math.PI * 0.42;
+    if (gameState.attackType === "crush") {
+      const t = 1 - Math.max(0, gameState.attackTimer) / gameState.attackDuration;
+      if (t < 0.36) {
+        const k = t / 0.36;
+        p.rightArm.rotation.set(-1.4 * k, -0.95 * k, -0.45 * k);
+        p.leftArm.rotation.set(-1.15 * k, -0.25 * k, 0);
+        refs.playerVisual.rotation.y = -0.45 * k;
+      } else if (t < 0.7) {
+        const k = (t - 0.36) / 0.34;
+        p.rightArm.rotation.set(-1.4 + 1.9 * k, -0.95 + 1.9 * k, -0.45 + 0.85 * k);
+        p.leftArm.rotation.set(-1.15 + 1.25 * k, -0.25 + 1.15 * k, 0);
+        refs.playerVisual.rotation.y = -0.45 + 0.9 * k;
+      } else {
+        const k = (t - 0.7) / 0.3;
+        p.rightArm.rotation.set(0.5 * (1 - k), 0.95 * (1 - k), 0.4 * (1 - k));
+        p.leftArm.rotation.set(0.1 * (1 - k), 0.9 * (1 - k), 0);
+        refs.playerVisual.rotation.y = 0.45 * (1 - k);
+      }
+    } else if (gameState.attackType === "seismic_slam") {
+      const t = 1 - Math.max(0, gameState.attackTimer) / gameState.attackDuration;
+      if (t < 0.52) {
+        const k = t / 0.52;
+        p.rightArm.rotation.set(-2.75 * k, 0.25 * k, 0);
+        p.leftArm.rotation.set(-2.55 * k, -0.25 * k, 0);
+        refs.playerVisual.rotation.x = -0.14 * k;
+      } else if (t < 0.76) {
+        const k = (t - 0.52) / 0.24;
+        p.rightArm.rotation.set(-2.75 + 3.45 * k, 0.25 * (1 - k), 0);
+        p.leftArm.rotation.set(-2.55 + 3.15 * k, -0.25 * (1 - k), 0);
+        refs.playerVisual.rotation.x = -0.14 + 0.36 * k;
+      } else {
+        const k = (t - 0.76) / 0.24;
+        p.rightArm.rotation.set(0.7 * (1 - k), 0, 0);
+        p.leftArm.rotation.set(0.6 * (1 - k), 0, 0);
+        refs.playerVisual.rotation.x = 0.22 * (1 - k);
+      }
+    } else {
+      refs.playerVisual.rotation.y = 0;
+      if (!gameState.isGrounded) {
+        p.leftArm.rotation.set(-0.65, 0, 0);
+        p.rightArm.rotation.set(-0.65, 0, 0);
+      } else if (speed > 0.2) {
+        const amp = isSprinting ? 0.82 : 0.52;
+        p.leftArm.rotation.set(-0.55 - Math.sin(p.animTime) * amp * 0.25, 0.35, 0);
+        p.rightArm.rotation.set(-0.55 + Math.sin(p.animTime) * amp * 0.25, -0.35, 0);
+      } else {
+        p.leftArm.rotation.set(-0.55, 0.42, 0.1);
+        p.rightArm.rotation.set(-0.55, -0.38, -0.1);
+      }
+    }
+    return;
+  }
+
   // Left Arm (Shield) pose
   if (gameState.isBlocking) {
     p.leftArm.rotation.x = -1.32;
@@ -2414,6 +2645,16 @@ export function getWeaponStatsSummary(weaponName) {
     const sp = getScaledAttackSpec(WEAPON_STATS.dualswords.spin, "dualswords");
     return prefix + "DMG " + c0.damage + "-" + c2.damage + " / " + sp.damage + " • SPD " + c0.duration + "s • RCH " + c0.reach + " • STAM " + c0.stamina + "/" + sp.stamina;
   }
+  if (weaponName === "axe") {
+    const cl = getScaledAttackSpec(WEAPON_STATS.axe.cleave, "axe");
+    const su = getScaledAttackSpec(WEAPON_STATS.axe.sunder, "axe");
+    return prefix + "DMG " + cl.damage + "/" + su.damage + " Sunder • SPD " + cl.duration + "s • RCH " + cl.reach + " • STAM " + cl.stamina + "/" + su.stamina;
+  }
+  if (weaponName === "hammer") {
+    const cr = getScaledAttackSpec(WEAPON_STATS.hammer.crush, "hammer");
+    const sl = getScaledAttackSpec(WEAPON_STATS.hammer.seismic_slam, "hammer");
+    return prefix + "DMG " + cr.damage + "/" + sl.damage + " AoE • SPD " + cr.duration + "s • RCH " + cr.reach + "/" + sl.reach + " • STAM " + cr.stamina + "/" + sl.stamina;
+  }
   return "";
 }
 
@@ -2440,6 +2681,8 @@ export function updateWeaponVisualGlow() {
 
   applyGlow(gm.sword, gameState.weaponLevels.sword, 0x000000);
   applyGlow(gm.spear, gameState.weaponLevels.spear, 0x1c657a);
+  if (gm.axe) applyGlow(gm.axe, gameState.weaponLevels.axe || 1, 0x000000);
+  if (gm.hammer) applyGlow(gm.hammer, gameState.weaponLevels.hammer || 1, 0x000000);
   if (gm.dualswords) {
     gm.dualswords.forEach(function (m) { applyGlow(m, gameState.weaponLevels.dualswords, 0x164a5e); });
   }

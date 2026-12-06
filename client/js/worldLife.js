@@ -2,7 +2,7 @@
 // STORY, COLLECTABLES, VILLAGERS, QUESTS, UPGRADES, MENUS, GFX & SAVE/LOAD
 // ============================================================================
 import { CONFIG, MATERIAL_INFO, WEAPON_STATS, WEAPON_UPGRADE_RECIPES, GRAPHICS_PRESETS } from "./config.js";
-import { SPELL_CATALOG, SPELL_UPGRADE_RECIPES, VALID_SPELL_IDS, getSpellUpgradeMults } from "./catalog.js";
+import { SPELL_CATALOG, SPELL_UPGRADE_RECIPES, VALID_WEAPON_IDS, VALID_SPELL_IDS, getSpellUpgradeMults, getCatalogEntry } from "./catalog.js";
 import { gameState, refs, addCollectedMaterial, STORY_CHAPTERS, QUEST_DEFINITIONS } from "./state.js";
 import { SoundFX } from "./audio.js";
 import { getTerrainHeight, getRegionAt, updateDayNight, advanceTimeOfDay, updateWorldStreaming, updateSunShadow, addCylinderCollider } from "./world.js";
@@ -22,6 +22,7 @@ import {
   clearCampStructures,
   toggleSurvivalModal,
   syncLocalCatalogOwnership,
+  isWeaponUnlocked,
   isSpellUnlocked
 } from "./modes.js";
 import { toggleFastTravelModal } from "./wildlife.js";
@@ -906,10 +907,12 @@ export function renderInventoryModal() {
 
   if (hudRefs.invUpgradesList) {
     hudRefs.invUpgradesList.innerHTML = "";
-    ["sword", "bow", "spear", "dualswords"].forEach(function (wKey) {
-      const curLvl = gameState.weaponLevels[wKey] || 1;
+    VALID_WEAPON_IDS.forEach(function (wKey) {
+      const unlocked = isWeaponUnlocked(wKey);
+      const entry = getCatalogEntry("weapon", wKey);
+      const curLvl = (gameState.weaponLevels && gameState.weaponLevels[wKey]) || 1;
       const nextRec = curLvl < 4 ? WEAPON_UPGRADE_RECIPES[curLvl + 1] : null;
-      const canAfford = nextRec &&
+      const canAfford = unlocked && nextRec &&
         gameState.materials.wood >= nextRec.wood &&
         gameState.materials.ore >= nextRec.ore &&
         gameState.materials.crystal >= nextRec.crystal &&
@@ -923,11 +926,20 @@ export function renderInventoryModal() {
       left.innerHTML =
         '<div class="inv-item-title">' + WEAPON_STATS[wKey].label + ' (Lv.' + curLvl + '/4)</div>' +
         '<div class="inv-item-sub">' +
-        (nextRec ? ("Next: +" + Math.round((nextRec.dmgMult - 1) * 100) + "% DMG • Cost: " + formatRecipeCost(nextRec)) : ("MAX LEVEL (+" + bonusPct + "% DMG)")) +
+        (!unlocked
+          ? ((entry && entry.storyUnlock && entry.storyUnlock.description) || "Locked")
+          : (nextRec
+              ? ("Next: +" + Math.round((nextRec.dmgMult - 1) * 100) + "% DMG • Cost: " + formatRecipeCost(nextRec))
+              : ("MAX LEVEL (+" + bonusPct + "% DMG)"))) +
         '</div>';
       row.appendChild(left);
 
-      if (nextRec) {
+      if (!unlocked) {
+        const badge = document.createElement("span");
+        badge.className = "inv-badge";
+        badge.textContent = "LOCKED";
+        row.appendChild(badge);
+      } else if (nextRec) {
         const btn = document.createElement("button");
         btn.type = "button";
         btn.className = "dlg-btn" + (canAfford ? " primary" : "");
@@ -1316,10 +1328,9 @@ export async function loadGameFromCloud(requestedMode, isStartup) {
     }
 
     if (weap.levels) {
-      gameState.weaponLevels.sword = Math.max(1, Math.min(4, Number(weap.levels.sword) || 1));
-      gameState.weaponLevels.bow = Math.max(1, Math.min(4, Number(weap.levels.bow) || 1));
-      gameState.weaponLevels.spear = Math.max(1, Math.min(4, Number(weap.levels.spear) || 1));
-      gameState.weaponLevels.dualswords = Math.max(1, Math.min(4, Number(weap.levels.dualswords) || 1));
+      VALID_WEAPON_IDS.forEach(function (wKey) {
+        gameState.weaponLevels[wKey] = Math.max(1, Math.min(4, Number(weap.levels[wKey]) || 1));
+      });
     }
     const spData = data.spells || {};
     const spLvls = spData.levels || {};
@@ -1564,7 +1575,8 @@ export function startNewMode(mode) {
     ? { wood: 3, ore: 1, crystal: 1, core: 0 }
     : { wood: 0, ore: 0, crystal: 0, core: 0 };
   gameState.materialsCollected = Object.assign({}, gameState.materials);
-  gameState.weaponLevels = { sword: 1, bow: 1, spear: 1, dualswords: 1 };
+  gameState.weaponLevels = {};
+  VALID_WEAPON_IDS.forEach(function (wKey) { gameState.weaponLevels[wKey] = 1; });
   gameState.spellLevels = { fireball: 1, freeze: 1, lightning: 1, heal: 1, shield: 1, dash: 1 };
   gameState.mana = CONFIG.maxMana;
   gameState.activeSpell = "fireball";
@@ -1678,11 +1690,9 @@ export function openEndingScreen() {
   QUEST_DEFINITIONS.forEach(function (q) {
     if (gameState.quests[q.id] === "completed") questsDone++;
   });
-  const bestLvl = Math.max(
-    gameState.weaponLevels.sword,
-    gameState.weaponLevels.bow,
-    gameState.weaponLevels.spear,
-    gameState.weaponLevels.dualswords
+  const bestLvl = Math.max.apply(
+    null,
+    VALID_WEAPON_IDS.map(function (wKey) { return (gameState.weaponLevels && gameState.weaponLevels[wKey]) || 1; })
   );
 
   if (hudRefs.endingStats) {

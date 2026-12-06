@@ -133,15 +133,14 @@ export function validateGameSavePayload(body) {
 
   const weapRaw = isPlainObject(body.weapons) ? body.weapons : {};
   const lvlRaw = isPlainObject(weapRaw.levels) ? weapRaw.levels : {};
+  const weaponLevels = {};
+  for (const wId of VALID_WEAPON_IDS) {
+    weaponLevels[wId] = clampInt(lvlRaw[wId], 1, 4, 1);
+  }
   const weapons = {
     active: typeof weapRaw.active === "string" && VALID_WEAPONS.has(weapRaw.active) ? weapRaw.active : "sword",
     hasSpear: typeof weapRaw.hasSpear === "boolean" ? weapRaw.hasSpear : true,
-    levels: {
-      sword: clampInt(lvlRaw.sword, 1, 4, 1),
-      bow: clampInt(lvlRaw.bow, 1, 4, 1),
-      spear: clampInt(lvlRaw.spear, 1, 4, 1),
-      dualswords: clampInt(lvlRaw.dualswords, 1, 4, 1)
-    }
+    levels: weaponLevels
   };
 
   const spRaw = isPlainObject(body.spells) ? body.spells : {};
@@ -163,6 +162,7 @@ export function validateGameSavePayload(body) {
     active: typeof ridesRaw.active === "string" && VALID_RIDES.has(ridesRaw.active) ? ridesRaw.active : "foot",
     birdFuel: clampNum(ridesRaw.birdFuel, 0, 100, 100),
     horse: parsePoint(ridesRaw.horse, false),
+    camel: parsePoint(ridesRaw.camel, false),
     chariot: parsePoint(ridesRaw.chariot, false),
     bird: parsePoint(ridesRaw.bird, false)
   };

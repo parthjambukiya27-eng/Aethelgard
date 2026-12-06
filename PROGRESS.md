@@ -232,6 +232,15 @@
 - **Server-Authoritative Multiplayer Magic (`server/multiplayer/rooms.js`, `client/js/multiplayer.js`)**:
   - Server tracks and regenerates `player.mana`, enforces per-spell cooldowns and `ownership.spells` on `spell:cast`, validates `fireball` impacts via `spell:impact`, applies upgraded `spellLevels` power and `Arcane Shield` mitigation, allows `Wind Dash` speed windows, and syncs spell VFX & sounds across the room.
 
+### Arsenal Expansion (Part 1): Battle Axe, War Hammer & Weapon Wheel
+- **Weapon Wheel (`[Tab]`, `client/index.html`, `client/js/ui.js`)**:
+  - Hold `Tab` (or click **Weapon Wheel [Tab]**) to open a dynamic radial SVG Weapon Wheel driven by `VALID_WEAPON_IDS`, displaying unlock state, upgrade level, and live scaled stats on hover/click.
+- **Battle Axe (`axe`)**:
+  - Bearded crescent axe (`client/js/player.js`) with **Cleave** (`30 DMG`, `0.48s`) and **Armor Sunder** (`56 DMG`, `0.80s` heavy swing that breaks through frontal Sword Shield blocks in PvP multiplayer). Unlocks Story Ch.2 / Survival Lv.1; upgrades Lv. 1–4 in Journal & Forge (`[I]`).
+- **War Hammer (`hammer`)**:
+  - Heavy iron maul (`client/js/player.js`) with two-handed braced **Crush** (`36 DMG`, `0.62s`) and **Seismic Slam** (`62 DMG`, `4.4` AoE 360° ground shockwave ring, rumble SFX, and multi-target knockback). Unlocks Story Ch.3 / Survival Lv.1; upgrades Lv. 1–4 in Journal & Forge (`[I]`).
+- **Queued Next (Part 2 — after testing)**: Dagger, Crossbow, Throwing Knives, Chakram, Whip, Magic Staff, and Fire/Ice/Poison Arrows.
+
 ## How to Run
 1. Install dependencies once: `npm install`
 2. Add your MongoDB Atlas connection string (`MONGODB_URI`) in `.env`
@@ -245,7 +254,7 @@
 - **Dodge Roll (Foot) / Bird Descend**: `C` (on foot costs 25 Stamina; in flight descends to land)
 - **Mount / Dismount Horse, Chariot, or Bird**: `G`
 - **Whistle for Horse**: `V`
-- **Switch Weapon**: `1` (Sword & Shield) / `2` (Bow) / `3` (Spear) / `4` (Double Swords)
+- **Switch Weapon**: `Hold Tab` (Radial Weapon Wheel) or `1` (Sword & Shield) / `2` (Bow) / `3` (Spear) / `4` (Double Swords) / Click HUD slot (`Axe`, `Hammer`)
 - **Select / Cycle Magic Spells**: `5` (Fireball) / `6` (Ice Freeze) / `7` (Lightning) / `8` (Healing) / `9` (Shield) / `0` (Wind Dash) / `Z` (Cycle)
 - **Cast Selected Spell**: `X` (uses Mana, subject to per-spell Cooldown)
 - **Primary Attack**: `Left-Click` (when cursor locked) or `J` — Light Slash (Sword), Fire Arrow (Bow), Thrust (Spear), Fast Combo (Double Swords)

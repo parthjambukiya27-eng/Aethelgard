@@ -43,6 +43,21 @@ function sanitizeSaveDoc(doc) {
   story.unlockedSpells = ownership.spells.slice();
   story.unlockedMounts = ownership.vehicles.slice();
 
+  const rawWeapons = plain.weapons || {};
+  const rawWeaponLvls = rawWeapons.levels || {};
+  const weapons = {
+    active: ownership.weapons.includes(rawWeapons.active) ? rawWeapons.active : (ownership.weapons[0] || "sword"),
+    hasSpear: typeof rawWeapons.hasSpear === "boolean" ? rawWeapons.hasSpear : true,
+    levels: {
+      sword: Number(rawWeaponLvls.sword) || 1,
+      bow: Number(rawWeaponLvls.bow) || 1,
+      spear: Number(rawWeaponLvls.spear) || 1,
+      dualswords: Number(rawWeaponLvls.dualswords) || 1,
+      axe: Number(rawWeaponLvls.axe) || 1,
+      hammer: Number(rawWeaponLvls.hammer) || 1
+    }
+  };
+
   const rawSpells = plain.spells || {};
   const rawSpellLvls = rawSpells.levels || {};
   const spells = {
@@ -64,7 +79,7 @@ function sanitizeSaveDoc(doc) {
     stamina: plain.stamina,
     mana: typeof plain.mana === "number" ? plain.mana : 100,
     inventory: plain.inventory,
-    weapons: plain.weapons,
+    weapons,
     spells,
     rides: plain.rides,
     quests: plain.quests,

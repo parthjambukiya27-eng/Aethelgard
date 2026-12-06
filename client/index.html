@@ -63,11 +63,15 @@
         <span id="slot-bow" class="weapon-slot">[2] Bow</span>
         <span id="slot-spear" class="weapon-slot">[3] Spear</span>
         <span id="slot-dualswords" class="weapon-slot">[4] Dual</span>
+        <span id="slot-axe" class="weapon-slot">Axe</span>
+        <span id="slot-hammer" class="weapon-slot">Hammer</span>
       </div>
 
       <div class="weapon-stats" id="weapon-stats">
         DMG 20/45 • SPD 0.38s • RCH 2.9 • STAM 12/28
       </div>
+
+      <button id="open-wheel-btn" type="button" class="hud-mini-btn wheel-hud-btn">Weapon Wheel [Tab]</button>
 
       <div class="arrow-row" id="arrow-row">
         <span id="ammo-label">ARROWS</span>
@@ -140,7 +144,8 @@
       <li>Hold <kbd>Shift</kbd> — Run (uses Stamina)</li>
       <li><kbd>Space</kbd> — Jump</li>
       <li><kbd>C</kbd> — Dodge Roll (uses Stamina, dodges hits)</li>
-      <li><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> — Sword / Bow / Spear / Dual Swords</li>
+      <li><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> — Quick Weapons (Sword / Bow / Spear / Dual)</li>
+      <li>Hold <kbd>Tab</kbd> — Open Weapon Wheel (Axe, Hammer &amp; All Weapons)</li>
       <li><kbd>5</kbd>-<kbd>0</kbd> / <kbd>Z</kbd> — Select / Cycle Magic Spells</li>
       <li><kbd>X</kbd> — Cast Selected Spell (Fire / Ice / Bolt / Heal / Shield / Dash)</li>
       <li><kbd>Left-Click</kbd> / <kbd>J</kbd> — Light / Bow Shot / Spear Thrust / Dual Combo</li>
@@ -475,6 +480,19 @@
       <div class="menu-actions">
         <button id="ending-explore-btn" type="button" class="dlg-btn primary">Keep Exploring World</button>
         <button id="ending-restart-btn" type="button" class="dlg-btn">Play Again (New Adventure)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- WEAPON WHEEL OVERLAY -->
+  <div id="weapon-wheel-overlay" class="hidden">
+    <div id="weapon-wheel-box">
+      <svg id="weapon-wheel-svg" viewBox="0 0 360 360" width="360" height="360"></svg>
+      <div id="weapon-wheel-labels"></div>
+      <div id="weapon-wheel-center">
+        <div id="wheel-weapon-name">Sword &amp; Shield</div>
+        <div id="wheel-weapon-stats">DMG 20/45</div>
+        <div id="wheel-weapon-hint">Hover &amp; release [Tab] or Click</div>
       </div>
     </div>
   </div>

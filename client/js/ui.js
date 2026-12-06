@@ -11,7 +11,7 @@ import { setActiveSpell, cycleActiveSpell, tryCastSpell, getSpellStatsSummary } 
 import { whistleForHorse, tryMountOrDismount, getChariotDriverPosition } from "./mounts.js";
 import { getNearestVillager, tryTalkToNearestVillager, closeDialogue, handleDialoguePrimaryOrClose, toggleInventoryModal, saveGameToCloud, loadGameFromCloud, togglePauseMenu } from "./worldLife.js";
 import { isWeaponUnlocked, isSpellUnlocked, advanceCutscene, closeCutscene, toggleSurvivalModal, eatSurvivalRation } from "./modes.js";
-import { VALID_SPELL_IDS } from "./catalog.js";
+import { VALID_WEAPON_IDS, VALID_SPELL_IDS, WEAPON_CATALOG } from "./catalog.js";
 import { toggleFastTravelModal } from "./wildlife.js";
 
 export const hudRefs = {
@@ -27,6 +27,16 @@ export const hudRefs = {
   slotBow: document.getElementById("slot-bow"),
   slotSpear: document.getElementById("slot-spear"),
   slotDual: document.getElementById("slot-dualswords"),
+  slotAxe: document.getElementById("slot-axe"),
+  slotHammer: document.getElementById("slot-hammer"),
+  openWheelBtn: document.getElementById("open-wheel-btn"),
+  weaponWheelOverlay: document.getElementById("weapon-wheel-overlay"),
+  weaponWheelBox: document.getElementById("weapon-wheel-box"),
+  weaponWheelSvg: document.getElementById("weapon-wheel-svg"),
+  weaponWheelLabels: document.getElementById("weapon-wheel-labels"),
+  wheelWeaponName: document.getElementById("wheel-weapon-name"),
+  wheelWeaponStats: document.getElementById("wheel-weapon-stats"),
+  wheelWeaponHint: document.getElementById("wheel-weapon-hint"),
   weaponStats: document.getElementById("weapon-stats"),
   spellStats: document.getElementById("spell-stats"),
   spellSlotFireball: document.getElementById("spell-slot-fireball"),
@@ -542,6 +552,14 @@ export function updateHUD() {
     hudRefs.slotDual.classList.toggle("active", gameState.weapon === "dualswords");
     hudRefs.slotDual.classList.toggle("locked", !isWeaponUnlocked("dualswords"));
   }
+  if (hudRefs.slotAxe) {
+    hudRefs.slotAxe.classList.toggle("active", gameState.weapon === "axe");
+    hudRefs.slotAxe.classList.toggle("locked", !isWeaponUnlocked("axe"));
+  }
+  if (hudRefs.slotHammer) {
+    hudRefs.slotHammer.classList.toggle("active", gameState.weapon === "hammer");
+    hudRefs.slotHammer.classList.toggle("locked", !isWeaponUnlocked("hammer"));
+  }
 
   // Survival Mode Hunger, Night Fury & Craft/Camp HUD controls
   const isSurvival = gameState.gameMode === "survival";
@@ -572,6 +590,14 @@ export function updateHUD() {
     } else if (gameState.weapon === "dualswords") {
       hudRefs.ammoLabel.textContent = "STYLE";
       hudRefs.arrowValue.textContent = "COMBO x3 / SPIN";
+      hudRefs.arrowRow.classList.remove("low-flash");
+    } else if (gameState.weapon === "axe") {
+      hudRefs.ammoLabel.textContent = "STYLE";
+      hudRefs.arrowValue.textContent = "CLEAVE / SUNDER";
+      hudRefs.arrowRow.classList.remove("low-flash");
+    } else if (gameState.weapon === "hammer") {
+      hudRefs.ammoLabel.textContent = "STYLE";
+      hudRefs.arrowValue.textContent = "CRUSH / SLAM AoE";
       hudRefs.arrowRow.classList.remove("low-flash");
     } else {
       hudRefs.ammoLabel.textContent = "ARROWS";
@@ -829,6 +855,180 @@ export function setupInputAndCamera() {
     });
   });
 
+  const weaponClickMap = {
+    sword: hudRefs.slotSword,
+    bow: hudRefs.slotBow,
+    spear: hudRefs.slotSpear,
+    dualswords: hudRefs.slotDual,
+    axe: hudRefs.slotAxe,
+    hammer: hudRefs.slotHammer
+  };
+  Object.entries(weaponClickMap).forEach(function ([wId, el]) {
+    if (!el) return;
+    el.addEventListener("click", function (e) {
+      e.stopPropagation();
+      SoundFX.unlock();
+      if (gameState.screenMode === "playing" && !gameState.isDead) {
+        setActiveWeapon(wId);
+      }
+    });
+  });
+
+  // Radial Weapon Wheel logic (driven dynamically from VALID_WEAPON_IDS)
+  let wheelHoveredWeapon = null;
+  let wheelSliceEls = [];
+  let wheelLabelEls = [];
+
+  function setWheelHovered(wId) {
+    wheelHoveredWeapon = wId;
+    for (let i = 0; i < wheelSliceEls.length; i++) {
+      const sw = wheelSliceEls[i].getAttribute("data-weapon");
+      wheelSliceEls[i].classList.toggle("hovered", sw === wId);
+    }
+    const targetId = wId || gameState.weapon || "sword";
+    const entry = WEAPON_CATALOG[targetId];
+    if (!entry) return;
+    const lvl = (gameState.weaponLevels && gameState.weaponLevels[targetId]) || 1;
+    const unlocked = isWeaponUnlocked(targetId);
+    if (hudRefs.wheelWeaponName) {
+      hudRefs.wheelWeaponName.textContent = entry.label + (lvl > 1 ? (" Lv." + lvl) : "");
+    }
+    if (hudRefs.wheelWeaponStats) {
+      hudRefs.wheelWeaponStats.textContent = getWeaponStatsSummary(targetId) || entry.summary || "";
+    }
+    if (hudRefs.wheelWeaponHint) {
+      hudRefs.wheelWeaponHint.textContent = unlocked
+        ? "Release [Tab] or Click to Equip"
+        : ((entry.storyUnlock && entry.storyUnlock.description) || "Locked");
+    }
+  }
+
+  function buildWeaponWheel() {
+    const svg = hudRefs.weaponWheelSvg;
+    const labelsEl = hudRefs.weaponWheelLabels;
+    if (!svg || !labelsEl) return;
+    svg.innerHTML = "";
+    labelsEl.innerHTML = "";
+    wheelSliceEls = [];
+    wheelLabelEls = [];
+
+    const count = VALID_WEAPON_IDS.length;
+    if (count === 0) return;
+    const cx = 180;
+    const cy = 180;
+    const rOuter = 172;
+    const rInner = 74;
+    const rLabel = (rOuter + rInner) * 0.5;
+    const step = (Math.PI * 2) / count;
+    const gap = 0.025;
+
+    for (let i = 0; i < count; i++) {
+      const wId = VALID_WEAPON_IDS[i];
+      const entry = WEAPON_CATALOG[wId];
+      const a0 = -Math.PI / 2 - step / 2 + i * step + gap;
+      const a1 = a0 + step - gap * 2;
+      const aMid = (a0 + a1) * 0.5;
+
+      const x0o = cx + Math.cos(a0) * rOuter;
+      const y0o = cy + Math.sin(a0) * rOuter;
+      const x1o = cx + Math.cos(a1) * rOuter;
+      const y1o = cy + Math.sin(a1) * rOuter;
+      const x1i = cx + Math.cos(a1) * rInner;
+      const y1i = cy + Math.sin(a1) * rInner;
+      const x0i = cx + Math.cos(a0) * rInner;
+      const y0i = cy + Math.sin(a0) * rInner;
+
+      const largeArc = (a1 - a0) > Math.PI ? 1 : 0;
+      const d = [
+        "M", x0o.toFixed(2), y0o.toFixed(2),
+        "A", rOuter, rOuter, 0, largeArc, 1, x1o.toFixed(2), y1o.toFixed(2),
+        "L", x1i.toFixed(2), y1i.toFixed(2),
+        "A", rInner, rInner, 0, largeArc, 0, x0i.toFixed(2), y0i.toFixed(2),
+        "Z"
+      ].join(" ");
+
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", d);
+      path.setAttribute("data-weapon", wId);
+      const unlocked = isWeaponUnlocked(wId);
+      path.setAttribute("class", "wheel-slice" + (gameState.weapon === wId ? " active" : "") + (!unlocked ? " locked" : ""));
+      path.addEventListener("mouseenter", function () { setWheelHovered(wId); });
+      path.addEventListener("click", function (ev) {
+        ev.stopPropagation();
+        closeWeaponWheel(wId);
+      });
+      svg.appendChild(path);
+      wheelSliceEls.push(path);
+
+      const lbl = document.createElement("div");
+      lbl.className = "wheel-label" + (!unlocked ? " locked" : "");
+      lbl.style.left = (cx + Math.cos(aMid) * rLabel).toFixed(1) + "px";
+      lbl.style.top = (cy + Math.sin(aMid) * rLabel).toFixed(1) + "px";
+      const lvl = (gameState.weaponLevels && gameState.weaponLevels[wId]) || 1;
+      lbl.innerHTML = (entry.shortLabel || entry.label) + '<span class="wheel-label-lvl">' + (unlocked ? ("Lv." + lvl) : "LOCKED") + "</span>";
+      labelsEl.appendChild(lbl);
+      wheelLabelEls.push(lbl);
+    }
+  }
+
+  function openWeaponWheel() {
+    if (gameState.weaponWheelOpen || gameState.isDead || gameState.screenMode !== "playing") return;
+    if (gameState.inventoryOpen || gameState.survivalModalOpen || gameState.fastTravelOpen || gameState.activeDialogueNpc || gameState.cutsceneOpen) return;
+    gameState.weaponWheelOpen = true;
+    gameState.isAiming = false;
+    gameState.isBlocking = false;
+    inputState.rightMouseDown = false;
+    if (document.pointerLockElement && document.exitPointerLock) {
+      try { document.exitPointerLock(); } catch (_) {}
+    }
+    buildWeaponWheel();
+    setWheelHovered(gameState.weapon || "sword");
+    if (hudRefs.weaponWheelOverlay) hudRefs.weaponWheelOverlay.classList.remove("hidden");
+  }
+
+  function closeWeaponWheel(explicitWeapon) {
+    if (!gameState.weaponWheelOpen) return;
+    const chosen = explicitWeapon !== undefined ? explicitWeapon : wheelHoveredWeapon;
+    gameState.weaponWheelOpen = false;
+    if (hudRefs.weaponWheelOverlay) hudRefs.weaponWheelOverlay.classList.add("hidden");
+    if (chosen && chosen !== gameState.weapon) {
+      setActiveWeapon(chosen);
+    }
+    wheelHoveredWeapon = null;
+  }
+
+  if (hudRefs.openWheelBtn) {
+    hudRefs.openWheelBtn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      SoundFX.unlock();
+      if (gameState.weaponWheelOpen) closeWeaponWheel(null);
+      else openWeaponWheel();
+    });
+  }
+
+  if (hudRefs.weaponWheelOverlay) {
+    hudRefs.weaponWheelOverlay.addEventListener("mousemove", function (e) {
+      if (!gameState.weaponWheelOpen || !hudRefs.weaponWheelBox) return;
+      const rect = hudRefs.weaponWheelBox.getBoundingClientRect();
+      const dx = e.clientX - (rect.left + rect.width * 0.5);
+      const dy = e.clientY - (rect.top + rect.height * 0.5);
+      if (Math.hypot(dx, dy) < 42) return;
+      const count = VALID_WEAPON_IDS.length;
+      if (count === 0) return;
+      const step = (Math.PI * 2) / count;
+      let ang = Math.atan2(dy, dx) + Math.PI / 2 + step / 2;
+      while (ang < 0) ang += Math.PI * 2;
+      while (ang >= Math.PI * 2) ang -= Math.PI * 2;
+      const idx = Math.floor(ang / step) % count;
+      setWheelHovered(VALID_WEAPON_IDS[idx]);
+    });
+    hudRefs.weaponWheelOverlay.addEventListener("click", function (e) {
+      if (e.target === hudRefs.weaponWheelOverlay) {
+        closeWeaponWheel(null);
+      }
+    });
+  }
+
   window.addEventListener("keydown", function (e) {
     const tag = e.target && e.target.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA") {
@@ -874,8 +1074,18 @@ export function setupInputAndCamera() {
       return;
     }
 
+    if (code === "Tab" && gameState.screenMode === "playing" && !gameState.isDead) {
+      e.preventDefault();
+      if (!e.repeat) {
+        if (gameState.weaponWheelOpen) closeWeaponWheel(null);
+        else openWeaponWheel();
+      }
+      return;
+    }
+
     if (code === "Escape") {
-      if (gameState.fastTravelOpen) toggleFastTravelModal(false);
+      if (gameState.weaponWheelOpen) closeWeaponWheel(null);
+      else if (gameState.fastTravelOpen) toggleFastTravelModal(false);
       else if (gameState.survivalModalOpen) toggleSurvivalModal(false);
       else if (gameState.inventoryOpen) toggleInventoryModal(false);
       else if (gameState.activeDialogueNpc) closeDialogue();
@@ -984,6 +1194,8 @@ export function setupInputAndCamera() {
     } else if (code === "KeyF") {
       if (gameState.weapon === "spear") tryThrowSpear();
       else if (gameState.weapon === "dualswords") tryAttack("spin");
+      else if (gameState.weapon === "axe") tryAttack("sunder");
+      else if (gameState.weapon === "hammer") tryAttack("seismic_slam");
     } else if (code === "KeyQ") {
       if (gameState.weapon === "bow") {
         gameState.crystalToggle = !gameState.crystalToggle;
@@ -995,6 +1207,10 @@ export function setupInputAndCamera() {
 
   window.addEventListener("keyup", function (e) {
     keys[e.code] = false;
+    if (e.code === "Tab" && gameState.weaponWheelOpen) {
+      e.preventDefault();
+      closeWeaponWheel(wheelHoveredWeapon);
+    }
   });
 
   window.addEventListener("blur", function () {
@@ -1027,6 +1243,10 @@ export function setupInputAndCamera() {
       inputState.rightMouseDown = true;
       if (gameState.weapon === "dualswords") {
         tryAttack("spin");
+      } else if (gameState.weapon === "axe") {
+        tryAttack("sunder");
+      } else if (gameState.weapon === "hammer") {
+        tryAttack("seismic_slam");
       }
     } else if (e.button === 0) {
       if (camState.pointerLocked) {

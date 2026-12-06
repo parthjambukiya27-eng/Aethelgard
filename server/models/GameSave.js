@@ -3,6 +3,7 @@
 // Stores separate per-user, per-mode ("story" | "survival") save documents.
 // ============================================================================
 import mongoose from "mongoose";
+import { VALID_WEAPON_IDS, VALID_SPELL_IDS, VALID_VEHICLE_IDS } from "../../client/js/catalog.js";
 
 const pointSchema = new mongoose.Schema(
   {
@@ -84,7 +85,7 @@ const gameSaveSchema = new mongoose.Schema(
     weapons: {
       active: {
         type: String,
-        enum: ["sword", "bow", "spear", "dualswords"],
+        enum: VALID_WEAPON_IDS,
         default: "sword"
       },
       hasSpear: { type: Boolean, default: true },
@@ -92,13 +93,15 @@ const gameSaveSchema = new mongoose.Schema(
         sword: { type: Number, default: 1, min: 1, max: 4 },
         bow: { type: Number, default: 1, min: 1, max: 4 },
         spear: { type: Number, default: 1, min: 1, max: 4 },
-        dualswords: { type: Number, default: 1, min: 1, max: 4 }
+        dualswords: { type: Number, default: 1, min: 1, max: 4 },
+        axe: { type: Number, default: 1, min: 1, max: 4 },
+        hammer: { type: Number, default: 1, min: 1, max: 4 }
       }
     },
     spells: {
       active: {
         type: String,
-        enum: ["fireball", "freeze", "lightning", "heal", "shield", "dash"],
+        enum: VALID_SPELL_IDS,
         default: "fireball"
       },
       levels: {
@@ -113,11 +116,12 @@ const gameSaveSchema = new mongoose.Schema(
     rides: {
       active: {
         type: String,
-        enum: ["foot", "horse", "chariot", "bird"],
+        enum: ["foot", ...VALID_VEHICLE_IDS],
         default: "foot"
       },
       birdFuel: { type: Number, default: 100, min: 0, max: 100 },
       horse: { type: pointSchema, default: null },
+      camel: { type: pointSchema, default: null },
       chariot: { type: pointSchema, default: null },
       bird: { type: pointSchema, default: null }
     },
