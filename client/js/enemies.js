@@ -459,6 +459,7 @@ export function resetSingleEnemy(en) {
   en.patrolWaitTimer = 0.5;
   en.loseTargetTimer = 0;
   en.hitFlashTimer = 0;
+  en.frozenTimer = 0;
   en.lightHitsTaken = 0;
   en.attackDidHit = false;
   en.alertTimer = 0;
@@ -487,6 +488,8 @@ export function setEnemyHitFlash(en, active) {
     if (m.material.emissive) {
       if (active) {
         m.material.emissive.setHex(0xff6644);
+      } else if (en.frozenTimer > 0) {
+        m.material.emissive.setHex(0x2898cc);
       } else {
         m.material.emissive.copy(m.userData.baseEmissive);
       }
@@ -630,6 +633,17 @@ export function updateSingleEnemy(en, dt) {
     en.hitFlashTimer -= dt;
     if (en.hitFlashTimer <= 0) setEnemyHitFlash(en, false);
   }
+  if (en.frozenTimer > 0) {
+    en.frozenTimer = Math.max(0, en.frozenTimer - dt);
+    if (en.frozenTimer > 0 && en.hitFlashTimer <= 0) {
+      for (let i = 0; i < en.parts.flashableMeshes.length; i++) {
+        const fm = en.parts.flashableMeshes[i];
+        if (fm.material && fm.material.emissive) fm.material.emissive.setHex(0x2898cc);
+      }
+    } else if (en.frozenTimer <= 0) {
+      setEnemyHitFlash(en, false);
+    }
+  }
   if (en.alertTimer > 0) {
     en.alertTimer = Math.max(0, en.alertTimer - dt);
   }
@@ -641,6 +655,19 @@ export function updateSingleEnemy(en, dt) {
     en.parts.bodyPivot.position.y = -collapse * 0.4;
     if (en.stateTimer > 2.8) {
       en.group.visible = false;
+    }
+    return;
+  }
+
+  if (en.frozenTimer > 0) {
+    en.parts.velocity.y -= CONFIG.gravity * dt;
+    ePos.y += en.parts.velocity.y * dt;
+    const supportY = resolveEntityCollisions(
+      ePos, prevY, en.parts.velocity, en.radius, en.height
+    );
+    if (ePos.y <= supportY || (en.parts.velocity.y <= 0 && ePos.y - supportY <= 0.35)) {
+      ePos.y = supportY;
+      en.parts.velocity.y = 0;
     }
     return;
   }

@@ -219,6 +219,19 @@
 - **Server-Controlled Ownership & Legacy Save Compatibility (`server/utils/saveValidation.js`, `server/routes/save.js`, `server/models/GameSave.js`, `server/multiplayer/rooms.js`)**:
   - Server computes & stores authoritative `ownership` (`weapons`, `spells`, `vehicles`) and `survival.level` on `PUT /api/save`, `GET /api/save`, `GET /api/save/ownership`, `GET /api/catalog`, and Socket.IO multiplayer rooms — rejecting tampered unowned equips while cleanly backfilling and preserving older Story/Survival saves.
 
+### Magic System, Mana Bar, Cooldowns, VFX, Sounds & Upgrades (`client/js/magic.js`)
+- **Six Spells Defined in `SPELL_CATALOG` (`client/js/catalog.js`)**:
+  - **Fireball (`[5]`)**: Blazing projectile with flame trail and AoE blast (`42 DMG`, `22 Mana`, `2.2s` cooldown; unlocks Story Ch.1 / Survival Lv.1).
+  - **Ice Freeze (`[6]`)**: Expanding frost nova with ice shards that damages and freezes enemies / chills PvP foes (`22 DMG`, `3.5s` freeze, `24 Mana`, `5.0s` cooldown; unlocks Story Ch.2 / Survival Lv.1).
+  - **Lightning Strike (`[7]`)**: Calls a jagged sky bolt down onto the aimed target/point (`64 DMG`, `34 Mana`, `6.0s` cooldown; unlocks Story Ch.4 / Survival Lv.1).
+  - **Healing (`[8]`)**: Restorative emerald-gold aura healing caster health (`+38 HP`, `28 Mana`, `7.0s` cooldown; unlocks Story Ch.1 / Survival Lv.1).
+  - **Arcane Shield (`[9]`)**: Shimmering rune dome reducing incoming melee, ranged, and spell damage (`-60% DMG` for `5.5s`, `25 Mana`, `8.0s` cooldown; unlocks Story Ch.3 / Survival Lv.1).
+  - **Wind Dash (`[0]`)**: High-speed forward wind burst with short invulnerability frames and ring trails (`26 SPD`, `0.36s`, `16 Mana`, `2.8s` cooldown; unlocks Story Ch.2 / Survival Lv.1).
+- **Mana Bar, Spell Bar, Audio & Upgrades (`client/index.html`, `client/js/ui.js`, `client/js/audio.js`, `client/js/worldLife.js`)**:
+  - Added HUD **Mana Bar** (`100` max, passive regen), clickable 6-slot Spell Bar with live cooldown counters (`[5]`–`[0]` select, `[Z]` cycle, `[X]` cast), procedural Web Audio spell SFX, and Lv. 1–4 **Spell Upgrades** inside the Journal & Forge (`[I]`) persisted in MongoDB (`mana`, `spells.active`, `spells.levels`).
+- **Server-Authoritative Multiplayer Magic (`server/multiplayer/rooms.js`, `client/js/multiplayer.js`)**:
+  - Server tracks and regenerates `player.mana`, enforces per-spell cooldowns and `ownership.spells` on `spell:cast`, validates `fireball` impacts via `spell:impact`, applies upgraded `spellLevels` power and `Arcane Shield` mitigation, allows `Wind Dash` speed windows, and syncs spell VFX & sounds across the room.
+
 ## How to Run
 1. Install dependencies once: `npm install`
 2. Add your MongoDB Atlas connection string (`MONGODB_URI`) in `.env`
@@ -233,6 +246,8 @@
 - **Mount / Dismount Horse, Chariot, or Bird**: `G`
 - **Whistle for Horse**: `V`
 - **Switch Weapon**: `1` (Sword & Shield) / `2` (Bow) / `3` (Spear) / `4` (Double Swords)
+- **Select / Cycle Magic Spells**: `5` (Fireball) / `6` (Ice Freeze) / `7` (Lightning) / `8` (Healing) / `9` (Shield) / `0` (Wind Dash) / `Z` (Cycle)
+- **Cast Selected Spell**: `X` (uses Mana, subject to per-spell Cooldown)
 - **Primary Attack**: `Left-Click` (when cursor locked) or `J` — Light Slash (Sword), Fire Arrow (Bow), Thrust (Spear), Fast Combo (Double Swords)
 - **Heavy / Special Attack**: `E` or `Shift + Left-Click` — Heavy Cleave (Sword), Wide Sweep (Spear), Spin Attack (Double Swords)
 - **Right-Click / `F`**: Shield Block (Sword), Over-Shoulder Aim (Bow), Aim & Throw (Spear), Spin Attack (Double Swords)

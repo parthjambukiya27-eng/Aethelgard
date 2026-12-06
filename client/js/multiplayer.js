@@ -11,6 +11,17 @@ import { getTerrainHeight, updateDayNight, resolveEntityCollisions } from "./wor
 import { spawnImpactSparks, spawnSlashArc, showCombatToast, triggerCameraShake } from "./effects.js";
 import { buildHeroVisual, spawnArrowProjectile, triggerGameOver } from "./player.js";
 import {
+  spawnFireballProjectile,
+  spawnFireballExplosionVFX,
+  spawnFreezeNovaVFX,
+  spawnLightningStrikeVFX,
+  spawnHealVFX,
+  spawnWindDashVFX,
+  playSpellSound,
+  ensureSpellShieldVisual,
+  clearMagicEffects
+} from "./magic.js";
+import {
   buildHorseModel,
   buildChariotModel,
   buildBirdModel,
@@ -186,7 +197,9 @@ function spawnRemoteActor(data) {
     attackDuration: 0.34,
     activeAttack: null,
     lastAttackSeq: data.attackSeq || 0,
-    rollTimer: 0
+    rollTimer: 0,
+    shieldTimer: data.shieldActive ? 5.5 : 0,
+    shieldMesh: null
   };
 
   mpState.remoteActors.set(data.id, actor);
@@ -398,6 +411,11 @@ function attachSocketListeners(socket) {
     actor.isRolling = Boolean(data.isRolling);
     actor.isBlocking = Boolean(data.isBlocking);
     actor.isAiming = Boolean(data.isAiming);
+    if (data.shieldActive && actor.shieldTimer <= 0) {
+      actor.shieldTimer = 1.0;
+    } else if (!data.shieldActive && actor.shieldTimer > 0 && actor.shieldTimer <= 1.0) {
+      actor.shieldTimer = 0;
+    }
 
     if (typeof data.attackSeq === "number" && data.attackSeq > actor.lastAttackSeq) {
       actor.lastAttackSeq = data.attackSeq;
@@ -416,6 +434,49 @@ function attachSocketListeners(socket) {
     spawnArrowProjectile(origin, vel, true, true);
     if (data.kind === "spear") SoundFX.spearThrow();
     else SoundFX.bowShot();
+  });
+
+  socket.on("spell:cast", (data) => {
+    if (!data || data.senderId === mpState.selfId) return;
+    const actor = mpState.remoteActors.get(data.senderId);
+    const origin = new THREE.Vector3(data.ox || 0, data.oy || 1.4, data.oz || 0);
+    const dir = new THREE.Vector3(data.dirX || 0, data.dirY || 0, data.dirZ || 1).normalize();
+
+    if (data.spellId === "fireball") {
+      spawnFireballProjectile(origin, dir.multiplyScalar(data.speed || 28), true, {
+        gravity: 4.5,
+        radius: data.radius || 3.4
+      });
+      playSpellSound("fireball");
+    } else if (data.spellId === "freeze") {
+      const fPos = actor && actor.hero ? actor.hero.group.position : origin;
+      spawnFreezeNovaVFX(fPos, data.radius || 6.2);
+    } else if (data.spellId === "lightning") {
+      spawnLightningStrikeVFX(new THREE.Vector3(data.sx || 0, data.sy || 0, data.sz || 0));
+    } else if (data.spellId === "heal") {
+      const hPos = actor && actor.hero ? actor.hero.group.position : origin;
+      spawnHealVFX(hPos);
+    } else if (data.spellId === "shield") {
+      if (actor && actor.hero && actor.hero.group) {
+        actor.shieldTimer = (data.durationMs || 5500) / 1000;
+        actor.shieldMesh = ensureSpellShieldVisual(actor.hero.group, actor.shieldMesh);
+        if (actor.shieldMesh) actor.shieldMesh.visible = true;
+      }
+      playSpellSound("shield");
+    } else if (data.spellId === "dash") {
+      const dPos = actor && actor.hero ? actor.hero.group.position : origin;
+      spawnWindDashVFX(dPos, dir);
+    }
+  });
+
+  socket.on("spell:impact", (data) => {
+    if (!data || data.senderId === mpState.selfId) return;
+    if (data.spellId === "fireball") {
+      spawnFireballExplosionVFX(
+        new THREE.Vector3(data.ix || 0, data.iy || 0, data.iz || 0),
+        data.radius || 3.4
+      );
+    }
   });
 
   socket.on("player:damaged", (data) => {
@@ -446,8 +507,16 @@ function attachSocketListeners(socket) {
 
       if (data.guardBroken) {
         showCombatToast("GUARD BROKEN! -" + data.damage, 1.1);
+      } else if (data.shielded) {
+        SoundFX.spellShieldBlock();
+        showCombatToast("WARD ABSORBED! -" + data.damage, 1.1);
       } else if (data.attackerId !== "pve") {
         showCombatToast((data.isHeadshot ? "HEADSHOT! " : "") + data.attackerName + " hit you (-" + data.damage + " HP)", 1.3);
+      }
+      if (data.frozenMs && data.frozenMs > 0) {
+        gameState.frozenSlowTimer = Math.max(gameState.frozenSlowTimer || 0, data.frozenMs / 1000);
+        SoundFX.spellFreeze();
+        showCombatToast("FROZEN BY ICE! (-55% Speed)", 1.5);
       }
 
       gameState.damageFlashTimer = 0.3;
@@ -550,8 +619,10 @@ function attachSocketListeners(socket) {
     if (!data) return;
     if (data.playerId === mpState.selfId) {
       gameState.health = data.health || CONFIG.maxHealth;
+      gameState.mana = data.mana || CONFIG.maxMana;
       gameState.isDead = false;
       gameState.stamina = CONFIG.maxStamina;
+      clearMagicEffects();
       if (refs.playerGroup) {
         refs.playerGroup.position.set(0, getTerrainHeight(0, 0), 0);
       }
@@ -860,6 +931,19 @@ export function initMultiplayer() {
       onPveHit: function (payload) {
         if (!isMultiplayerActive() || !mpState.socket) return;
         mpState.socket.emit("combat:pve_hit", payload);
+      },
+      onSpellCast: function (payload, ack) {
+        if (!isMultiplayerActive() || !mpState.socket) return;
+        mpState.socket.emit("spell:cast", payload, ack);
+      },
+      onSpellImpact: function (spellId, pos) {
+        if (!isMultiplayerActive() || !mpState.socket) return;
+        mpState.socket.emit("spell:impact", {
+          spellId,
+          ix: pos.x,
+          iy: pos.y,
+          iz: pos.z
+        });
       },
       onPlayerAction: function (type) {
         if (!isMultiplayerActive() || !mpState.socket) return;
@@ -1177,6 +1261,16 @@ export function updateMultiplayer(dt) {
     animateRemoteActor(actor, dt, speed);
     updateRemoteMountVisuals(actor, dt);
     updateRemoteNameplate(actor);
+    if (actor.shieldTimer > 0 && !actor.isDead) {
+      actor.shieldTimer = Math.max(0, actor.shieldTimer - dt);
+      actor.shieldMesh = ensureSpellShieldVisual(actor.hero.group, actor.shieldMesh);
+      if (actor.shieldMesh) {
+        actor.shieldMesh.visible = true;
+        actor.shieldMesh.rotation.y += dt * 1.4;
+      }
+    } else if (actor.shieldMesh) {
+      actor.shieldMesh.visible = false;
+    }
   }
 
   // 2. Push local state at 18 Hz when active/moving, or 2 Hz heartbeat when idle

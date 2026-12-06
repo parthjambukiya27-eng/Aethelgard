@@ -159,6 +159,10 @@ body {
   background: linear-gradient(90deg, #2a7b3f 0%, #52b858 70%, #b5e066 100%);
 }
 
+.mana-fill {
+  background: linear-gradient(90deg, #1b4b9e 0%, #3a8cff 65%, #8ce4ff 100%);
+}
+
 #state-badge {
   display: inline-block;
   margin-top: 2px;
@@ -430,6 +434,63 @@ kbd {
   background: rgba(212, 175, 110, 0.24);
   border-color: #e6be6c;
   box-shadow: 0 0 8px rgba(230, 190, 108, 0.28);
+}
+
+.spell-bar {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  margin-top: 4px;
+  margin-bottom: 4px;
+  pointer-events: auto;
+}
+
+.spell-slot {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 3px;
+  padding: 4px 3px;
+  font-size: 10px;
+  font-weight: 700;
+  color: #a9c7e6;
+  background: rgba(12, 16, 26, 0.8);
+  border: 1px solid rgba(90, 170, 255, 0.28);
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.spell-slot:hover {
+  border-color: rgba(140, 215, 255, 0.65);
+}
+
+.spell-slot.active {
+  color: #dff7ff;
+  background: rgba(54, 138, 230, 0.34);
+  border-color: #7cd8ff;
+  box-shadow: 0 0 8px rgba(108, 210, 255, 0.36);
+}
+
+.spell-slot.locked {
+  opacity: 0.42;
+}
+
+.spell-slot.on-cd {
+  color: #7c95ad;
+  background: rgba(14, 16, 22, 0.88);
+}
+
+.spell-cd {
+  font-size: 9px;
+  color: #ffd37a;
+}
+
+.spell-stats {
+  font-size: 10px;
+  font-weight: 600;
+  color: #9edcff;
+  margin-bottom: 5px;
+  letter-spacing: 0.02em;
 }
 
 .arrow-row {

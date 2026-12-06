@@ -101,8 +101,148 @@ export const WEAPON_CATALOG = {
 };
 
 // Spell registry — uses the exact same schema as weapons and vehicles.
-// Add upcoming spells here as: { id, category: "spell", label, summary, stats, storyUnlock, survivalUnlockLevel }
-export const SPELL_CATALOG = {};
+export const SPELL_CATALOG = {
+  fireball: {
+    id: "fireball",
+    category: "spell",
+    label: "Fireball",
+    shortLabel: "Fire",
+    hotkey: "5",
+    colorHex: 0xff6a24,
+    summary: "DMG 42 • MANA 22 • CD 2.2s • AoE 3.4",
+    stats: {
+      manaCost: 22,
+      cooldown: 2.2,
+      damage: 42,
+      radius: 3.4,
+      speed: 28.0,
+      range: 48.0,
+      gravity: 4.5,
+      pvpBaseDamage: 34,
+      pvpCooldownMs: 2200
+    },
+    storyUnlock: {
+      chapter: 1,
+      requirement: "Starter arcana",
+      description: "Available from the start in Chapter 1."
+    },
+    survivalUnlockLevel: 1
+  },
+  freeze: {
+    id: "freeze",
+    category: "spell",
+    label: "Ice Freeze",
+    shortLabel: "Ice",
+    hotkey: "6",
+    colorHex: 0x6ef4ff,
+    summary: "DMG 22 • FREEZE 3.5s • MANA 24 • CD 5.0s",
+    stats: {
+      manaCost: 24,
+      cooldown: 5.0,
+      damage: 22,
+      radius: 6.2,
+      freezeDuration: 3.5,
+      range: 7.0,
+      pvpBaseDamage: 20,
+      pvpCooldownMs: 5000
+    },
+    storyUnlock: {
+      chapter: 2,
+      requirement: "Defeat 2 Ruins enemies in Chapter 1",
+      description: "Unlocks in Story Chapter 2 alongside the Ancient Bow."
+    },
+    survivalUnlockLevel: 1
+  },
+  lightning: {
+    id: "lightning",
+    category: "spell",
+    label: "Lightning Strike",
+    shortLabel: "Bolt",
+    hotkey: "7",
+    colorHex: 0xffe066,
+    summary: "DMG 64 • RNG 38 • MANA 34 • CD 6.0s",
+    stats: {
+      manaCost: 34,
+      cooldown: 6.0,
+      damage: 64,
+      radius: 3.8,
+      range: 38.0,
+      pvpBaseDamage: 48,
+      pvpCooldownMs: 6000
+    },
+    storyUnlock: {
+      chapter: 4,
+      requirement: "Defeat Summit Obsidian Brute on Frostpeak Mountains",
+      description: "Unlocks in Story Chapter 4 before storming the Fortified City."
+    },
+    survivalUnlockLevel: 1
+  },
+  heal: {
+    id: "heal",
+    category: "spell",
+    label: "Healing",
+    shortLabel: "Heal",
+    hotkey: "8",
+    colorHex: 0x58f59a,
+    summary: "HEAL +38 HP • MANA 28 • CD 7.0s",
+    stats: {
+      manaCost: 28,
+      cooldown: 7.0,
+      healAmount: 38,
+      pvpCooldownMs: 7000
+    },
+    storyUnlock: {
+      chapter: 1,
+      requirement: "Starter arcana",
+      description: "Available from the start in Chapter 1."
+    },
+    survivalUnlockLevel: 1
+  },
+  shield: {
+    id: "shield",
+    category: "spell",
+    label: "Arcane Shield",
+    shortLabel: "Shield",
+    hotkey: "9",
+    colorHex: 0x5cb8ff,
+    summary: "WARD -60% DMG • 5.5s • MANA 25 • CD 8.0s",
+    stats: {
+      manaCost: 25,
+      cooldown: 8.0,
+      duration: 5.5,
+      damageReduction: 0.6,
+      pvpCooldownMs: 8000
+    },
+    storyUnlock: {
+      chapter: 3,
+      requirement: "Complete Relics of Three Lands (Chapter 2)",
+      description: "Unlocks in Story Chapter 3 at the Iron Forge."
+    },
+    survivalUnlockLevel: 1
+  },
+  dash: {
+    id: "dash",
+    category: "spell",
+    label: "Wind Dash",
+    shortLabel: "Dash",
+    hotkey: "0",
+    colorHex: 0xc2fff0,
+    summary: "SPD 26 • INVULN 0.36s • MANA 16 • CD 2.8s",
+    stats: {
+      manaCost: 16,
+      cooldown: 2.8,
+      dashSpeed: 26.0,
+      duration: 0.36,
+      pvpCooldownMs: 2800
+    },
+    storyUnlock: {
+      chapter: 2,
+      requirement: "Defeat 2 Ruins enemies in Chapter 1",
+      description: "Unlocks in Story Chapter 2 alongside the Chestnut Warhorse."
+    },
+    survivalUnlockLevel: 1
+  }
+};
 
 export const VEHICLE_CATALOG = {
   horse: {
@@ -196,11 +336,18 @@ export const CATALOG_UPGRADE_RECIPES = {
   4: { wood: 0, ore: 0, crystal: 3, core: 2, dmgMult: 1.90, reachMult: 1.16, speedMult: 0.82, stamMult: 0.74 }
 };
 
+export const SPELL_UPGRADE_RECIPES = {
+  2: { wood: 1, ore: 1, crystal: 2, core: 0, powerMult: 1.25, cooldownMult: 0.92, manaMult: 0.92 },
+  3: { wood: 0, ore: 2, crystal: 3, core: 1, powerMult: 1.55, cooldownMult: 0.84, manaMult: 0.84 },
+  4: { wood: 0, ore: 1, crystal: 4, core: 2, powerMult: 1.90, cooldownMult: 0.76, manaMult: 0.76 }
+};
+
 export const GAME_CATALOG = {
   weapons: WEAPON_CATALOG,
   spells: SPELL_CATALOG,
   vehicles: VEHICLE_CATALOG,
-  upgrades: CATALOG_UPGRADE_RECIPES
+  upgrades: CATALOG_UPGRADE_RECIPES,
+  spellUpgrades: SPELL_UPGRADE_RECIPES
 };
 
 export const VALID_WEAPON_IDS = Object.keys(WEAPON_CATALOG);
@@ -212,6 +359,38 @@ export function getCatalogEntry(category, id) {
   if (category === "spell") return SPELL_CATALOG[id] || null;
   if (category === "vehicle" || category === "mount") return VEHICLE_CATALOG[id] || null;
   return null;
+}
+
+export function getSpellUpgradeMults(level) {
+  const lvl = Math.max(1, Math.min(4, Math.floor(Number(level) || 1)));
+  if (lvl <= 1) return { powerMult: 1.0, cooldownMult: 1.0, manaMult: 1.0 };
+  return SPELL_UPGRADE_RECIPES[lvl] || { powerMult: 1.0, cooldownMult: 1.0, manaMult: 1.0 };
+}
+
+export function getScaledSpellStats(spellId, level) {
+  const entry = SPELL_CATALOG[spellId];
+  if (!entry || !entry.stats) return null;
+  const s = entry.stats;
+  const m = getSpellUpgradeMults(level);
+  const lvl = Math.max(1, Math.min(4, Math.floor(Number(level) || 1)));
+  return {
+    id: spellId,
+    level: lvl,
+    manaCost: Math.max(4, Math.round(s.manaCost * m.manaMult)),
+    cooldown: Number((s.cooldown * m.cooldownMult).toFixed(2)),
+    cooldownMs: Math.round((s.pvpCooldownMs || s.cooldown * 1000) * m.cooldownMult),
+    damage: s.damage ? Math.round(s.damage * m.powerMult) : 0,
+    pvpDamage: s.pvpBaseDamage ? Math.round(s.pvpBaseDamage * m.powerMult) : 0,
+    healAmount: s.healAmount ? Math.round(s.healAmount * m.powerMult) : 0,
+    freezeDuration: s.freezeDuration ? Number((s.freezeDuration * (1 + (lvl - 1) * 0.16)).toFixed(2)) : 0,
+    duration: s.duration ? Number((s.duration * (1 + (lvl - 1) * 0.18)).toFixed(2)) : 0,
+    damageReduction: s.damageReduction ? Math.min(0.82, Number((s.damageReduction + (lvl - 1) * 0.06).toFixed(2))) : 0,
+    dashSpeed: s.dashSpeed ? Number((s.dashSpeed * (1 + (lvl - 1) * 0.08)).toFixed(2)) : 0,
+    radius: s.radius ? Number((s.radius * (1 + (lvl - 1) * 0.08)).toFixed(2)) : 0,
+    range: s.range || 0,
+    speed: s.speed || 0,
+    gravity: s.gravity || 0
+  };
 }
 
 export function computeSurvivalLevel(params) {

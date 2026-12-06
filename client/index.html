@@ -48,6 +48,16 @@
         </div>
       </div>
 
+      <div class="stat-row">
+        <div class="stat-label">
+          <span>MANA</span>
+          <span id="mana-value">100 / 100</span>
+        </div>
+        <div class="bar-track" id="mana-track">
+          <div id="mana-fill" class="bar-fill mana-fill" style="width: 100%;"></div>
+        </div>
+      </div>
+
       <div class="weapon-bar">
         <span id="slot-sword" class="weapon-slot active">[1] Sword</span>
         <span id="slot-bow" class="weapon-slot">[2] Bow</span>
@@ -62,6 +72,19 @@
       <div class="arrow-row" id="arrow-row">
         <span id="ammo-label">ARROWS</span>
         <span id="arrow-value">20 / 20</span>
+      </div>
+
+      <div class="spell-bar" id="spell-bar">
+        <span id="spell-slot-fireball" class="spell-slot active" title="Fireball [5]">[5] Fire <span class="spell-cd" id="spell-cd-fireball"></span></span>
+        <span id="spell-slot-freeze" class="spell-slot" title="Ice Freeze [6]">[6] Ice <span class="spell-cd" id="spell-cd-freeze"></span></span>
+        <span id="spell-slot-lightning" class="spell-slot" title="Lightning Strike [7]">[7] Bolt <span class="spell-cd" id="spell-cd-lightning"></span></span>
+        <span id="spell-slot-heal" class="spell-slot" title="Healing [8]">[8] Heal <span class="spell-cd" id="spell-cd-heal"></span></span>
+        <span id="spell-slot-shield" class="spell-slot" title="Arcane Shield [9]">[9] Ward <span class="spell-cd" id="spell-cd-shield"></span></span>
+        <span id="spell-slot-dash" class="spell-slot" title="Wind Dash [0]">[0] Dash <span class="spell-cd" id="spell-cd-dash"></span></span>
+      </div>
+
+      <div class="spell-stats" id="spell-stats">
+        Fireball • DMG 42 • MANA 22 • CD 2.2s
       </div>
 
       <div class="stat-row hidden" id="hunger-row">
@@ -118,6 +141,8 @@
       <li><kbd>Space</kbd> — Jump</li>
       <li><kbd>C</kbd> — Dodge Roll (uses Stamina, dodges hits)</li>
       <li><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> — Sword / Bow / Spear / Dual Swords</li>
+      <li><kbd>5</kbd>-<kbd>0</kbd> / <kbd>Z</kbd> — Select / Cycle Magic Spells</li>
+      <li><kbd>X</kbd> — Cast Selected Spell (Fire / Ice / Bolt / Heal / Shield / Dash)</li>
       <li><kbd>Left-Click</kbd> / <kbd>J</kbd> — Light / Bow Shot / Spear Thrust / Dual Combo</li>
       <li><kbd>E</kbd> / <kbd>Shift+Click</kbd> — Heavy / Spear Sweep / Dual Spin</li>
       <li><kbd>Right-Click</kbd> / <kbd>F</kbd> — Block (Sword), Aim (Bow), Throw (Spear), Spin (Dual)</li>
@@ -249,6 +274,9 @@
 
           <h3 class="mt-gap">WEAPON UPGRADES</h3>
           <div id="inv-upgrades-list" class="inv-list"></div>
+
+          <h3 class="mt-gap">SPELL UPGRADES</h3>
+          <div id="inv-spell-upgrades-list" class="inv-list"></div>
         </div>
 
         <div class="inv-section">

@@ -10,6 +10,7 @@ import { spawnDustPuff, spawnImpactSparks, spawnSlashArc, showCombatToast, trigg
 import { damageEnemy, resetAllEnemies } from "./enemies.js";
 import { resetHorse, resetChariot, resetBird, resetFuelCrystals, updateHorseMovementMounted, updateChariotDriving, updateBirdFlight, getBirdSeatPosition, getChariotDriverPosition } from "./mounts.js";
 import { resetCollectables, closeDialogue, toggleInventoryModal } from "./worldLife.js";
+import { clearMagicEffects } from "./magic.js";
 import { updateHUD } from "./ui.js";
 import { isWeaponUnlocked } from "./modes.js";
 
@@ -1422,6 +1423,7 @@ export function restartGame() {
 
   closeDialogue();
   toggleInventoryModal(false);
+  clearMagicEffects();
   if (refs.mp && refs.mp.isActive()) {
     refs.mp.onPlayerAction("respawn");
     updateWeaponVisualGlow();
@@ -1447,9 +1449,9 @@ export function restartGame() {
 export function damagePlayer(amount, attackerPos, enemyKind) {
   if (gameState.isDead) return;
 
-  // Invulnerability frames during dodge roll
-  if (gameState.isRolling) {
-    showCombatToast("DODGED!", 0.85);
+  // Invulnerability frames during dodge roll or wind dash
+  if (gameState.isRolling || gameState.windDashTimer > 0) {
+    showCombatToast(gameState.windDashTimer > 0 ? "WIND EVADED!" : "DODGED!", 0.85);
     return;
   }
 
@@ -1521,6 +1523,18 @@ export function damagePlayer(amount, attackerPos, enemyKind) {
       amount = Math.round(amount * 0.5);
       showCombatToast("GUARD BROKEN!", 1.1);
     }
+  }
+
+  // Arcane Shield ward mitigation (solo mode; MP shield is checked server-side)
+  if (gameState.shieldTimer > 0 && gameState.shieldReduction > 0) {
+    amount = Math.max(1, Math.round(amount * (1 - gameState.shieldReduction)));
+    SoundFX.spellShieldBlock();
+    spawnImpactSparks(
+      new THREE.Vector3(playerPos.x, playerPos.y + 1.15, playerPos.z),
+      0x6be8ff,
+      14
+    );
+    showCombatToast("WARD ABSORBED! -" + amount, 0.9);
   }
 
   // Player takes health damage
@@ -2039,6 +2053,9 @@ export function updatePlayer(dt) {
       currentSpeed = CONFIG.walkSpeed * CONFIG.aimMoveFactor;
     } else {
       currentSpeed = CONFIG.walkSpeed;
+    }
+    if (gameState.frozenSlowTimer > 0) {
+      currentSpeed *= 0.45;
     }
 
     pos.x += moveDir.x * currentSpeed * dt;

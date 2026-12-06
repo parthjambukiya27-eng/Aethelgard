@@ -25,6 +25,7 @@ const VALID_REASONS = new Set([
   "quest_completed",
   "story_chapter",
   "weapon_upgrade",
+  "spell_upgrade",
   "boss_defeated",
   "region_checkpoint",
   "camp_built"
@@ -107,6 +108,7 @@ export function validateGameSavePayload(body) {
 
   const health = clampNum(body.health, 1, 100, 100);
   const stamina = clampNum(body.stamina, 0, 100, 100);
+  const mana = clampNum(body.mana, 0, 100, 100);
 
   const invRaw = isPlainObject(body.inventory) ? body.inventory : {};
   const matRaw = isPlainObject(invRaw.materials) ? invRaw.materials : {};
@@ -139,6 +141,20 @@ export function validateGameSavePayload(body) {
       bow: clampInt(lvlRaw.bow, 1, 4, 1),
       spear: clampInt(lvlRaw.spear, 1, 4, 1),
       dualswords: clampInt(lvlRaw.dualswords, 1, 4, 1)
+    }
+  };
+
+  const spRaw = isPlainObject(body.spells) ? body.spells : {};
+  const spLvlRaw = isPlainObject(spRaw.levels) ? spRaw.levels : {};
+  const spells = {
+    active: typeof spRaw.active === "string" && VALID_SPELLS.has(spRaw.active) ? spRaw.active : "fireball",
+    levels: {
+      fireball: clampInt(spLvlRaw.fireball, 1, 4, 1),
+      freeze: clampInt(spLvlRaw.freeze, 1, 4, 1),
+      lightning: clampInt(spLvlRaw.lightning, 1, 4, 1),
+      heal: clampInt(spLvlRaw.heal, 1, 4, 1),
+      shield: clampInt(spLvlRaw.shield, 1, 4, 1),
+      dash: clampInt(spLvlRaw.dash, 1, 4, 1)
     }
   };
 
@@ -208,6 +224,9 @@ export function validateGameSavePayload(body) {
   if (!ownership.weapons.includes(weapons.active)) {
     weapons.active = ownership.weapons[0] || "sword";
   }
+  if (ownership.spells.length > 0 && !ownership.spells.includes(spells.active)) {
+    spells.active = ownership.spells[0];
+  }
   if (rides.active !== "foot" && !ownership.vehicles.includes(rides.active)) {
     rides.active = "foot";
   }
@@ -242,8 +261,10 @@ export function validateGameSavePayload(body) {
       position,
       health,
       stamina,
+      mana,
       inventory,
       weapons,
+      spells,
       rides,
       quests,
       world,
@@ -311,6 +332,9 @@ export function applyServerOwnershipToSave(saveData, existingDoc) {
   }
   if (saveData.weapons && !ownership.weapons.includes(saveData.weapons.active)) {
     saveData.weapons.active = ownership.weapons[0] || "sword";
+  }
+  if (saveData.spells && ownership.spells.length > 0 && !ownership.spells.includes(saveData.spells.active)) {
+    saveData.spells.active = ownership.spells[0];
   }
   if (saveData.rides && saveData.rides.active !== "foot" && !ownership.vehicles.includes(saveData.rides.active)) {
     saveData.rides.active = "foot";

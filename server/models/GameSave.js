@@ -59,6 +59,12 @@ const gameSaveSchema = new mongoose.Schema(
       min: 0,
       max: 100
     },
+    mana: {
+      type: Number,
+      default: 100,
+      min: 0,
+      max: 100
+    },
     inventory: {
       gold: { type: Number, default: 0, min: 0 },
       arrows: { type: Number, default: 20, min: 0, max: 20 },
@@ -87,6 +93,21 @@ const gameSaveSchema = new mongoose.Schema(
         bow: { type: Number, default: 1, min: 1, max: 4 },
         spear: { type: Number, default: 1, min: 1, max: 4 },
         dualswords: { type: Number, default: 1, min: 1, max: 4 }
+      }
+    },
+    spells: {
+      active: {
+        type: String,
+        enum: ["fireball", "freeze", "lightning", "heal", "shield", "dash"],
+        default: "fireball"
+      },
+      levels: {
+        fireball: { type: Number, default: 1, min: 1, max: 4 },
+        freeze: { type: Number, default: 1, min: 1, max: 4 },
+        lightning: { type: Number, default: 1, min: 1, max: 4 },
+        heal: { type: Number, default: 1, min: 1, max: 4 },
+        shield: { type: Number, default: 1, min: 1, max: 4 },
+        dash: { type: Number, default: 1, min: 1, max: 4 }
       }
     },
     rides: {

@@ -7,16 +7,23 @@ import GameSave from "../models/GameSave.js";
 import { isDatabaseConnected } from "../db.js";
 import {
   WEAPON_CATALOG,
+  SPELL_CATALOG,
   VEHICLE_CATALOG,
   CATALOG_UPGRADE_RECIPES,
   VALID_WEAPON_IDS,
+  VALID_SPELL_IDS,
   VALID_VEHICLE_IDS,
+  getScaledSpellStats,
   computeSurvivalLevel,
   resolveOwnedCatalogItems
 } from "../../client/js/catalog.js";
 
 export const MAX_PLAYERS_PER_ROOM = 4;
 export const MAX_HEALTH = 100;
+export const MAX_MANA = 100;
+const MANA_REGEN_RATE = 9.0;
+const MANA_REGEN_DELAY_MS = 900;
+const FIREBALL_TTL_MS = 4500;
 const WORLD_LIMIT = 600;
 const ROOM_CODE_CHARS = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -32,6 +39,7 @@ const ROLL_COOLDOWN_MS = 950;
 const PROJECTILE_TTL_MS = 5500;
 
 const VALID_WEAPONS = new Set(VALID_WEAPON_IDS);
+const VALID_SPELLS = new Set(VALID_SPELL_IDS);
 const VALID_MOUNTS = new Set(["foot", ...VALID_VEHICLE_IDS]);
 const VALID_CAMP_KINDS = new Set(["campfire", "tent", "palisade", "watchtower"]);
 
@@ -119,7 +127,38 @@ function generateRoomCode(rooms) {
   return crypto.randomBytes(3).toString("hex").toUpperCase();
 }
 
+function recomputePlayerMana(player, now) {
+  const prevAt = player.lastManaRegenAt || now;
+  const resumeAt = player.manaRegenResumeAt || 0;
+  const effectiveStart = Math.max(prevAt, resumeAt);
+  if (now > effectiveStart && player.mana < player.maxMana && !player.isDead) {
+    const dtSec = (now - effectiveStart) / 1000;
+    player.mana = Math.min(player.maxMana, Number((player.mana + dtSec * MANA_REGEN_RATE).toFixed(2)));
+  }
+  player.lastManaRegenAt = now;
+  return player.mana;
+}
+
+function applyShieldMitigation(target, rawDmg, now) {
+  if (rawDmg <= 0) return { damage: 0, shielded: false };
+  if (target.shieldExpiresAt > now && target.shieldReduction > 0) {
+    const reduced = Math.max(1, Math.round(rawDmg * (1 - target.shieldReduction)));
+    return { damage: reduced, shielded: true };
+  }
+  return { damage: rawDmg, shielded: false };
+}
+
+function getCooldownRemainingMap(player, now) {
+  const out = {};
+  for (const id of VALID_SPELL_IDS) {
+    const readyAt = (player.spellCooldowns && player.spellCooldowns[id]) || 0;
+    out[id] = Math.max(0, readyAt - now);
+  }
+  return out;
+}
+
 function serializePlayer(p) {
+  const now = Date.now();
   return {
     id: p.id,
     userId: p.userId,
@@ -132,12 +171,17 @@ function serializePlayer(p) {
     pitch: p.pitch,
     health: p.health,
     maxHealth: p.maxHealth,
+    mana: Math.round(p.mana),
+    maxMana: p.maxMana,
     isDead: p.isDead,
     weapon: p.weapon,
     weaponLevel: p.weaponLevel,
+    spellLevels: p.spellLevels,
     mount: p.mount,
     ownership: p.ownership,
     survivalLevel: p.survivalLevel,
+    shieldActive: p.shieldExpiresAt > now,
+    frozenActive: p.frozenUntil > now,
     mountSpeed: p.mountSpeed,
     isFlying: p.isFlying,
     isGrounded: p.isGrounded,
@@ -223,7 +267,12 @@ export function createMultiplayerController(io, {
       legacySpells: [...(prevOwn.spells || []), ...(prevStory.unlockedSpells || [])],
       legacyVehicles: [...(prevOwn.vehicles || []), ...(prevStory.unlockedMounts || [])]
     });
-    return { ownership, survivalLevel };
+    const rawSpellLvls = (savedDoc && savedDoc.spells && savedDoc.spells.levels) || {};
+    const spellLevels = {};
+    for (const sId of VALID_SPELL_IDS) {
+      spellLevels[sId] = Math.max(1, Math.min(4, Math.floor(Number(rawSpellLvls[sId]) || 1)));
+    }
+    return { ownership, survivalLevel, spellLevels };
   }
 
   // Require authenticated login session at Socket.IO handshake
@@ -277,6 +326,11 @@ export function createMultiplayerController(io, {
     const now = Date.now();
     const owned = (ownedCtx && ownedCtx.ownership) || resolveOwnedCatalogItems({ mode: "survival", survivalLevel: 1 });
     const survivalLevel = (ownedCtx && ownedCtx.survivalLevel) || 1;
+    const defaultSpellLevels = {};
+    for (const sId of VALID_SPELL_IDS) defaultSpellLevels[sId] = 1;
+    const spellLevels = (ownedCtx && ownedCtx.spellLevels) || defaultSpellLevels;
+    const spellCooldowns = {};
+    for (const sId of VALID_SPELL_IDS) spellCooldowns[sId] = 0;
     const reqWeapon = VALID_WEAPONS.has(initial.weapon) && owned.weapons.includes(initial.weapon)
       ? initial.weapon
       : (owned.weapons[0] || "sword");
@@ -296,9 +350,20 @@ export function createMultiplayerController(io, {
       pitch: clampNum(initial.pitch, -2, 2, 0),
       health: MAX_HEALTH,
       maxHealth: MAX_HEALTH,
+      mana: MAX_MANA,
+      maxMana: MAX_MANA,
+      lastManaRegenAt: now,
+      manaRegenResumeAt: 0,
       isDead: false,
       weapon: reqWeapon,
       weaponLevel: 1, // Server-authoritative; cannot be spoofed via client state
+      spellLevels,
+      spellCooldowns,
+      recentFireballs: [],
+      shieldExpiresAt: 0,
+      shieldReduction: 0,
+      frozenUntil: 0,
+      windDashExpiresAt: 0,
       mount: reqMount,
       ownership: owned,
       survivalLevel,
@@ -509,8 +574,9 @@ export function createMultiplayerController(io, {
       const nextY = clampNum(data.y, -25, 160, player.y);
       const nextZ = clampNum(data.z, -WORLD_LIMIT, WORLD_LIMIT, player.z);
 
-      // Speed/teleport guard unless triggered via valid fast-travel jump
-      const maxSpeed = MOUNT_MAX_SPEED[nextMount] || MOUNT_MAX_SPEED.foot;
+      // Speed/teleport guard unless triggered via valid fast-travel jump or active Wind Dash
+      const baseMaxSpeed = MOUNT_MAX_SPEED[nextMount] || MOUNT_MAX_SPEED.foot;
+      const maxSpeed = now <= player.windDashExpiresAt ? Math.max(baseMaxSpeed, 30) : baseMaxSpeed;
       const maxAllowedDist = maxSpeed * elapsedSec + 5.5;
       const movedXZ = Math.hypot(nextX - player.x, nextZ - player.z);
       const movedY = Math.abs(nextY - player.y);
@@ -616,6 +682,7 @@ export function createMultiplayerController(io, {
 
       let dodged = false;
       let blocked = false;
+      let shielded = false;
       if (now <= target.rollExpiresAt) {
         dodged = true;
         dmg = 0;
@@ -629,6 +696,11 @@ export function createMultiplayerController(io, {
           blocked = true;
           dmg = 0;
         }
+      }
+      if (!dodged && !blocked && dmg > 0) {
+        const wardRes = applyShieldMitigation(target, dmg, now);
+        dmg = wardRes.damage;
+        shielded = wardRes.shielded;
       }
 
       if (dmg > 0) {
@@ -647,6 +719,7 @@ export function createMultiplayerController(io, {
         damage: dmg,
         blocked,
         dodged,
+        shielded,
         isHeadshot: false,
         health: target.health,
         maxHealth: target.maxHealth,
@@ -717,6 +790,7 @@ export function createMultiplayerController(io, {
 
       let dodged = false;
       let blocked = false;
+      let shielded = false;
       if (now <= target.rollExpiresAt) {
         dodged = true;
         dmg = 0;
@@ -730,6 +804,11 @@ export function createMultiplayerController(io, {
           blocked = true;
           dmg = 0;
         }
+      }
+      if (!dodged && !blocked && dmg > 0) {
+        const wardRes = applyShieldMitigation(target, dmg, now);
+        dmg = wardRes.damage;
+        shielded = wardRes.shielded;
       }
 
       if (dmg > 0) {
@@ -745,6 +824,7 @@ export function createMultiplayerController(io, {
         damage: dmg,
         blocked,
         dodged,
+        shielded,
         isHeadshot,
         health: target.health,
         maxHealth: target.maxHealth,
@@ -790,6 +870,7 @@ export function createMultiplayerController(io, {
 
       let dodged = false;
       let blocked = false;
+      let shielded = false;
       if (now <= player.rollExpiresAt) {
         dodged = true;
         dmg = 0;
@@ -800,6 +881,11 @@ export function createMultiplayerController(io, {
           blocked = true;
           dmg = 0;
         }
+      }
+      if (!dodged && !blocked && dmg > 0) {
+        const wardRes = applyShieldMitigation(player, dmg, now);
+        dmg = wardRes.damage;
+        shielded = wardRes.shielded;
       }
 
       if (dmg > 0) {
@@ -814,6 +900,7 @@ export function createMultiplayerController(io, {
         damage: dmg,
         blocked,
         dodged,
+        shielded,
         isHeadshot: false,
         health: player.health,
         maxHealth: player.maxHealth,
@@ -850,6 +937,15 @@ export function createMultiplayerController(io, {
       if (type === "respawn") {
         player.isDead = false;
         player.health = MAX_HEALTH;
+        player.mana = MAX_MANA;
+        player.lastManaRegenAt = now;
+        player.manaRegenResumeAt = 0;
+        player.shieldExpiresAt = 0;
+        player.shieldReduction = 0;
+        player.frozenUntil = 0;
+        player.windDashExpiresAt = 0;
+        player.recentFireballs = [];
+        for (const sId of VALID_SPELL_IDS) player.spellCooldowns[sId] = 0;
         player.x = 0;
         player.y = 0;
         player.z = 0;
@@ -857,7 +953,9 @@ export function createMultiplayerController(io, {
         io.to(room.code).emit("player:respawned", {
           playerId: player.id,
           health: player.health,
-          maxHealth: player.maxHealth
+          maxHealth: player.maxHealth,
+          mana: player.mana,
+          maxMana: player.maxMana
         });
         io.to(room.code).emit("chat:message", makeChatPacket(
           "system",
@@ -927,6 +1025,290 @@ export function createMultiplayerController(io, {
         maxHealth: player.maxHealth,
         reason: type
       });
+    });
+
+    // Server-authoritative Magic Casting (ownership, mana, cooldown & spell damage)
+    socket.on("spell:cast", (data, ack) => {
+      const cb = typeof ack === "function" ? ack : () => {};
+      const ctx = getRoomAndPlayer(socket);
+      if (!ctx || !data || typeof data !== "object") {
+        return cb({ ok: false, error: "Not in an active room." });
+      }
+      const { room, player } = ctx;
+      if (player.isDead) {
+        return cb({ ok: false, error: "Cannot cast while defeated." });
+      }
+
+      const spellId = typeof data.spellId === "string" ? data.spellId : "";
+      if (!VALID_SPELLS.has(spellId)) {
+        return cb({ ok: false, reason: "invalid_spell", error: "Unknown spell." });
+      }
+      if (!player.ownership || !player.ownership.spells.includes(spellId)) {
+        return cb({ ok: false, reason: "not_owned", error: "Spell is not owned." });
+      }
+
+      const now = Date.now();
+      recomputePlayerMana(player, now);
+      const spellLvl = (player.spellLevels && player.spellLevels[spellId]) || 1;
+      const stats = getScaledSpellStats(spellId, spellLvl);
+      if (!stats) {
+        return cb({ ok: false, error: "Spell data unavailable." });
+      }
+
+      const readyAt = (player.spellCooldowns && player.spellCooldowns[spellId]) || 0;
+      if (now < readyAt) {
+        return cb({
+          ok: false,
+          reason: "cooldown",
+          remainingMs: readyAt - now,
+          mana: player.mana,
+          spellCooldowns: getCooldownRemainingMap(player, now),
+          error: `${SPELL_CATALOG[spellId].label} is on cooldown (${((readyAt - now) / 1000).toFixed(1)}s).`
+        });
+      }
+
+      if (player.mana < stats.manaCost) {
+        return cb({
+          ok: false,
+          reason: "no_mana",
+          mana: player.mana,
+          requiredMana: stats.manaCost,
+          spellCooldowns: getCooldownRemainingMap(player, now),
+          error: `Not enough Mana (${Math.floor(player.mana)}/${stats.manaCost}).`
+        });
+      }
+
+      player.mana = Math.max(0, Number((player.mana - stats.manaCost).toFixed(2)));
+      player.manaRegenResumeAt = now + MANA_REGEN_DELAY_MS;
+      player.lastManaRegenAt = now;
+      player.spellCooldowns[spellId] = now + stats.cooldownMs;
+
+      const ox = clampNum(data.ox, player.x - 4, player.x + 4, player.x);
+      const oy = clampNum(data.oy, player.y - 2, player.y + 5, player.y + 1.4);
+      const oz = clampNum(data.oz, player.z - 4, player.z + 4, player.z);
+      const dirX = clampNum(data.dirX, -1, 1, Math.sin(player.yaw));
+      const dirY = clampNum(data.dirY, -1, 1, 0);
+      const dirZ = clampNum(data.dirZ, -1, 1, Math.cos(player.yaw));
+      const maxRange = (stats.range || 38) + 6;
+      const sx = clampNum(data.sx, player.x - maxRange, player.x + maxRange, player.x);
+      const sy = clampNum(data.sy, -25, 160, player.y);
+      const sz = clampNum(data.sz, player.z - maxRange, player.z + maxRange, player.z);
+
+      let durationMs = 0;
+      const hitTargets = [];
+
+      function applySpellPvpHit(target, baseDmg, knockOriginX, knockOriginZ, extraFreezeMs) {
+        let dmg = baseDmg;
+        let dodged = false;
+        let shielded = false;
+        if (now <= target.rollExpiresAt) {
+          dodged = true;
+          dmg = 0;
+        } else {
+          const wardRes = applyShieldMitigation(target, dmg, now);
+          dmg = wardRes.damage;
+          shielded = wardRes.shielded;
+        }
+        if (dmg > 0) {
+          target.health = Math.max(0, target.health - dmg);
+        }
+        if (extraFreezeMs > 0 && !dodged) {
+          target.frozenUntil = Math.max(target.frozenUntil || 0, now + extraFreezeMs);
+        }
+        const kdx = target.x - knockOriginX;
+        const kdz = target.z - knockOriginZ;
+        const klen = Math.hypot(kdx, kdz) || 1;
+        io.to(room.code).emit("player:damaged", {
+          targetId: target.id,
+          attackerId: player.id,
+          attackerName: player.username,
+          weapon: spellId,
+          damage: dmg,
+          blocked: false,
+          dodged,
+          shielded,
+          frozenMs: dodged ? 0 : (extraFreezeMs || 0),
+          isHeadshot: false,
+          health: target.health,
+          maxHealth: target.maxHealth,
+          knockX: Number((kdx / klen).toFixed(3)),
+          knockZ: Number((kdz / klen).toFixed(3))
+        });
+        hitTargets.push({ id: target.id, damage: dmg, dodged, shielded });
+        if (target.health <= 0 && !target.isDead) {
+          target.isDead = true;
+          io.to(room.code).emit("player:died", {
+            targetId: target.id,
+            targetName: target.username,
+            killerId: player.id,
+            killerName: player.username
+          });
+          io.to(room.code).emit("chat:message", makeChatPacket(
+            "system",
+            "System",
+            `${player.username} defeated ${target.username} with ${SPELL_CATALOG[spellId].label}!`,
+            true
+          ));
+        }
+      }
+
+      if (spellId === "fireball") {
+        player.recentFireballs = player.recentFireballs.filter((f) => now <= f.expiresAt);
+        if (player.recentFireballs.length < 6) {
+          player.recentFireballs.push({
+            castAt: now,
+            expiresAt: now + FIREBALL_TTL_MS,
+            damage: stats.pvpDamage,
+            radius: stats.radius
+          });
+        }
+      } else if (spellId === "freeze") {
+        const freezeMs = Math.round((stats.freezeDuration || 3.5) * 1000);
+        for (const target of room.players.values()) {
+          if (target.id === player.id || target.isDead) continue;
+          const distXZ = Math.hypot(target.x - player.x, target.z - player.z);
+          if (distXZ <= (stats.radius || 6.2) + 1.5 && Math.abs(target.y - player.y) <= 5.0) {
+            applySpellPvpHit(target, stats.pvpDamage, player.x, player.z, freezeMs);
+          }
+        }
+      } else if (spellId === "lightning") {
+        for (const target of room.players.values()) {
+          if (target.id === player.id || target.isDead) continue;
+          const distXZ = Math.hypot(target.x - sx, target.z - sz);
+          if (distXZ <= (stats.radius || 3.8) + 1.4 && Math.abs(target.y - sy) <= 7.5) {
+            applySpellPvpHit(target, stats.pvpDamage, sx, sz, 0);
+          }
+        }
+      } else if (spellId === "heal") {
+        player.health = Math.min(MAX_HEALTH, player.health + (stats.healAmount || 38));
+        io.to(room.code).emit("player:health", {
+          playerId: player.id,
+          health: player.health,
+          maxHealth: player.maxHealth,
+          reason: "spell_heal"
+        });
+      } else if (spellId === "shield") {
+        durationMs = Math.round((stats.duration || 5.5) * 1000);
+        player.shieldExpiresAt = now + durationMs;
+        player.shieldReduction = Math.min(0.82, stats.damageReduction || 0.6);
+      } else if (spellId === "dash") {
+        durationMs = Math.round((stats.duration || 0.36) * 1000);
+        if (player.mount === "foot") {
+          player.windDashExpiresAt = now + durationMs + 350;
+          player.rollExpiresAt = Math.max(player.rollExpiresAt, now + durationMs + 250);
+        }
+      }
+
+      socket.to(room.code).emit("spell:cast", {
+        senderId: player.id,
+        username: player.username,
+        spellId,
+        ox, oy, oz,
+        dirX, dirY, dirZ,
+        sx, sy, sz,
+        speed: stats.speed || 28,
+        radius: stats.radius || 3.4,
+        durationMs
+      });
+
+      return cb({
+        ok: true,
+        spellId,
+        mana: player.mana,
+        maxMana: player.maxMana,
+        cooldownMs: stats.cooldownMs,
+        durationMs,
+        health: player.health,
+        hits: hitTargets
+      });
+    });
+
+    // Server-authoritative Fireball splash impact check
+    socket.on("spell:impact", (data, ack) => {
+      const cb = typeof ack === "function" ? ack : () => {};
+      const ctx = getRoomAndPlayer(socket);
+      if (!ctx || !data || typeof data !== "object") return cb({ ok: false });
+      const { room, player: attacker } = ctx;
+      if (attacker.isDead) return cb({ ok: false });
+
+      const spellId = data.spellId === "fireball" ? "fireball" : "";
+      if (!spellId) return cb({ ok: false });
+
+      const now = Date.now();
+      attacker.recentFireballs = attacker.recentFireballs.filter((f) => now <= f.expiresAt);
+      const fb = attacker.recentFireballs.shift();
+      if (!fb) {
+        return cb({ ok: false, reason: "no_projectile" });
+      }
+
+      const ix = clampNum(data.ix, attacker.x - 65, attacker.x + 65, attacker.x);
+      const iy = clampNum(data.iy, -25, 160, attacker.y);
+      const iz = clampNum(data.iz, attacker.z - 65, attacker.z + 65, attacker.z);
+
+      const hits = [];
+      for (const target of room.players.values()) {
+        if (target.id === attacker.id || target.isDead) continue;
+        const distXZ = Math.hypot(target.x - ix, target.z - iz);
+        if (distXZ <= fb.radius + 1.5 && Math.abs(target.y - iy) <= 5.5) {
+          let dmg = fb.damage;
+          let dodged = false;
+          let shielded = false;
+          if (now <= target.rollExpiresAt) {
+            dodged = true;
+            dmg = 0;
+          } else {
+            const wardRes = applyShieldMitigation(target, dmg, now);
+            dmg = wardRes.damage;
+            shielded = wardRes.shielded;
+          }
+          if (dmg > 0) {
+            target.health = Math.max(0, target.health - dmg);
+          }
+          const kdx = target.x - ix;
+          const kdz = target.z - iz;
+          const klen = Math.hypot(kdx, kdz) || 1;
+          io.to(room.code).emit("player:damaged", {
+            targetId: target.id,
+            attackerId: attacker.id,
+            attackerName: attacker.username,
+            weapon: "fireball",
+            damage: dmg,
+            blocked: false,
+            dodged,
+            shielded,
+            isHeadshot: false,
+            health: target.health,
+            maxHealth: target.maxHealth,
+            knockX: Number((kdx / klen).toFixed(3)),
+            knockZ: Number((kdz / klen).toFixed(3))
+          });
+          hits.push({ id: target.id, damage: dmg, dodged, shielded });
+          if (target.health <= 0 && !target.isDead) {
+            target.isDead = true;
+            io.to(room.code).emit("player:died", {
+              targetId: target.id,
+              targetName: target.username,
+              killerId: attacker.id,
+              killerName: attacker.username
+            });
+            io.to(room.code).emit("chat:message", makeChatPacket(
+              "system",
+              "System",
+              `${attacker.username} felled ${target.username} with Fireball!`,
+              true
+            ));
+          }
+        }
+      }
+
+      socket.to(room.code).emit("spell:impact", {
+        senderId: attacker.id,
+        spellId: "fireball",
+        ix, iy, iz,
+        radius: fb.radius
+      });
+
+      return cb({ ok: true, hits });
     });
 
     socket.on("camp:built", (data) => {

@@ -76,9 +76,12 @@ export const CONFIG = {
 
   maxHealth: 100,
   maxStamina: 100,
+  maxMana: 100,
   sprintStaminaDrain: 22,   // per second while sprinting
   staminaRegenRate: 24,     // per second when recovering
   staminaRegenDelay: 0.7,   // seconds after stamina use before regen starts
+  manaRegenRate: 9.0,       // per second when recovering
+  manaRegenDelay: 0.9,      // seconds after casting before mana regen starts
 
   cameraDefaultDist: 7.5,
   cameraMinDist: 3.5,

@@ -43,13 +43,29 @@ function sanitizeSaveDoc(doc) {
   story.unlockedSpells = ownership.spells.slice();
   story.unlockedMounts = ownership.vehicles.slice();
 
+  const rawSpells = plain.spells || {};
+  const rawSpellLvls = rawSpells.levels || {};
+  const spells = {
+    active: ownership.spells.includes(rawSpells.active) ? rawSpells.active : (ownership.spells[0] || "fireball"),
+    levels: {
+      fireball: Number(rawSpellLvls.fireball) || 1,
+      freeze: Number(rawSpellLvls.freeze) || 1,
+      lightning: Number(rawSpellLvls.lightning) || 1,
+      heal: Number(rawSpellLvls.heal) || 1,
+      shield: Number(rawSpellLvls.shield) || 1,
+      dash: Number(rawSpellLvls.dash) || 1
+    }
+  };
+
   return {
     mode,
     position: plain.position,
     health: plain.health,
     stamina: plain.stamina,
+    mana: typeof plain.mana === "number" ? plain.mana : 100,
     inventory: plain.inventory,
     weapons: plain.weapons,
+    spells,
     rides: plain.rides,
     quests: plain.quests,
     world: plain.world,

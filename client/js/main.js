@@ -7,6 +7,7 @@ import { createSceneAndRenderer, createSkyAndLighting, createTerrain, createObst
 import { createExpandedWorld } from "./worldExtras.js";
 import { createWildlifePool, updateWildlife, updateWaystones, setupFastTravelUI } from "./wildlife.js";
 import { createCharacter, updateArrows, updateThrownSpear, updateCamera, updatePlayer, updateWeaponVisualGlow } from "./player.js";
+import { updateMagic } from "./magic.js";
 import { initAmbientMotes, updateAmbientMotes, updateEffects } from "./effects.js";
 import { createEnemies, updateEnemies } from "./enemies.js";
 import { createHorse, createChariot, createBird, createFuelCrystals, updateHorse, updateChariotIdle, updateBirdIdle, updateFuelCrystals, getChariotDriverPosition, getBirdSeatPosition } from "./mounts.js";
@@ -96,6 +97,7 @@ function animate() {
   }
   updateArrows(dt);
   updateThrownSpear(dt);
+  updateMagic(dt);
   updateEffects(dt);
   updateWorldStreaming(false);
   updateSunShadow();

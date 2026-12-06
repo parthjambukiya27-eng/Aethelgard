@@ -126,6 +126,44 @@ export const SoundFX = (function () {
       playTone(95, 32, 0.45, "sawtooth", 0.22);
       playNoise(280, 0.8, 0.38, 0.2);
     },
+    spellFireball: function () {
+      playNoise(680, 0.9, 0.28, 0.16);
+      playTone(210, 420, 0.22, "sawtooth", 0.09);
+    },
+    spellFireballImpact: function () {
+      playTone(130, 38, 0.36, "sawtooth", 0.2);
+      playNoise(360, 0.7, 0.34, 0.22);
+    },
+    spellFreeze: function () {
+      playNoise(2400, 2.2, 0.32, 0.14);
+      playTone(880, 1320, 0.25, "sine", 0.11);
+      playTone(1180, 740, 0.28, "triangle", 0.08, 0.05);
+    },
+    spellLightning: function () {
+      playNoise(2600, 0.6, 0.26, 0.24);
+      playTone(920, 95, 0.24, "sawtooth", 0.16);
+      playNoise(420, 0.8, 0.38, 0.18, 0.06);
+    },
+    spellHeal: function () {
+      playTone(523.25, 659.25, 0.22, "sine", 0.11, 0);
+      playTone(659.25, 783.99, 0.24, "sine", 0.11, 0.08);
+      playTone(783.99, 1046.5, 0.32, "triangle", 0.1, 0.16);
+    },
+    spellShield: function () {
+      playTone(340, 510, 0.28, "triangle", 0.12);
+      playTone(680, 860, 0.26, "sine", 0.09, 0.04);
+    },
+    spellShieldBlock: function () {
+      playTone(760, 1140, 0.18, "sine", 0.12);
+      playTone(540, 420, 0.16, "triangle", 0.08);
+    },
+    spellDash: function () {
+      playNoise(1500, 1.3, 0.22, 0.18);
+      playTone(320, 720, 0.18, "sine", 0.09);
+    },
+    spellFail: function () {
+      playTone(210, 145, 0.12, "triangle", 0.08);
+    },
     victory: function () {
       playTone(392, 392, 0.2, "triangle", 0.12, 0);
       playTone(523.25, 523.25, 0.2, "triangle", 0.12, 0.14);

@@ -7,9 +7,11 @@ import { SoundFX } from "./audio.js";
 import { showCombatToast } from "./effects.js";
 import { getTerrainHeight, getRegionWeights, getRegionAt, getRiverInfo, advanceTimeOfDay, smoothstep, isNightTime } from "./world.js";
 import { setActiveWeapon, tryJump, tryDodgeRoll, handlePrimaryAttack, handleSecondaryAttack, tryAttack, tryThrowSpear, isModalOpen, restartGame, getWeaponStatsSummary } from "./player.js";
+import { setActiveSpell, cycleActiveSpell, tryCastSpell, getSpellStatsSummary } from "./magic.js";
 import { whistleForHorse, tryMountOrDismount, getChariotDriverPosition } from "./mounts.js";
 import { getNearestVillager, tryTalkToNearestVillager, closeDialogue, handleDialoguePrimaryOrClose, toggleInventoryModal, saveGameToCloud, loadGameFromCloud, togglePauseMenu } from "./worldLife.js";
-import { isWeaponUnlocked, advanceCutscene, closeCutscene, toggleSurvivalModal, eatSurvivalRation } from "./modes.js";
+import { isWeaponUnlocked, isSpellUnlocked, advanceCutscene, closeCutscene, toggleSurvivalModal, eatSurvivalRation } from "./modes.js";
+import { VALID_SPELL_IDS } from "./catalog.js";
 import { toggleFastTravelModal } from "./wildlife.js";
 
 export const hudRefs = {
@@ -18,11 +20,27 @@ export const hudRefs = {
   staminaFill: document.getElementById("stamina-fill"),
   staminaValue: document.getElementById("stamina-value"),
   staminaTrack: document.getElementById("stamina-track"),
+  manaFill: document.getElementById("mana-fill"),
+  manaValue: document.getElementById("mana-value"),
+  manaTrack: document.getElementById("mana-track"),
   slotSword: document.getElementById("slot-sword"),
   slotBow: document.getElementById("slot-bow"),
   slotSpear: document.getElementById("slot-spear"),
   slotDual: document.getElementById("slot-dualswords"),
   weaponStats: document.getElementById("weapon-stats"),
+  spellStats: document.getElementById("spell-stats"),
+  spellSlotFireball: document.getElementById("spell-slot-fireball"),
+  spellSlotFreeze: document.getElementById("spell-slot-freeze"),
+  spellSlotLightning: document.getElementById("spell-slot-lightning"),
+  spellSlotHeal: document.getElementById("spell-slot-heal"),
+  spellSlotShield: document.getElementById("spell-slot-shield"),
+  spellSlotDash: document.getElementById("spell-slot-dash"),
+  spellCdFireball: document.getElementById("spell-cd-fireball"),
+  spellCdFreeze: document.getElementById("spell-cd-freeze"),
+  spellCdLightning: document.getElementById("spell-cd-lightning"),
+  spellCdHeal: document.getElementById("spell-cd-heal"),
+  spellCdShield: document.getElementById("spell-cd-shield"),
+  spellCdDash: document.getElementById("spell-cd-dash"),
   arrowRow: document.getElementById("arrow-row"),
   ammoLabel: document.getElementById("ammo-label"),
   arrowValue: document.getElementById("arrow-value"),
@@ -54,6 +72,7 @@ export const hudRefs = {
   invSaveStatus: document.getElementById("inv-save-status"),
   invMaterialsList: document.getElementById("inv-materials-list"),
   invUpgradesList: document.getElementById("inv-upgrades-list"),
+  invSpellUpgradesList: document.getElementById("inv-spell-upgrades-list"),
   invQuestsList: document.getElementById("inv-quests-list"),
   invQuestSummary: document.getElementById("inv-quest-summary"),
   invCloseBtn: document.getElementById("inv-close-btn"),
@@ -472,6 +491,41 @@ export function updateHUD() {
     hudRefs.staminaTrack.classList.toggle("low-flash", gameState.lowStaminaFlashTimer > 0);
   }
 
+  const manaPct = Math.max(0, Math.min(100, (gameState.mana / CONFIG.maxMana) * 100));
+  if (hudRefs.manaFill) hudRefs.manaFill.style.width = manaPct.toFixed(1) + "%";
+  if (hudRefs.manaValue) {
+    hudRefs.manaValue.textContent = Math.round(gameState.mana) + " / " + CONFIG.maxMana;
+  }
+  if (hudRefs.manaTrack) {
+    hudRefs.manaTrack.classList.toggle("low-flash", gameState.lowManaFlashTimer > 0);
+  }
+
+  const spellHudMap = {
+    fireball: [hudRefs.spellSlotFireball, hudRefs.spellCdFireball],
+    freeze: [hudRefs.spellSlotFreeze, hudRefs.spellCdFreeze],
+    lightning: [hudRefs.spellSlotLightning, hudRefs.spellCdLightning],
+    heal: [hudRefs.spellSlotHeal, hudRefs.spellCdHeal],
+    shield: [hudRefs.spellSlotShield, hudRefs.spellCdShield],
+    dash: [hudRefs.spellSlotDash, hudRefs.spellCdDash]
+  };
+  for (let i = 0; i < VALID_SPELL_IDS.length; i++) {
+    const sId = VALID_SPELL_IDS[i];
+    const pair = spellHudMap[sId];
+    if (!pair || !pair[0]) continue;
+    const slotEl = pair[0];
+    const cdEl = pair[1];
+    const cdSec = (gameState.spellCooldowns && gameState.spellCooldowns[sId]) || 0;
+    slotEl.classList.toggle("active", gameState.activeSpell === sId);
+    slotEl.classList.toggle("locked", !isSpellUnlocked(sId));
+    slotEl.classList.toggle("on-cd", cdSec > 0.05);
+    if (cdEl) {
+      cdEl.textContent = cdSec > 0.05 ? (cdSec.toFixed(1) + "s") : "";
+    }
+  }
+  if (hudRefs.spellStats) {
+    hudRefs.spellStats.textContent = getSpellStatsSummary(gameState.activeSpell);
+  }
+
   if (hudRefs.slotSword) {
     hudRefs.slotSword.classList.toggle("active", gameState.weapon === "sword");
     hudRefs.slotSword.classList.toggle("locked", !isWeaponUnlocked("sword"));
@@ -756,6 +810,25 @@ export function setupInputAndCamera() {
     });
   }
 
+  const spellClickMap = {
+    fireball: hudRefs.spellSlotFireball,
+    freeze: hudRefs.spellSlotFreeze,
+    lightning: hudRefs.spellSlotLightning,
+    heal: hudRefs.spellSlotHeal,
+    shield: hudRefs.spellSlotShield,
+    dash: hudRefs.spellSlotDash
+  };
+  Object.entries(spellClickMap).forEach(function ([sId, el]) {
+    if (!el) return;
+    el.addEventListener("click", function (e) {
+      e.stopPropagation();
+      SoundFX.unlock();
+      if (gameState.screenMode === "playing" && !gameState.isDead) {
+        setActiveSpell(sId, false);
+      }
+    });
+  });
+
   window.addEventListener("keydown", function (e) {
     const tag = e.target && e.target.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA") {
@@ -879,6 +952,22 @@ export function setupInputAndCamera() {
       setActiveWeapon("spear");
     } else if (code === "Digit4") {
       setActiveWeapon("dualswords");
+    } else if (code === "Digit5") {
+      setActiveSpell("fireball", false);
+    } else if (code === "Digit6") {
+      setActiveSpell("freeze", false);
+    } else if (code === "Digit7") {
+      setActiveSpell("lightning", false);
+    } else if (code === "Digit8") {
+      setActiveSpell("heal", false);
+    } else if (code === "Digit9") {
+      setActiveSpell("shield", false);
+    } else if (code === "Digit0") {
+      setActiveSpell("dash", false);
+    } else if (code === "KeyZ") {
+      cycleActiveSpell(1);
+    } else if (code === "KeyX") {
+      tryCastSpell();
     } else if (code === "Space") {
       e.preventDefault();
       tryJump();
