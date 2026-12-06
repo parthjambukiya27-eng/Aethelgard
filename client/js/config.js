@@ -4,8 +4,8 @@
 import { WEAPON_CATALOG, VEHICLE_CATALOG, CATALOG_UPGRADE_RECIPES } from "./catalog.js";
 
 export const CONFIG = {
-  worldHalfSize: 600,
-  playableRadius: 560,
+  worldHalfSize: 780,
+  playableRadius: 735,
   terrainSegments: 16,
   chunkSize: 60,
   chunkLoadRadius: 185,
@@ -192,7 +192,8 @@ export const WORLD_REGIONS = [
   { id: "suntemple", name: "Sun Temple", short: "SUN TMPL", x: 255, z: 195, radius: 50, color: "#ffe066" },
   { id: "moontemple", name: "Moonlight Temple", short: "MOON TMPL", x: -255, z: -210, radius: 52, color: "#80e8ff" },
   { id: "skytemple", name: "Skywatch Temple", short: "SKY TMPL", x: 265, z: -255, radius: 52, color: "#e8f2ff" },
-  { id: "crystalgrotto", name: "Crystal Grotto Cave", short: "CAVE", x: -195, z: -175, radius: 36, color: "#55f7ff" }
+  { id: "crystalgrotto", name: "Crystal Grotto Cave", short: "CAVE", x: -195, z: -175, radius: 36, color: "#55f7ff" },
+  { id: "snowmountains", name: "Snowcrest Highlands", short: "SNOW PKS", x: 380, z: -450, radius: 135, color: "#eef7ff" }
 ];
 
 export const WORLD_ROADS = [
@@ -205,6 +206,7 @@ export const WORLD_ROADS = [
   [-95, 85, -255, 165],       // Sunlit Village -> Highwatch Town
   [-105, -85, -255, -210],    // Whispering Forest -> Moonlight Temple
   [120, -105, 265, -255],     // Frostpeak -> Skywatch Temple
+  [265, -255, 380, -450],     // Skywatch Temple -> Snowcrest Highlands
   [0, -135, 120, -105]        // Fortified City -> Frostpeak Foothills
 ];
 
@@ -220,7 +222,8 @@ export const FAST_TRAVEL_WAYSTONES = [
   { id: "suntemple", name: "Grand Sun Temple", area: "Outer Southeast", x: 242, z: 185 },
   { id: "moontemple", name: "Moonlight Temple", area: "Deep Northwest", x: -245, z: -200 },
   { id: "skytemple", name: "Skywatch Temple", area: "Outer Northeast", x: 254, z: -242 },
-  { id: "crystalgrotto", name: "Crystal Grotto Cave", area: "Cavern Entrance", x: -186, z: -165 }
+  { id: "crystalgrotto", name: "Crystal Grotto Cave", area: "Cavern Entrance", x: -186, z: -165 },
+  { id: "snowmountains", name: "Snowcrest Monastery", area: "High Snow Mountains", x: 368, z: -420 }
 ];
 
 // Per-weapon combat attributes sourced directly from catalog.js

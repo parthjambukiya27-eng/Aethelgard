@@ -396,7 +396,7 @@ function setupWildernessStreaming() {
       const wy = getTerrainHeight(wx, wz);
       const w = getRegionWeights(wx, wz);
       const isDesertArea = w.desert > 0.35 || (wx > 70 && wz > 50 && wy < 5.5);
-      const isAlpine = wy > 11.5 || w.mountains > 0.3;
+      const isAlpine = wy > 11.5 || w.mountains > 0.3 || w.snowMountains > 0.25;
 
       if (isDesertArea) {
         if (kindRoll < 0.55) {
@@ -424,9 +424,22 @@ function setupWildernessStreaming() {
           ctx.addCylCol(wx, wz, rad * 0.9, wy - 0.3, wy + rad);
         }
       } else if (isAlpine) {
-        if (kindRoll < 0.45) {
+        if (w.snowMountains > 0.45 && kindRoll < 0.26) {
+          // Jagged Glacier Ice Spire
+          const spireH = 3.2 + kindRoll * 8.0;
+          const sg = acquirePooledGroup();
+          sg.position.set(wx, wy - 0.3, wz);
+          sg.rotation.y = kindRoll * 12;
+          const spire = acquirePooledMesh("cone4", "glacierIce", true, true);
+          spire.position.y = spireH * 0.45;
+          spire.rotation.z = (kindRoll - 0.13) * 0.45;
+          spire.scale.set(1.3, spireH, 1.3);
+          sg.add(spire);
+          ctx.addObj(sg);
+          ctx.addCylCol(wx, wz, 0.95, wy - 0.3, wy + spireH * 0.9);
+        } else if (kindRoll < 0.48) {
           const rad = 1.4 + kindRoll * 2.6;
-          const rock = acquirePooledMesh("rock", "slate", true, true);
+          const rock = acquirePooledMesh("rock", w.snowMountains > 0.35 ? "slate" : "slate", true, true);
           rock.position.set(wx, wy + rad * 0.45, wz);
           rock.scale.set(rad, rad * 0.9, rad);
           ctx.addObj(rock);
@@ -440,7 +453,7 @@ function setupWildernessStreaming() {
           tr.position.y = 1.5 * sc;
           tr.scale.set(0.55 * sc, 3.0 * sc, 0.55 * sc);
           tg.add(tr);
-          const c1 = acquirePooledMesh("cone", "leaf", true, false);
+          const c1 = acquirePooledMesh("cone", w.snowMountains > 0.35 ? "snowPine" : "leaf", true, false);
           c1.position.y = 3.5 * sc;
           c1.scale.set(3.8 * sc, 2.4 * sc, 3.8 * sc);
           tg.add(c1);
@@ -496,6 +509,150 @@ function setupWildernessStreaming() {
         }
       }
     }
+  });
+}
+
+// Region 1 (High Snow Mountains): Terraced Cliff Monastery, Glacier Basin & Cairns
+function buildSnowCrestMonastery(x, z) {
+  registerChunkBuilder(x, z, function (ctx) {
+    const baseY = getTerrainHeight(x, z) - 0.3;
+    const g = acquirePooledGroup();
+    g.position.set(x, baseY, z);
+    g.rotation.y = -Math.PI * 0.25; // Face SW down mountain pass toward Skywatch Temple
+
+    // 2 stepped slate terraces + stone approach stairways
+    const tier1 = acquirePooledMesh("box", "slate", true, true);
+    tier1.position.y = 0.55;
+    tier1.scale.set(22, 1.1, 22);
+    g.add(tier1);
+
+    const tier2 = acquirePooledMesh("box", "darkStone", true, true);
+    tier2.position.y = 1.45;
+    tier2.scale.set(15, 0.8, 15);
+    g.add(tier2);
+
+    for (let st = 0; st < 4; st++) {
+      const step = acquirePooledMesh("box", "slate", true, true);
+      step.position.set(0, 0.3 + st * 0.35, 11.8 - st * 1.15);
+      step.scale.set(5.8, 0.5, 1.3);
+      g.add(step);
+    }
+
+    // Main highland sanctuary walls (ochre-crimson plaster band + white snow trim)
+    const lowerHall = acquirePooledMesh("box", "plaster", true, true);
+    lowerHall.position.set(0, 4.1, -1.0);
+    lowerHall.scale.set(10.6, 4.4, 9.6);
+    g.add(lowerHall);
+
+    const crimsonBand = acquirePooledMesh("box", "monasteryRed", true, true);
+    crimsonBand.position.set(0, 5.75, -1.0);
+    crimsonBand.scale.set(11.1, 1.1, 10.1);
+    g.add(crimsonBand);
+
+    // Tiered pyramidal gold-crested snow roof
+    const roof1 = acquirePooledMesh("cone4", "snow", true, false);
+    roof1.rotation.y = Math.PI / 4;
+    roof1.position.set(0, 7.6, -1.0);
+    roof1.scale.set(10.2, 2.8, 10.2);
+    g.add(roof1);
+
+    const roofFinial = acquirePooledMesh("octa", "goldTrim", false, false);
+    roofFinial.position.set(0, 9.5, -1.0);
+    roofFinial.scale.set(0.55, 1.0, 0.55);
+    g.add(roofFinial);
+
+    // Flanking stone prayer pillars & warm alpine lanterns
+    [-6.2, 6.2].forEach(function (px) {
+      const pillar = acquirePooledMesh("cyl12", "snow", true, true);
+      pillar.position.set(px, 3.6, 5.4);
+      pillar.scale.set(1.1, 3.6, 1.1);
+      g.add(pillar);
+
+      const lamp = acquirePooledMesh("box", "lantern", false, false);
+      lamp.position.set(px, 5.7, 5.4);
+      lamp.scale.set(0.45, 0.55, 0.45);
+      g.add(lamp);
+    });
+
+    const relicGem = acquirePooledMesh("octa", "glacierIce", false, false);
+    relicGem.position.set(0, 3.2, 5.0);
+    relicGem.scale.set(0.65, 1.05, 0.65);
+    g.add(relicGem);
+
+    ctx.addObj(g);
+    ctx.addBoxCol(x, z, 22, 22, baseY - 0.5, baseY + 1.1);
+    ctx.addBoxCol(x, z, 15, 15, baseY + 1.1, baseY + 1.85);
+    ctx.addBoxCol(x, z, 10.6, 9.6, baseY + 1.85, baseY + 6.4);
+  });
+}
+
+function buildPrayerCairn(x, z, yaw) {
+  registerChunkBuilder(x, z, function (ctx) {
+    const baseY = getTerrainHeight(x, z) - 0.15;
+    const g = acquirePooledGroup();
+    g.position.set(x, baseY, z);
+    g.rotation.y = yaw;
+
+    const base = acquirePooledMesh("box", "slate", true, true);
+    base.position.y = 0.45;
+    base.scale.set(2.4, 0.9, 2.4);
+    g.add(base);
+
+    const chorten = acquirePooledMesh("cyl4", "snow", true, true);
+    chorten.rotation.y = Math.PI / 4;
+    chorten.position.y = 1.75;
+    chorten.scale.set(1.1, 1.8, 1.1);
+    g.add(chorten);
+
+    const pole = acquirePooledMesh("cyl", "trunk", true, false);
+    pole.position.set(1.3, 2.2, 0);
+    pole.scale.set(0.14, 4.4, 0.14);
+    g.add(pole);
+
+    const flag = acquirePooledMesh("box", "monasteryRed", false, false);
+    flag.position.set(1.3, 3.6, 0.55);
+    flag.scale.set(0.08, 1.1, 1.05);
+    g.add(flag);
+
+    const crown = acquirePooledMesh("octa", "rune", false, false);
+    crown.position.y = 3.1;
+    crown.scale.set(0.32, 0.55, 0.32);
+    g.add(crown);
+
+    ctx.addObj(g);
+    ctx.addCylCol(x, z, 1.35, baseY, baseY + 3.2);
+  });
+}
+
+function buildGlacierBasin(x, z) {
+  registerChunkBuilder(x, z, function (ctx) {
+    const baseY = getTerrainHeight(x, z);
+    const g = acquirePooledGroup();
+    g.position.set(x, baseY, z);
+
+    const iceSheet = acquirePooledMesh("circle", "glacierIce", false, true);
+    iceSheet.rotation.x = -Math.PI / 2;
+    iceSheet.position.y = 0.16;
+    iceSheet.scale.setScalar(13.5);
+    g.add(iceSheet);
+
+    const spires = [
+      [-8.5, 2.4, -7.0, 4.6, 0.25],
+      [9.2, 2.6, -6.5, 5.2, -0.3],
+      [-10.2, 2.2, 5.5, 4.2, 0.18],
+      [8.0, 2.8, 7.2, 5.6, -0.22],
+      [0.5, 3.4, -10.8, 6.4, 0.08]
+    ];
+    spires.forEach(function (sp) {
+      const crystal = acquirePooledMesh("cone4", "glacierIce", true, true);
+      crystal.position.set(sp[0], sp[1], sp[2]);
+      crystal.rotation.z = sp[4];
+      crystal.scale.set(1.8, sp[3], 1.8);
+      g.add(crystal);
+      ctx.addCylCol(x + sp[0], z + sp[2], 1.3, baseY, baseY + sp[3]);
+    });
+
+    ctx.addObj(g);
   });
 }
 
@@ -579,6 +736,13 @@ export function createExpandedWorld() {
       }
     });
   });
+
+  // 8B. Region 1 Expansion: Snowcrest Highlands (High Snow Mountains)
+  buildSnowCrestMonastery(380, -450);
+  buildGlacierBasin(335, -478);
+  buildPrayerCairn(325, -360, 0.65);
+  buildPrayerCairn(350, -396, 0.65);
+  buildPrayerCairn(408, -482, -0.4);
 
   // 9. Procedural deterministic outer wilderness chunks (reuses pooled meshes/groups)
   setupWildernessStreaming();

@@ -246,12 +246,19 @@ export function initMinimapBackground() {
         g += (142 - g) * Math.min(1, w.city * 1.05);
         b += (130 - b) * Math.min(1, w.city * 1.05);
       }
-      if (w.mountains > 0.1 || h > 11) {
+      if (w.snowMountains > 0.04 || w.mountains > 0.1 || h > 11) {
         const rockT = smoothstep(5.5, 13.0, h);
-        const snowT = smoothstep(13.5, 21.5, h);
-        r = r + (116 - r) * rockT + (235 - r) * snowT;
-        g = g + (114 - g) * rockT + (242 - g) * snowT;
-        b = b + (118 - b) * rockT + (248 - b) * snowT;
+        const snowT = smoothstep(w.snowMountains > 0.2 ? 7.5 : 13.5, w.snowMountains > 0.2 ? 15.0 : 21.5, h);
+        r = r + (116 - r) * rockT + (235 - r) * Math.max(snowT, w.snowMountains * 0.72);
+        g = g + (114 - g) * rockT + (242 - g) * Math.max(snowT, w.snowMountains * 0.72);
+        b = b + (118 - b) * rockT + (248 - b) * Math.max(snowT, w.snowMountains * 0.72);
+        const iceD = Math.hypot(wx - 335, wz + 478);
+        if (iceD < 20) {
+          const it = 1 - smoothstep(8, 20, iceD);
+          r += (155 - r) * it;
+          g += (220 - g) * it;
+          b += (245 - b) * it;
+        }
       }
 
       if (rInfo.dist < 8.5 && rInfo.waterY > -50) {

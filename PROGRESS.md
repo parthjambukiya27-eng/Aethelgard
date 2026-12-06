@@ -268,6 +268,14 @@
   - Completing **Chapter 1 — Shadows Over Courtyard** (`2` Courtyard defeats) advances to Chapter 2, unlocks **Ancient Bow (`bow`)** + free low-level **Healing (`heal`)** (`+10 Arrows`, `+75 Gold`, `+1 Ore`), plays the chapter cutscene, and pops up `#item-tutorial-overlay` with stats, controls, tactical tip, and one-click **Equip & Try Now**.
 - **Queued Next (Chapter by Chapter)**: Build/polish Chapter 2 (**Timber & Steeds** -> `horse`), Chapter 3 (**Grotto Flame Guardian** -> `fireball`), Chapter 4 (`axe` + `freeze`), and subsequent chapters & bosses one at a time.
 
+### Frontier World Expansion (Region 1 of 7): Snowcrest Highlands (`snowmountains`)
+- **Expanded Outer Bounds (`client/js/config.js`, `client/js/world.js`, `server/utils/saveValidation.js`)**:
+  - Expanded kingdom map bounds from `1200×1200` (`worldHalfSize: 600`, `playableRadius: 560`) to **`1560×1560` (`worldHalfSize: 780`, `playableRadius: 735`)** across a `26×26` chunk grid (`chunkSize: 60`) while keeping active `chunkLoadRadius` (`185`) / `chunkUnloadRadius` (`245`) constant so FPS stays steady.
+- **Snowcrest Highlands (`(380, -450)`, `client/js/world.js`, `client/js/worldExtras.js`, `client/js/ui.js`)**:
+  - Added original Himalayan/Andean-inspired terraced **Snowcrest Cliff Monastery** (`buildSnowCrestMonastery`), alpine **Wind-Banner Prayer Cairns** (`buildPrayerCairn`), frozen **Glacier Ice Basin & Jagged Spires** (`buildGlacierBasin`), snow-covered pines, and procedural glacier spikes in `setupWildernessStreaming` — 100% chunk-loaded via pooled meshes/groups (`glacierIce`, `snowPine`, `monasteryRed`) and spatial chunk colliders.
+  - Added kingdom road `[265, -255, 380, -450]` from Skywatch Temple, Fast-Travel Waystone `#snowmountains`, and minimap snow/glacier terrain shading.
+- **Queued Regions (One at a time + FPS Check)**: Swamp, Volcano, Ocean, Islands, Underground Dungeons, Floating Sky Ruins.
+
 ## How to Run
 1. Install dependencies once: `npm install`
 2. Add your MongoDB Atlas connection string (`MONGODB_URI`) in `.env`

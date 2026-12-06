@@ -54,6 +54,7 @@ export function getRegionWeights(x, z) {
   const mountainW = 1 - smoothstep(36, 88, Math.hypot(x - 120, z + 105));
   const highwatchW = 1 - smoothstep(32, 68, Math.hypot(x + 255, z - 165));
   const riverfordW = 1 - smoothstep(26, 56, Math.hypot(x - 225, z - 20));
+  const snowMountainsW = 1 - smoothstep(72, 165, Math.hypot(x - 380, z + 450));
   return {
     village: villageW,
     forest: forestW,
@@ -61,7 +62,8 @@ export function getRegionWeights(x, z) {
     city: cityW,
     mountains: mountainW,
     highwatch: highwatchW,
-    riverford: riverfordW
+    riverford: riverfordW,
+    snowMountains: snowMountainsW
   };
 }
 
@@ -142,6 +144,20 @@ function getBaseTerrainHeight(x, z) {
   const skyTemplePad = 1 - smoothstep(16, 34, Math.hypot(x - 265, z + 255));
   h = h * (1 - skyTemplePad * 0.88) + 6.5 * skyTemplePad;
 
+  // High Snow Mountains massif at (380, -450): alpine ridges, glacier basin & terraced monastery pad
+  if (w.snowMountains > 0.005) {
+    const smDist = Math.hypot(x - 380, z + 450);
+    const alpineDome = (1 - smoothstep(42, 155, smDist)) * 18.5;
+    const glacierRim = Math.exp(-Math.pow((smDist - 88) / 28, 2)) *
+      (11.0 + Math.abs(Math.sin(x * 0.055 + z * 0.04)) * 7.5 + Math.abs(Math.cos(z * 0.065 - 0.3)) * 5.0);
+    const monPad = 1 - smoothstep(16, 34, smDist);
+    const iceBasin = 1 - smoothstep(10, 24, Math.hypot(x - 335, z + 478));
+    let smH = alpineDome + glacierRim * (1 - monPad * 0.92);
+    smH = smH * (1 - iceBasin * 0.65) + 12.2 * iceBasin;
+    smH = smH * (1 - monPad * 0.94) + 18.5 * monPad;
+    h = h * (1 - w.snowMountains * 0.92) + smH * (w.snowMountains * 0.92);
+  }
+
   const cavePads = Math.max(
     1 - smoothstep(10, 20, Math.hypot(x + 195, z + 175)),
     1 - smoothstep(10, 20, Math.hypot(x - 205, z + 180)),
@@ -156,8 +172,8 @@ function getBaseTerrainHeight(x, z) {
     h = h * (1 - roadFlat * 0.35) + Math.max(0.2, h) * (roadFlat * 0.35);
   }
 
-  // Raised perimeter valley ridge at outer 545..595 border
-  const perimeterRidge = smoothstep(545, 595, dist) * 18.0;
+  // Raised perimeter valley ridge at outer border
+  const perimeterRidge = smoothstep(CONFIG.playableRadius - 15, CONFIG.worldHalfSize - 5, dist) * 18.0;
   return h + perimeterRidge;
 }
 
@@ -546,6 +562,9 @@ export function getSharedAssets() {
       banner: new THREE.MeshLambertMaterial({ color: 0x9c2222 }),
       bannerBlue: new THREE.MeshLambertMaterial({ color: 0x2f6fa3 }),
       snow: new THREE.MeshLambertMaterial({ color: 0xedf4f8 }),
+      glacierIce: new THREE.MeshStandardMaterial({ color: 0x9ce2ff, emissive: 0x164a66, emissiveIntensity: 0.45, roughness: 0.2, metalness: 0.1 }),
+      snowPine: new THREE.MeshLambertMaterial({ color: 0xcfe3eb }),
+      monasteryRed: new THREE.MeshLambertMaterial({ color: 0x8f2c22 }),
       slate: new THREE.MeshLambertMaterial({ color: 0x676b73 }),
       terracotta: new THREE.MeshLambertMaterial({ color: 0xa84b36 }),
       caveRock: new THREE.MeshLambertMaterial({ color: 0x46484e }),
@@ -644,6 +663,7 @@ const _tcColors = {
   riverBank: new THREE.Color(0x8c8164),
   stoneColor: new THREE.Color(0x736d64),
   snowColor: new THREE.Color(0xeef4f8),
+  glacierIceColor: new THREE.Color(0x9bdcf5),
   tmp: new THREE.Color()
 };
 
@@ -708,9 +728,15 @@ function populateTerrainAndWaterTile(gx, gz) {
     const rockBlend = Math.min(1, Math.max(slopeRock, elevationRock));
     c.lerp(_tcColors.stoneColor, rockBlend);
 
-    if (w.mountains > 0.1 || wy > 13) {
-      const snowBlend = smoothstep(13.5, 21.5, wy) * smoothstep(0.55, 0.85, ny);
-      c.lerp(_tcColors.snowColor, Math.min(1, snowBlend));
+    if (w.snowMountains > 0.02 || w.mountains > 0.1 || wy > 13) {
+      const snowThreshold = w.snowMountains > 0.25 ? 7.0 : 13.5;
+      const snowTop = w.snowMountains > 0.25 ? 14.5 : 21.5;
+      const snowBlend = smoothstep(snowThreshold, snowTop, wy) * smoothstep(0.45, 0.85, ny);
+      c.lerp(_tcColors.snowColor, Math.min(1, Math.max(snowBlend, w.snowMountains * 0.72)));
+      const iceDist = Math.hypot(wx - 335, wz + 478);
+      if (iceDist < 22) {
+        c.lerp(_tcColors.glacierIceColor, (1 - smoothstep(10, 22, iceDist)) * 0.85);
+      }
     }
 
     col.setXYZ(i, c.r, c.g, c.b);
