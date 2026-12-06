@@ -241,6 +241,22 @@
   - Heavy iron maul (`client/js/player.js`) with two-handed braced **Crush** (`36 DMG`, `0.62s`) and **Seismic Slam** (`62 DMG`, `4.4` AoE 360° ground shockwave ring, rumble SFX, and multi-target knockback). Unlocks Story Ch.3 / Survival Lv.1; upgrades Lv. 1–4 in Journal & Forge (`[I]`).
 - **Queued Next (Part 2 — after testing)**: Dagger, Crossbow, Throwing Knives, Chakram, Whip, Magic Staff, and Fire/Ice/Poison Arrows.
 
+### Vehicles Expansion (Vehicle 1 of 6): Desert Dromedary Camel (`camel`)
+- **3D Model & Pacing Gait (`client/js/mounts.js`)**:
+  - Code-built sandy dromedary camel with single hump, curved neck, nomad crimson-gold saddle blanket, twin leather packs, and padded desert feet (`buildCamelModel`, `animateCamelParts` pacing gait + side sway). Spawns near Ancient Courtyard `(11.5, 7.5)` and appears on minimap (`#e6b868`).
+- **Mount, Dismount, Speed & Desert Handling (`[G]`)**:
+  - Press `G` to mount/dismount cleanly with obstacle & mount-to-mount collision (`resolveEntityCollisions`, `pushCircleOutOfObstacles`, `separateCharacters`).
+  - Uses weighted steering (`turnRate: 6.5`) and momentum acceleration, half Warhorse stamina drain (`5.5`/s), `8.8` jump speed, and **Desert Stride** (`+35%` speed boost inside Scorched Desert dunes; unlocks Story Ch.2 / Survival Lv.1). Persisted in MongoDB `rides.camel` and synced in Survival Multiplayer.
+
+### Vehicles Expansion (Vehicle 2 of 6): Armored War Elephant (`elephant`)
+- **3D Model & Howdah (`client/js/mounts.js`)**:
+  - Code-built heavy slate-grey War Elephant with broad flapping ears (`leftEar`/`rightEar`), articulated swinging trunk (`trunkPivot`), curved ivory tusks with gold bands, crimson-gold royal howdah platform (`y + 2.48`), and bronze-ankleted pillar legs (`buildElephantModel`, `animateElephantParts`). Spawns near West Courtyard `(-11.5, 12.5)` and appears on minimap (`#8ca0b8`).
+- **Mount, Dismount, Trample & Earth Stomp (`[G]` / `[Shift]` / `[Space]`)**:
+  - Press `G` to mount/dismount with heavy collision radius (`1.42`), wide momentum steering (`turnRate: 2.2`, `walkSpeed: 5.6`), and `Shift` **Trample Charge** (`11.8` top speed, `48` impact damage on enemies, `14.0`/s stamina drain).
+  - Press `Space` while mounted to unleash **Earth Stomp** (`52` AoE damage, `5.0` radius, `2.4s` cooldown, `22` stamina, seismic ring + slam SFX).
+  - Elevated howdah melee reach (`+0.55`) & vertical attack tolerance (`3.8`), catalog camera boost (`+4.4` dist / `+1.45` height), unlocks Story Ch.3 / Survival Lv.1, persisted in `rides.elephant`, and synced/validated in Survival Multiplayer.
+- **Queued Next (one at a time after testing War Elephant)**: Boat (with navigable Rivers & Lake), Ox Cart, Giant Eagle, and Flying Carpet.
+
 ## How to Run
 1. Install dependencies once: `npm install`
 2. Add your MongoDB Atlas connection string (`MONGODB_URI`) in `.env`

@@ -1044,7 +1044,7 @@ export function renderInventoryModal() {
 function buildCloudSavePayload(reason) {
   const activeRide = gameState.isOnBird
     ? "bird"
-    : (gameState.isInChariot ? "chariot" : (gameState.isMounted ? "horse" : "foot"));
+    : (gameState.isInChariot ? "chariot" : (gameState.isOnElephant ? "elephant" : (gameState.isOnCamel ? "camel" : (gameState.isMounted ? "horse" : "foot"))));
 
   function pointOf(group) {
     if (!group) return null;
@@ -1081,6 +1081,8 @@ function buildCloudSavePayload(reason) {
       active: activeRide,
       birdFuel: gameState.birdFuel,
       horse: pointOf(refs.horseGroup),
+      camel: pointOf(refs.camelGroup),
+      elephant: pointOf(refs.elephantGroup),
       chariot: pointOf(refs.chariotGroup),
       bird: pointOf(refs.birdGroup)
     },
@@ -1411,9 +1413,13 @@ export async function loadGameFromCloud(requestedMode, isStartup) {
 
     gameState.birdFuel = typeof rides.birdFuel === "number" ? rides.birdFuel : CONFIG.birdMaxFuel;
     gameState.isMounted = rides.active === "horse";
+    gameState.isOnCamel = rides.active === "camel";
+    gameState.isOnElephant = rides.active === "elephant";
     gameState.isInChariot = rides.active === "chariot";
     gameState.isOnBird = rides.active === "bird";
     gameState.mountBlend = gameState.isMounted ? 1 : 0;
+    gameState.camelBlend = gameState.isOnCamel ? 1 : 0;
+    gameState.elephantBlend = gameState.isOnElephant ? 1 : 0;
     gameState.chariotBlend = gameState.isInChariot ? 1 : 0;
     gameState.birdBlend = gameState.isOnBird ? 1 : 0;
 
@@ -1421,6 +1427,18 @@ export async function loadGameFromCloud(requestedMode, isStartup) {
       refs.horseGroup.position.set(rides.horse.x, rides.horse.y, rides.horse.z);
       refs.horseGroup.rotation.y = rides.horse.yaw || 0;
       refs.horseGroup.visible = true;
+    }
+    if (rides.camel && refs.camelGroup) {
+      refs.camelGroup.position.set(rides.camel.x, rides.camel.y, rides.camel.z);
+      refs.camelGroup.rotation.y = rides.camel.yaw || 0;
+      refs.camelGroup.visible = true;
+      if (refs.camelState) refs.camelState.speed = 0;
+    }
+    if (rides.elephant && refs.elephantGroup) {
+      refs.elephantGroup.position.set(rides.elephant.x, rides.elephant.y, rides.elephant.z);
+      refs.elephantGroup.rotation.y = rides.elephant.yaw || 0;
+      refs.elephantGroup.visible = true;
+      if (refs.elephantState) refs.elephantState.speed = 0;
     }
     if (rides.chariot && refs.chariotGroup) {
       refs.chariotGroup.position.set(rides.chariot.x, rides.chariot.y, rides.chariot.z);

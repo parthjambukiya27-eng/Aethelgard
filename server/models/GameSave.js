@@ -122,6 +122,7 @@ const gameSaveSchema = new mongoose.Schema(
       birdFuel: { type: Number, default: 100, min: 0, max: 100 },
       horse: { type: pointSchema, default: null },
       camel: { type: pointSchema, default: null },
+      elephant: { type: pointSchema, default: null },
       chariot: { type: pointSchema, default: null },
       bird: { type: pointSchema, default: null }
     },

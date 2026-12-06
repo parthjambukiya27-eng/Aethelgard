@@ -23,9 +23,13 @@ import {
 } from "./magic.js";
 import {
   buildHorseModel,
+  buildCamelModel,
+  buildElephantModel,
   buildChariotModel,
   buildBirdModel,
   animateHorseParts,
+  animateCamelParts,
+  animateElephantParts,
   animateChariotParts,
   animateBirdParts
 } from "./mounts.js";
@@ -84,6 +88,8 @@ export function isMultiplayerActive() {
 function getLocalMountKind() {
   if (gameState.isOnBird) return "bird";
   if (gameState.isInChariot) return "chariot";
+  if (gameState.isOnElephant) return "elephant";
+  if (gameState.isOnCamel) return "camel";
   if (gameState.isMounted) return "horse";
   return "foot";
 }
@@ -91,6 +97,8 @@ function getLocalMountKind() {
 function getLocalMountSpeed() {
   if (gameState.isInChariot && refs.chariotState) return Math.abs(refs.chariotState.speed || 0);
   if (gameState.isOnBird && refs.birdState) return Math.abs(refs.birdState.forwardSpeed || 0);
+  if (gameState.isOnElephant && refs.elephantState) return Math.abs(refs.elephantState.speed || 0);
+  if (gameState.isOnCamel && refs.camelState) return Math.abs(refs.camelState.speed || 0);
   if (gameState.isMounted) return gameState.isGalloping ? CONFIG.horseGallopSpeed : (gameState.actionLabel === "RIDING" ? CONFIG.horseWalkSpeed : 0);
   return 0;
 }
@@ -175,6 +183,10 @@ function spawnRemoteActor(data) {
     hero: hero,
     horse: null,
     horseState: { isGrounded: true, animTime: 0 },
+    camel: null,
+    camelState: { isGrounded: true, animTime: 0 },
+    elephant: null,
+    elephantState: { animTime: 0, stompTimer: 0 },
     chariot: null,
     chariotState: { speed: 0, animTime: 0 },
     bird: null,
@@ -214,6 +226,8 @@ function removeRemoteActor(id) {
   const groups = [
     actor.hero && actor.hero.group,
     actor.horse && actor.horse.group,
+    actor.camel && actor.camel.group,
+    actor.elephant && actor.elephant.group,
     actor.chariot && actor.chariot.group,
     actor.bird && actor.bird.group
   ];
@@ -595,6 +609,8 @@ function attachSocketListeners(socket) {
     }
     if (data.mount === "foot") {
       gameState.isMounted = false;
+      gameState.isOnCamel = false;
+      gameState.isOnElephant = false;
       gameState.isInChariot = false;
       gameState.isOnBird = false;
     }
@@ -1081,6 +1097,16 @@ function animateRemoteActor(actor, dt, moveSpeed) {
     p.rightLeg.rotation.set(0, 0, 0.08);
     visual.rotation.x = 0.04;
     p.capePivot.rotation.x = actor.mountSpeed > 12 ? 0.62 : 0.18;
+  } else if (actor.mount === "elephant") {
+    p.leftLeg.rotation.set(-0.48, 0, -0.44);
+    p.rightLeg.rotation.set(-0.48, 0, 0.44);
+    visual.rotation.x = actor.mountSpeed > 8.2 ? 0.08 : 0.02;
+    p.capePivot.rotation.x = actor.mountSpeed > 8.2 ? 0.45 : 0.14;
+  } else if (actor.mount === "camel") {
+    p.leftLeg.rotation.set(-0.56, 0, -0.36);
+    p.rightLeg.rotation.set(-0.56, 0, 0.36);
+    visual.rotation.x = actor.mountSpeed > 11.5 ? 0.1 : 0.02;
+    p.capePivot.rotation.x = actor.mountSpeed > 11.5 ? 0.52 : 0.18;
   } else if (actor.mount === "horse") {
     p.leftLeg.rotation.set(-0.62, 0, -0.34);
     p.rightLeg.rotation.set(-0.62, 0, 0.34);
@@ -1162,6 +1188,12 @@ function updateRemoteMountVisuals(actor, dt) {
   if (actor.mount === "horse" && !actor.horse && refs.scene) {
     actor.horse = buildHorseModel();
     refs.scene.add(actor.horse.group);
+  } else if (actor.mount === "camel" && !actor.camel && refs.scene) {
+    actor.camel = buildCamelModel();
+    refs.scene.add(actor.camel.group);
+  } else if (actor.mount === "elephant" && !actor.elephant && refs.scene) {
+    actor.elephant = buildElephantModel();
+    refs.scene.add(actor.elephant.group);
   } else if (actor.mount === "chariot" && !actor.chariot && refs.scene) {
     actor.chariot = buildChariotModel();
     refs.scene.add(actor.chariot.group);
@@ -1171,6 +1203,8 @@ function updateRemoteMountVisuals(actor, dt) {
   }
 
   if (actor.horse) actor.horse.group.visible = actor.mount === "horse";
+  if (actor.camel) actor.camel.group.visible = actor.mount === "camel";
+  if (actor.elephant) actor.elephant.group.visible = actor.mount === "elephant";
   if (actor.chariot) actor.chariot.group.visible = actor.mount === "chariot";
   if (actor.bird) actor.bird.group.visible = actor.mount === "bird";
 
@@ -1179,6 +1213,15 @@ function updateRemoteMountVisuals(actor, dt) {
     actor.horse.group.rotation.y = yaw;
     actor.horseState.isGrounded = actor.isGrounded;
     animateHorseParts(actor.horse.parts, actor.horseState, dt, actor.mountSpeed, actor.mountSpeed > 11);
+  } else if (actor.mount === "camel" && actor.camel) {
+    actor.camel.group.position.set(pos.x, pos.y - 1.32, pos.z);
+    actor.camel.group.rotation.y = yaw;
+    actor.camelState.isGrounded = actor.isGrounded;
+    animateCamelParts(actor.camel.parts, actor.camelState, dt, actor.mountSpeed, actor.mountSpeed > 11.5);
+  } else if (actor.mount === "elephant" && actor.elephant) {
+    actor.elephant.group.position.set(pos.x, pos.y - 2.48, pos.z);
+    actor.elephant.group.rotation.y = yaw;
+    animateElephantParts(actor.elephant.parts, actor.elephantState, dt, actor.mountSpeed, actor.mountSpeed > 8.2);
   } else if (actor.mount === "chariot" && actor.chariot) {
     actor.chariot.group.position.set(
       pos.x + Math.sin(yaw) * 0.55,
@@ -1243,6 +1286,8 @@ function updateRemoteNameplate(actor) {
   let tag = "";
   if (actor.isDead) tag = "DEFEATED";
   else if (actor.mount === "horse") tag = "RIDING HORSE";
+  else if (actor.mount === "camel") tag = "RIDING CAMEL";
+  else if (actor.mount === "elephant") tag = "WAR ELEPHANT";
   else if (actor.mount === "chariot") tag = "CHARIOT";
   else if (actor.mount === "bird") tag = actor.isFlying ? "FLYING BIRD" : "WOODEN BIRD";
   if (np.lastTag !== tag) {

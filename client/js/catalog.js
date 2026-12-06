@@ -390,6 +390,38 @@ export const VEHICLE_CATALOG = {
       description: "Unlocks in Story Chapter 2 for crossing the Scorched Desert."
     },
     survivalUnlockLevel: 1
+  },
+  elephant: {
+    id: "elephant",
+    category: "vehicle",
+    label: "War Elephant",
+    summary: "SPD 5.6 / 11.8 Charge • Tramples Foes (48 DMG) • [Space] Stomp",
+    stats: {
+      radius: 1.42,
+      height: 3.4,
+      walkSpeed: 5.6,
+      chargeSpeed: 11.8,
+      reverseSpeed: 3.2,
+      accel: 10.0,
+      brake: 16.0,
+      drag: 7.0,
+      turnRate: 2.2,
+      staminaDrain: 14.0,
+      trampleDamage: 48,
+      stompDamage: 52,
+      stompRadius: 5.0,
+      stompCooldown: 2.4,
+      stompStamina: 22,
+      cameraDistBoost: 4.4,
+      cameraHeightBoost: 1.45,
+      maxServerSpeed: 18
+    },
+    storyUnlock: {
+      chapter: 3,
+      requirement: "Complete Relics of Three Lands (Chapter 2)",
+      description: "Unlocks in Story Chapter 3 to trample Fortress defenders."
+    },
+    survivalUnlockLevel: 1
   }
 };
 

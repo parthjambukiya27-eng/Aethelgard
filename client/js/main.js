@@ -10,7 +10,7 @@ import { createCharacter, updateArrows, updateThrownSpear, updateCamera, updateP
 import { updateMagic } from "./magic.js";
 import { initAmbientMotes, updateAmbientMotes, updateEffects } from "./effects.js";
 import { createEnemies, updateEnemies } from "./enemies.js";
-import { createHorse, createChariot, createBird, createFuelCrystals, updateHorse, updateChariotIdle, updateBirdIdle, updateFuelCrystals, getChariotDriverPosition, getBirdSeatPosition } from "./mounts.js";
+import { createHorse, createCamel, createElephant, createChariot, createBird, createFuelCrystals, updateHorse, updateCamelIdle, updateElephantIdle, updateChariotIdle, updateBirdIdle, updateFuelCrystals, getChariotDriverPosition, getBirdSeatPosition, getCamelSeatPosition, getElephantSeatPosition } from "./mounts.js";
 import { createCollectables, createVillagers, updateCollectables, updateVillagers, updateMainStory, updateAutoSaveAndCheckpoints, setupPhase9UIButtons, setupPhase10Menus, loadGraphicsAndAudioPrefs, setupPhase11Settings, applyGraphicsSettings, startNewMode } from "./worldLife.js";
 import { hudRefs, initCompass, initMinimapBackground, setupInputAndCamera, updateHUD } from "./ui.js";
 import { initAccountBar } from "./authClient.js";
@@ -71,6 +71,8 @@ function animate() {
   updateAmbientMotes(dt);
   updatePlayer(dt);
   updateHorse(dt);
+  updateCamelIdle(dt);
+  updateElephantIdle(dt);
   updateChariotIdle(dt);
   updateBirdIdle(dt);
   updateFuelCrystals(dt);
@@ -90,6 +92,10 @@ function animate() {
       refs.horseGroup.position.y + 1.04,
       refs.horseGroup.position.z
     );
+  } else if (gameState.isOnElephant && refs.elephantGroup) {
+    refs.playerGroup.position.copy(getElephantSeatPosition());
+  } else if (gameState.isOnCamel && refs.camelGroup) {
+    refs.playerGroup.position.copy(getCamelSeatPosition());
   } else if (gameState.isInChariot && refs.chariotGroup) {
     refs.playerGroup.position.copy(getChariotDriverPosition());
   } else if (gameState.isOnBird && refs.birdGroup) {
@@ -125,6 +131,8 @@ function init() {
     createExpandedWorld();
     createCharacter();
     createHorse();
+    createCamel();
+    createElephant();
     createChariot();
     createBird();
     createFuelCrystals();

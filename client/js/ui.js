@@ -426,6 +426,8 @@ export function updateMinimap() {
     ctx.stroke();
   }
   drawMountDot(refs.horseGroup, "#f2c14e");
+  drawMountDot(refs.camelGroup, "#e6b868");
+  drawMountDot(refs.elephantGroup, "#8ca0b8");
   drawMountDot(refs.chariotGroup, "#e88a38");
   drawMountDot(refs.birdGroup, "#5ad9ff");
 
@@ -638,6 +640,12 @@ export function updateHUD() {
     } else if (gameState.isInChariot) {
       hudRefs.mountPrompt.textContent = "Chariot • [W/S] Drive • [A/D] Wide Turn • [Shift] Charge • [2] Shoot Arrows • [G] Dismount";
       hudRefs.mountPrompt.classList.remove("hidden");
+    } else if (gameState.isOnElephant) {
+      hudRefs.mountPrompt.textContent = "War Elephant • [W/S] March • [A/D] Steer • [Shift] Trample Charge • [Space] Earth Stomp • [G] Dismount";
+      hudRefs.mountPrompt.classList.remove("hidden");
+    } else if (gameState.isOnCamel) {
+      hudRefs.mountPrompt.textContent = "Desert Camel • [Shift] Desert Stride (+35% in Dunes) • [Space] Jump • [G] Dismount";
+      hudRefs.mountPrompt.classList.remove("hidden");
     } else if (gameState.isMounted) {
       hudRefs.mountPrompt.textContent = "Mounted • [G] Dismount • [Shift] Gallop • [Space] Jump";
       hudRefs.mountPrompt.classList.remove("hidden");
@@ -646,6 +654,14 @@ export function updateHUD() {
         refs.playerGroup.position.x - refs.horseGroup.position.x,
         refs.playerGroup.position.z - refs.horseGroup.position.z
       );
+      const camelDist = refs.camelGroup ? Math.hypot(
+        refs.playerGroup.position.x - refs.camelGroup.position.x,
+        refs.playerGroup.position.z - refs.camelGroup.position.z
+      ) : Infinity;
+      const elephantDist = refs.elephantGroup ? Math.hypot(
+        refs.playerGroup.position.x - refs.elephantGroup.position.x,
+        refs.playerGroup.position.z - refs.elephantGroup.position.z
+      ) : Infinity;
       let chariotDist = Infinity;
       if (refs.chariotGroup) {
         const cPos = getChariotDriverPosition();
@@ -656,14 +672,16 @@ export function updateHUD() {
         refs.playerGroup.position.z - refs.birdGroup.position.z
       ) : Infinity;
 
-      if (birdDist <= 4.0 && birdDist <= horseDist && birdDist <= chariotDist) {
-        hudRefs.mountPrompt.textContent = "Press [G] to Mount Flying Wooden Bird";
-        hudRefs.mountPrompt.classList.remove("hidden");
-      } else if (chariotDist <= 4.0 && (chariotDist <= horseDist || horseDist > 3.8)) {
-        hudRefs.mountPrompt.textContent = "Press [G] to Board Two-Horse Chariot";
-        hudRefs.mountPrompt.classList.remove("hidden");
-      } else if (horseDist <= 3.8) {
-        hudRefs.mountPrompt.textContent = "Press [G] to Mount Horse";
+      const nearbyPrompts = [];
+      if (birdDist <= 4.0) nearbyPrompts.push({ d: birdDist, msg: "Press [G] to Mount Flying Wooden Bird" });
+      if (chariotDist <= 4.0) nearbyPrompts.push({ d: chariotDist, msg: "Press [G] to Board Two-Horse Chariot" });
+      if (camelDist <= 4.0) nearbyPrompts.push({ d: camelDist, msg: "Press [G] to Mount Desert Camel" });
+      if (elephantDist <= 4.6) nearbyPrompts.push({ d: elephantDist, msg: "Press [G] to Mount War Elephant" });
+      if (horseDist <= 3.8) nearbyPrompts.push({ d: horseDist, msg: "Press [G] to Mount Horse" });
+      nearbyPrompts.sort(function (a, b) { return a.d - b.d; });
+
+      if (nearbyPrompts.length > 0) {
+        hudRefs.mountPrompt.textContent = nearbyPrompts[0].msg;
         hudRefs.mountPrompt.classList.remove("hidden");
       } else {
         hudRefs.mountPrompt.classList.add("hidden");

@@ -43,12 +43,10 @@ const VALID_SPELLS = new Set(VALID_SPELL_IDS);
 const VALID_MOUNTS = new Set(["foot", ...VALID_VEHICLE_IDS]);
 const VALID_CAMP_KINDS = new Set(["campfire", "tent", "palisade", "watchtower"]);
 
-const MOUNT_MAX_SPEED = {
-  foot: 16,
-  horse: VEHICLE_CATALOG.horse.stats.maxServerSpeed,
-  chariot: VEHICLE_CATALOG.chariot.stats.maxServerSpeed,
-  bird: VEHICLE_CATALOG.bird.stats.maxServerSpeed
-};
+const MOUNT_MAX_SPEED = Object.assign(
+  { foot: 16 },
+  Object.fromEntries(VALID_VEHICLE_IDS.map((id) => [id, (VEHICLE_CATALOG[id] && VEHICLE_CATALOG[id].stats.maxServerSpeed) || 24]))
+);
 
 const WAYSTONE_HUBS = [
   [0, 0], [6, 6], [-95, 74], [0, -92], [-95, -78], [76, 62], [112, -96],

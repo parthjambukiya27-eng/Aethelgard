@@ -10,6 +10,7 @@ export const refs = {
   playerGroup: null, playerVisual: null, playerParts: null,
   horseGroup: null, horseParts: null, horseState: null,
   camelGroup: null, camelParts: null, camelState: null,
+  elephantGroup: null, elephantParts: null, elephantState: null,
   chariotGroup: null, chariotParts: null, chariotState: null,
   birdGroup: null, birdParts: null, birdState: null,
   fuelCrystals: [], collectables: [], villagers: [], enemies: [],
@@ -103,6 +104,9 @@ export const gameState = {
   isOnCamel: false,
   camelBlend: 0,
   camelDesertBoostActive: false,
+
+  isOnElephant: false,
+  elephantBlend: 0,
 
   attackType: null,         // "light" | "heavy" | "thrust" | "sweep" | "combo" | "spin" | null
   attackTimer: 0,

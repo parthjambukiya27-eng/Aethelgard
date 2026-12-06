@@ -163,6 +163,7 @@ export function validateGameSavePayload(body) {
     birdFuel: clampNum(ridesRaw.birdFuel, 0, 100, 100),
     horse: parsePoint(ridesRaw.horse, false),
     camel: parsePoint(ridesRaw.camel, false),
+    elephant: parsePoint(ridesRaw.elephant, false),
     chariot: parsePoint(ridesRaw.chariot, false),
     bird: parsePoint(ridesRaw.bird, false)
   };

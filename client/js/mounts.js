@@ -5,9 +5,9 @@ import { CONFIG } from "./config.js";
 import { getCatalogEntry } from "./catalog.js";
 import { gameState, keys, refs } from "./state.js";
 import { SoundFX } from "./audio.js";
-import { getTerrainHeight, getNearbyColliders, resolveEntityCollisions } from "./world.js";
-import { spawnDustPuff, spawnImpactSparks, showCombatToast, triggerCameraShake } from "./effects.js";
-import { turnToward } from "./enemies.js";
+import { getTerrainHeight, getRegionWeights, getNearbyColliders, resolveEntityCollisions } from "./world.js";
+import { spawnDustPuff, spawnImpactSparks, spawnSlashArc, showCombatToast, triggerCameraShake } from "./effects.js";
+import { turnToward, damageEnemy } from "./enemies.js";
 import { isMountUnlocked } from "./modes.js";
 
 export function buildHorseModel() {
@@ -267,6 +267,51 @@ export function tryMountOrDismount() {
     return;
   }
 
+  if (gameState.isOnElephant && refs.elephantGroup) {
+    gameState.isOnElephant = false;
+    if (refs.elephantState) refs.elephantState.speed = 0;
+    const leftX = Math.cos(refs.elephantGroup.rotation.y);
+    const leftZ = -Math.sin(refs.elephantGroup.rotation.y);
+    refs.playerGroup.position.set(
+      refs.elephantGroup.position.x + leftX * 2.15,
+      refs.elephantGroup.position.y,
+      refs.elephantGroup.position.z + leftZ * 2.15
+    );
+    refs.playerParts.velocity.set(0, 0, 0);
+    const supportY = resolveEntityCollisions(
+      refs.playerGroup.position, refs.playerGroup.position.y, refs.playerParts.velocity,
+      CONFIG.playerRadius, CONFIG.playerHeight
+    );
+    refs.playerGroup.position.y = supportY;
+    refs.playerParts.leftLeg.rotation.set(0, 0, 0);
+    refs.playerParts.rightLeg.rotation.set(0, 0, 0);
+    showCombatToast("Dismounted War Elephant", 0.9);
+    return;
+  }
+
+  if (gameState.isOnCamel && refs.camelGroup) {
+    gameState.isOnCamel = false;
+    gameState.camelDesertBoostActive = false;
+    if (refs.camelState) refs.camelState.speed = 0;
+    const leftX = Math.cos(refs.camelGroup.rotation.y);
+    const leftZ = -Math.sin(refs.camelGroup.rotation.y);
+    refs.playerGroup.position.set(
+      refs.camelGroup.position.x + leftX * 1.45,
+      refs.camelGroup.position.y,
+      refs.camelGroup.position.z + leftZ * 1.45
+    );
+    refs.playerParts.velocity.set(0, 0, 0);
+    const supportY = resolveEntityCollisions(
+      refs.playerGroup.position, refs.playerGroup.position.y, refs.playerParts.velocity,
+      CONFIG.playerRadius, CONFIG.playerHeight
+    );
+    refs.playerGroup.position.y = supportY;
+    refs.playerParts.leftLeg.rotation.set(0, 0, 0);
+    refs.playerParts.rightLeg.rotation.set(0, 0, 0);
+    showCombatToast("Dismounted Desert Camel", 0.9);
+    return;
+  }
+
   if (gameState.isMounted && refs.horseGroup) {
     // Dismount safely to the left side of the horse
     gameState.isMounted = false;
@@ -306,59 +351,79 @@ export function tryMountOrDismount() {
     refs.playerGroup.position.z - refs.birdGroup.position.z
   ) : Infinity;
 
+  const camelDist = refs.camelGroup ? Math.hypot(
+    refs.playerGroup.position.x - refs.camelGroup.position.x,
+    refs.playerGroup.position.z - refs.camelGroup.position.z
+  ) : Infinity;
+
+  const elephantDist = refs.elephantGroup ? Math.hypot(
+    refs.playerGroup.position.x - refs.elephantGroup.position.x,
+    refs.playerGroup.position.z - refs.elephantGroup.position.z
+  ) : Infinity;
+
   const canMountHorse = horseDist <= 3.8 && Math.abs(refs.playerGroup.position.y - refs.horseGroup.position.y) <= 2.6;
   const canBoardChariot = chariotDist <= 4.0 && Math.abs(refs.playerGroup.position.y - refs.chariotGroup.position.y) <= 2.8;
   const canMountBird = birdDist <= 4.0 && Math.abs(refs.playerGroup.position.y - refs.birdGroup.position.y) <= 2.8;
+  const canMountCamel = camelDist <= 4.0 && Math.abs(refs.playerGroup.position.y - refs.camelGroup.position.y) <= 2.8;
+  const canMountElephant = elephantDist <= 4.6 && Math.abs(refs.playerGroup.position.y - refs.elephantGroup.position.y) <= 3.2;
 
-  if (canMountBird && (!canMountHorse || birdDist <= horseDist) && (!canBoardChariot || birdDist <= chariotDist)) {
-    if (!isMountUnlocked("bird")) {
-      const entry = getCatalogEntry("vehicle", "bird");
-      showCombatToast((entry && entry.storyUnlock && entry.storyUnlock.description) || "Flying Wooden Bird is locked!", 2.0);
+  const mountCandidates = [];
+  if (canMountBird) mountCandidates.push({ key: "bird", dist: birdDist });
+  if (canBoardChariot) mountCandidates.push({ key: "chariot", dist: chariotDist });
+  if (canMountElephant) mountCandidates.push({ key: "elephant", dist: elephantDist });
+  if (canMountCamel) mountCandidates.push({ key: "camel", dist: camelDist });
+  if (canMountHorse) mountCandidates.push({ key: "horse", dist: horseDist });
+  mountCandidates.sort(function (a, b) { return a.dist - b.dist; });
+
+  if (mountCandidates.length > 0) {
+    const picked = mountCandidates[0].key;
+    if (!isMountUnlocked(picked)) {
+      const entry = getCatalogEntry("vehicle", picked);
+      showCombatToast((entry && entry.storyUnlock && entry.storyUnlock.description) || (picked + " is locked!"), 2.0);
       return;
     }
-    gameState.isOnBird = true;
     gameState.isRolling = false;
     gameState.isBlocking = false;
-    refs.playerGroup.position.copy(getBirdSeatPosition());
-    refs.playerGroup.rotation.y = refs.birdGroup.rotation.y;
-    showCombatToast("Mounted Wooden Bird! Press [Space] to Take Off", 1.8);
-    return;
-  }
-
-  if (canBoardChariot && (!canMountHorse || chariotDist <= horseDist)) {
-    if (!isMountUnlocked("chariot")) {
-      const entry = getCatalogEntry("vehicle", "chariot");
-      showCombatToast((entry && entry.storyUnlock && entry.storyUnlock.description) || "Two-Horse Chariot is locked!", 2.0);
+    if (picked === "bird") {
+      gameState.isOnBird = true;
+      refs.playerGroup.position.copy(getBirdSeatPosition());
+      refs.playerGroup.rotation.y = refs.birdGroup.rotation.y;
+      showCombatToast("Mounted Wooden Bird! Press [Space] to Take Off", 1.8);
       return;
     }
-    gameState.isInChariot = true;
-    gameState.isRolling = false;
-    gameState.isBlocking = false;
-    const driverPos = getChariotDriverPosition();
-    refs.playerGroup.position.copy(driverPos);
-    refs.playerGroup.rotation.y = refs.chariotGroup.rotation.y;
-    showCombatToast("Boarded War Chariot!", 1.1);
-    return;
-  }
-
-  if (canMountHorse) {
-    if (!isMountUnlocked("horse")) {
-      const entry = getCatalogEntry("vehicle", "horse");
-      showCombatToast((entry && entry.storyUnlock && entry.storyUnlock.description) || "Chestnut Warhorse is locked!", 2.0);
+    if (picked === "chariot") {
+      gameState.isInChariot = true;
+      refs.playerGroup.position.copy(getChariotDriverPosition());
+      refs.playerGroup.rotation.y = refs.chariotGroup.rotation.y;
+      showCombatToast("Boarded War Chariot!", 1.1);
       return;
     }
-    gameState.isMounted = true;
-    gameState.isRolling = false;
-    gameState.isBlocking = false;
-    refs.horseState.comingToWhistle = false;
-    refs.playerGroup.position.set(
-      refs.horseGroup.position.x,
-      refs.horseGroup.position.y + 1.04,
-      refs.horseGroup.position.z
-    );
-    refs.playerGroup.rotation.y = refs.horseGroup.rotation.y;
-    showCombatToast("Mounted Steed!", 1.0);
-    return;
+    if (picked === "elephant") {
+      gameState.isOnElephant = true;
+      refs.playerGroup.position.copy(getElephantSeatPosition());
+      refs.playerGroup.rotation.y = refs.elephantGroup.rotation.y;
+      showCombatToast("Mounted War Elephant! ([Shift] Trample Charge • [Space] Earth Stomp)", 1.9);
+      return;
+    }
+    if (picked === "camel") {
+      gameState.isOnCamel = true;
+      refs.playerGroup.position.copy(getCamelSeatPosition());
+      refs.playerGroup.rotation.y = refs.camelGroup.rotation.y;
+      showCombatToast("Mounted Desert Camel! (+35% Sand Speed, Low Stamina)", 1.6);
+      return;
+    }
+    if (picked === "horse") {
+      gameState.isMounted = true;
+      refs.horseState.comingToWhistle = false;
+      refs.playerGroup.position.set(
+        refs.horseGroup.position.x,
+        refs.horseGroup.position.y + 1.04,
+        refs.horseGroup.position.z
+      );
+      refs.playerGroup.rotation.y = refs.horseGroup.rotation.y;
+      showCombatToast("Mounted Steed!", 1.0);
+      return;
+    }
   }
 
   showCombatToast("Too far — walk closer or [V] Whistle for Horse!", 1.2);
@@ -1488,5 +1553,728 @@ export function animateBirdParts(bp, bState, dt, speed, isClimbing, isGliding, i
 
 export function animateBird(dt, speed, isClimbing, isGliding, isDescending, steer) {
   animateBirdParts(refs.birdParts, refs.birdState, dt, speed, isClimbing, isGliding, isDescending, steer);
+}
+
+// ============================================================================
+// 10E. DESERT DROMEDARY CAMEL (PACING GAIT, DESERT STRIDE & PACKS)
+// ============================================================================
+export function buildCamelModel() {
+  const group = new THREE.Group();
+  const bodyPivot = new THREE.Group();
+  group.add(bodyPivot);
+
+  const sandMat = new THREE.MeshLambertMaterial({ color: 0xd4a96a });
+  const bellyMat = new THREE.MeshLambertMaterial({ color: 0xe6c893 });
+  const darkMat = new THREE.MeshLambertMaterial({ color: 0x3b2a1c });
+  const blanketMat = new THREE.MeshLambertMaterial({ color: 0xa12828 });
+  const packMat = new THREE.MeshLambertMaterial({ color: 0x6b4523 });
+  const goldMat = new THREE.MeshLambertMaterial({ color: 0xd9a848 });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0x120e0b });
+
+  // Torso barrel
+  const barrel = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.78, 2.0), sandMat);
+  barrel.position.set(0, 1.4, 0);
+  barrel.castShadow = true;
+  barrel.receiveShadow = true;
+  bodyPivot.add(barrel);
+
+  const underBelly = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.24, 1.68), bellyMat);
+  underBelly.position.set(0, 0.96, 0);
+  bodyPivot.add(underBelly);
+
+  // Signature Dromedary Hump + Nomad Blanket & Twin Leather Packs
+  const hump = new THREE.Mesh(new THREE.SphereGeometry(0.56, 12, 10), sandMat);
+  hump.position.set(0, 1.92, 0.05);
+  hump.scale.set(0.86, 1.05, 1.15);
+  hump.castShadow = true;
+  bodyPivot.add(hump);
+
+  const blanket = new THREE.Mesh(new THREE.BoxGeometry(0.98, 0.16, 1.1), blanketMat);
+  blanket.position.set(0, 1.82, -0.18);
+  bodyPivot.add(blanket);
+
+  const saddleSeat = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.18, 0.64), darkMat);
+  saddleSeat.position.set(0, 1.95, -0.32);
+  saddleSeat.castShadow = true;
+  bodyPivot.add(saddleSeat);
+
+  [-0.56, 0.56].forEach(function (px) {
+    const pack = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.44, 0.58), packMat);
+    pack.position.set(px, 1.5, -0.18);
+    pack.castShadow = true;
+    bodyPivot.add(pack);
+    const strap = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.08, 0.14), goldMat);
+    strap.position.set(px, 1.54, -0.18);
+    bodyPivot.add(strap);
+  });
+
+  // Curved S-shaped Neck & Camel Head (+Z forward)
+  const neckPivot = new THREE.Group();
+  neckPivot.position.set(0, 1.38, 0.94);
+
+  const lowerNeck = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.72, 0.44), sandMat);
+  lowerNeck.position.set(0, 0.2, 0.22);
+  lowerNeck.rotation.x = 0.72;
+  lowerNeck.castShadow = true;
+  neckPivot.add(lowerNeck);
+
+  const upperNeck = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.72, 0.36), sandMat);
+  upperNeck.position.set(0, 0.72, 0.44);
+  upperNeck.rotation.x = 0.08;
+  upperNeck.castShadow = true;
+  neckPivot.add(upperNeck);
+
+  const head = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.34, 0.64), sandMat);
+  head.position.set(0, 1.08, 0.66);
+  head.rotation.x = 0.18;
+  head.castShadow = true;
+  neckPivot.add(head);
+
+  const snout = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.26, 0.34), bellyMat);
+  snout.position.set(0, 1.0, 0.96);
+  snout.rotation.x = 0.18;
+  neckPivot.add(snout);
+
+  const halter = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.08, 0.12), goldMat);
+  halter.position.set(0, 1.04, 0.84);
+  neckPivot.add(halter);
+
+  [-0.14, 0.14].forEach(function (ex) {
+    const ear = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.14, 0.09), sandMat);
+    ear.position.set(ex, 1.26, 0.46);
+    neckPivot.add(ear);
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.06, 0.07), eyeMat);
+    eye.position.set(ex * 1.25, 1.12, 0.72);
+    neckPivot.add(eye);
+  });
+
+  bodyPivot.add(neckPivot);
+
+  // Tufted Tail
+  const tailPivot = new THREE.Group();
+  tailPivot.position.set(0, 1.54, -1.04);
+  const tailShaft = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.03, 0.75, 6), sandMat);
+  tailShaft.position.set(0, -0.36, -0.06);
+  tailShaft.rotation.x = 0.16;
+  tailPivot.add(tailShaft);
+  const tuft = new THREE.Mesh(new THREE.SphereGeometry(0.09, 6, 6), darkMat);
+  tuft.position.set(0, -0.74, -0.12);
+  tailPivot.add(tuft);
+  bodyPivot.add(tailPivot);
+
+  // 4 Tall Camel Legs with padded desert feet
+  function makeCamelLeg(lx, lz) {
+    const legPivot = new THREE.Group();
+    legPivot.position.set(lx, 1.12, lz);
+    const upper = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.62, 0.24), sandMat);
+    upper.position.y = -0.28;
+    upper.castShadow = true;
+    legPivot.add(upper);
+    const lower = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.54, 0.17), bellyMat);
+    lower.position.y = -0.78;
+    lower.castShadow = true;
+    legPivot.add(lower);
+    const pad = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.16, 0.1, 8), darkMat);
+    pad.position.y = -1.08;
+    legPivot.add(pad);
+    bodyPivot.add(legPivot);
+    return legPivot;
+  }
+
+  const frontLeftLeg = makeCamelLeg(-0.31, 0.74);
+  const frontRightLeg = makeCamelLeg(0.31, 0.74);
+  const backLeftLeg = makeCamelLeg(-0.31, -0.74);
+  const backRightLeg = makeCamelLeg(0.31, -0.74);
+
+  return {
+    group: group,
+    parts: {
+      bodyPivot: bodyPivot,
+      neckPivot: neckPivot,
+      tailPivot: tailPivot,
+      frontLeftLeg: frontLeftLeg,
+      frontRightLeg: frontRightLeg,
+      backLeftLeg: backLeftLeg,
+      backRightLeg: backRightLeg,
+      velocity: new THREE.Vector3(0, 0, 0)
+    }
+  };
+}
+
+export function createCamel() {
+  const built = buildCamelModel();
+  refs.camelGroup = built.group;
+  refs.scene.add(refs.camelGroup);
+  refs.camelParts = built.parts;
+
+  refs.camelState = {
+    isGrounded: true,
+    coyoteTimer: 0,
+    speed: 0,
+    animTime: 0
+  };
+
+  resetCamel();
+}
+
+export function resetCamel() {
+  if (!refs.camelGroup) return;
+  const cx = 11.5;
+  const cz = 7.5;
+  refs.camelGroup.position.set(cx, getTerrainHeight(cx, cz), cz);
+  refs.camelGroup.rotation.set(0, -Math.PI * 0.65, 0);
+  refs.camelParts.velocity.set(0, 0, 0);
+  refs.camelParts.bodyPivot.rotation.set(0, 0, 0);
+  refs.camelState.isGrounded = true;
+  refs.camelState.coyoteTimer = 0;
+  refs.camelState.speed = 0;
+  refs.camelState.animTime = 0;
+}
+
+export function getCamelSeatPosition() {
+  return new THREE.Vector3(
+    refs.camelGroup.position.x,
+    refs.camelGroup.position.y + 1.32,
+    refs.camelGroup.position.z
+  );
+}
+
+export function animateCamelParts(cp, cState, dt, speed, sprinting) {
+  if (!cState.isGrounded) {
+    cp.frontLeftLeg.rotation.x = -0.58;
+    cp.frontRightLeg.rotation.x = -0.45;
+    cp.backLeftLeg.rotation.x = 0.52;
+    cp.backRightLeg.rotation.x = 0.44;
+    cp.bodyPivot.rotation.x = -0.1;
+    cp.bodyPivot.rotation.z = 0;
+    cp.neckPivot.rotation.x = 0.22;
+    return;
+  }
+
+  if (speed > 0.25) {
+    // True camel pacing gait: left legs swing together, right legs opposite + side sway
+    const rate = sprinting ? 10.5 : 6.8;
+    const amp = sprinting ? 0.66 : 0.44;
+    cState.animTime += dt * rate;
+    const pace = Math.sin(cState.animTime) * amp;
+    cp.frontLeftLeg.rotation.x = pace;
+    cp.backLeftLeg.rotation.x = pace * 0.92;
+    cp.frontRightLeg.rotation.x = -pace;
+    cp.backRightLeg.rotation.x = -pace * 0.92;
+    cp.bodyPivot.rotation.z = Math.cos(cState.animTime) * (sprinting ? 0.055 : 0.032);
+    cp.bodyPivot.rotation.x = Math.sin(cState.animTime * 2) * 0.02;
+    cp.neckPivot.rotation.x = Math.sin(cState.animTime * 2) * 0.08;
+    cp.tailPivot.rotation.x = 0.18 + Math.sin(cState.animTime) * 0.08;
+  } else {
+    cState.animTime += dt * 1.5;
+    const settle = Math.min(1, dt * 8);
+    cp.frontLeftLeg.rotation.x *= 1 - settle;
+    cp.frontRightLeg.rotation.x *= 1 - settle;
+    cp.backLeftLeg.rotation.x *= 1 - settle;
+    cp.backRightLeg.rotation.x *= 1 - settle;
+    cp.bodyPivot.rotation.z *= 1 - settle;
+    cp.bodyPivot.rotation.x *= 1 - settle;
+    cp.neckPivot.rotation.x = Math.sin(cState.animTime) * 0.04;
+    cp.tailPivot.rotation.z = Math.sin(cState.animTime * 1.3) * 0.06;
+  }
+}
+
+export function updateCamelMounted(dt, moveDir, wantsSprint) {
+  const cPos = refs.camelGroup.position;
+  const prevY = cPos.y;
+  const rw = getRegionWeights(cPos.x, cPos.z);
+  const onDesertSand = rw.desert > 0.22;
+
+  if (onDesertSand && !gameState.camelDesertBoostActive) {
+    gameState.camelDesertBoostActive = true;
+    showCombatToast("Desert Stride! (+35% Camel Sand Speed)", 1.5);
+  } else if (!onDesertSand) {
+    gameState.camelDesertBoostActive = false;
+  }
+
+  let targetSpeed = 0;
+  let sprinting = false;
+
+  if (moveDir) {
+    if (wantsSprint && !gameState.isAiming && !gameState.isBlocking && gameState.stamina > 0.5) {
+      sprinting = true;
+      targetSpeed = CONFIG.camelSprintSpeed;
+      gameState.stamina = Math.max(0, gameState.stamina - CONFIG.camelStaminaDrain * dt);
+      gameState.staminaRegenTimer = CONFIG.staminaRegenDelay;
+      if (gameState.stamina <= 0.5) gameState.lowStaminaFlashTimer = 0.25;
+      if (refs.camelState.isGrounded && Math.random() < 0.35) spawnDustPuff(cPos);
+    } else {
+      targetSpeed = gameState.isAiming ? CONFIG.camelWalkSpeed * 0.75 : CONFIG.camelWalkSpeed;
+    }
+    if (onDesertSand) targetSpeed *= CONFIG.camelDesertMult;
+    turnToward(refs.camelGroup, cPos.x + moveDir.x * 5, cPos.z + moveDir.z * 5, CONFIG.camelTurnRate, dt);
+  }
+
+  // Smooth camel momentum / inertia handling
+  refs.camelState.speed += (targetSpeed - refs.camelState.speed) * Math.min(1, dt * 6.5);
+  if (moveDir && refs.camelState.speed > 0.05) {
+    cPos.x += moveDir.x * refs.camelState.speed * dt;
+    cPos.z += moveDir.z * refs.camelState.speed * dt;
+  }
+
+  // Keep Camel separated from Horse/Bird/Chariot
+  const sep = pushCircleOutOfObstacles(cPos.x, cPos.z, cPos.y, CONFIG.camelRadius, CONFIG.camelHeight);
+  cPos.x += sep.dx;
+  cPos.z += sep.dz;
+
+  const wasGrounded = refs.camelState.isGrounded;
+  refs.camelParts.velocity.y -= CONFIG.gravity * dt;
+  cPos.y += refs.camelParts.velocity.y * dt;
+
+  const supportY = resolveEntityCollisions(
+    cPos, prevY, refs.camelParts.velocity, CONFIG.camelRadius, CONFIG.camelHeight
+  );
+  const slopeSnap = wasGrounded && refs.camelParts.velocity.y <= 0 && (cPos.y - supportY) <= 0.45;
+
+  if (cPos.y <= supportY || slopeSnap) {
+    cPos.y = supportY;
+    refs.camelParts.velocity.y = 0;
+    refs.camelState.isGrounded = true;
+    refs.camelState.coyoteTimer = 0.14;
+  } else {
+    refs.camelState.isGrounded = false;
+    refs.camelState.coyoteTimer = Math.max(0, refs.camelState.coyoteTimer - dt);
+  }
+
+  animateCamelParts(refs.camelParts, refs.camelState, dt, refs.camelState.speed, sprinting);
+  return refs.camelState.speed;
+}
+
+export function updateCamelIdle(dt) {
+  if (!refs.camelGroup || gameState.isOnCamel) return;
+  const cPos = refs.camelGroup.position;
+  if (refs.playerGroup) {
+    const dist = Math.hypot(refs.playerGroup.position.x - cPos.x, refs.playerGroup.position.z - cPos.z);
+    if (dist > CONFIG.propDrawRadius) {
+      if (refs.camelGroup.visible) refs.camelGroup.visible = false;
+      return;
+    }
+  }
+  if (!refs.camelGroup.visible) refs.camelGroup.visible = true;
+
+  const prevY = cPos.y;
+  refs.camelParts.velocity.y -= CONFIG.gravity * dt;
+  cPos.y += refs.camelParts.velocity.y * dt;
+  const supportY = resolveEntityCollisions(
+    cPos, prevY, refs.camelParts.velocity, CONFIG.camelRadius, CONFIG.camelHeight
+  );
+  if (cPos.y <= supportY) {
+    cPos.y = supportY;
+    refs.camelParts.velocity.y = 0;
+    refs.camelState.isGrounded = true;
+  }
+  refs.camelState.speed = 0;
+  animateCamelParts(refs.camelParts, refs.camelState, dt, 0, false);
+}
+
+// ============================================================================
+// 10F. ARMORED WAR ELEPHANT (WIDE TURNING, TRAMPLE CHARGE & EARTH STOMP)
+// ============================================================================
+export function buildElephantModel() {
+  const group = new THREE.Group();
+  const bodyPivot = new THREE.Group();
+  group.add(bodyPivot);
+
+  const hideMat = new THREE.MeshLambertMaterial({ color: 0x626770 });
+  const bellyMat = new THREE.MeshLambertMaterial({ color: 0x767c85 });
+  const ironArmorMat = new THREE.MeshStandardMaterial({ color: 0x3b4048, metalness: 0.65, roughness: 0.35 });
+  const goldMat = new THREE.MeshLambertMaterial({ color: 0xd4a442 });
+  const crimsonMat = new THREE.MeshLambertMaterial({ color: 0x8f2424 });
+  const ivoryMat = new THREE.MeshLambertMaterial({ color: 0xf4ebd2 });
+  const nailMat = new THREE.MeshLambertMaterial({ color: 0x222024 });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffd266 });
+
+  // Massive barrel torso + rounded back & chest
+  const body = new THREE.Mesh(new THREE.BoxGeometry(1.75, 1.48, 2.85), hideMat);
+  body.position.set(0, 1.92, 0);
+  body.castShadow = true;
+  body.receiveShadow = true;
+  bodyPivot.add(body);
+
+  const backArch = new THREE.Mesh(new THREE.SphereGeometry(0.95, 12, 10), hideMat);
+  backArch.position.set(0, 2.38, 0.15);
+  backArch.scale.set(0.95, 0.55, 1.35);
+  backArch.castShadow = true;
+  bodyPivot.add(backArch);
+
+  const belly = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.35, 2.4), bellyMat);
+  belly.position.set(0, 1.18, 0);
+  bodyPivot.add(belly);
+
+  // Royal War Blanket & Armored Wooden Howdah Platform
+  const warCloth = new THREE.Mesh(new THREE.BoxGeometry(1.88, 0.55, 1.8), crimsonMat);
+  warCloth.position.set(0, 2.45, -0.1);
+  bodyPivot.add(warCloth);
+
+  const howdahBase = new THREE.Mesh(new THREE.BoxGeometry(1.42, 0.18, 1.38), ironArmorMat);
+  howdahBase.position.set(0, 2.82, -0.1);
+  howdahBase.castShadow = true;
+  bodyPivot.add(howdahBase);
+
+  [-0.64, 0.64].forEach(function (sx) {
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.42, 1.34), goldMat);
+    rail.position.set(sx, 3.08, -0.1);
+    rail.castShadow = true;
+    bodyPivot.add(rail);
+  });
+  const backRail = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.46, 0.1), goldMat);
+  backRail.position.set(0, 3.1, -0.74);
+  bodyPivot.add(backRail);
+
+  // Armored Skull, Fan Ears, Ivory Tusks & Articulated Trunk (+Z forward)
+  const headPivot = new THREE.Group();
+  headPivot.position.set(0, 2.22, 1.48);
+
+  const skull = new THREE.Mesh(new THREE.BoxGeometry(1.18, 1.12, 1.05), hideMat);
+  skull.position.set(0, 0.05, 0.25);
+  skull.castShadow = true;
+  headPivot.add(skull);
+
+  const browArmor = new THREE.Mesh(new THREE.BoxGeometry(1.22, 0.52, 0.22), ironArmorMat);
+  browArmor.position.set(0, 0.28, 0.72);
+  headPivot.add(browArmor);
+
+  const browCrest = new THREE.Mesh(new THREE.OctahedronGeometry(0.16, 0), goldMat);
+  browCrest.position.set(0, 0.36, 0.86);
+  headPivot.add(browCrest);
+
+  // Fan Ears
+  function makeEar(sideSign) {
+    const earPivot = new THREE.Group();
+    earPivot.position.set(sideSign * 0.62, 0.15, 0.12);
+    const earMesh = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.96, 0.78), hideMat);
+    earMesh.position.set(sideSign * 0.12, -0.05, -0.25);
+    earMesh.rotation.y = -sideSign * 0.48;
+    earMesh.castShadow = true;
+    earPivot.add(earMesh);
+    headPivot.add(earPivot);
+    return earPivot;
+  }
+  const leftEar = makeEar(-1);
+  const rightEar = makeEar(1);
+
+  // Curved Ivory Tusks with bronze war-tips
+  [-0.36, 0.36].forEach(function (tx) {
+    const tuskLower = new THREE.Mesh(new THREE.CylinderGeometry(0.085, 0.11, 0.78, 8), ivoryMat);
+    tuskLower.position.set(tx, -0.26, 0.86);
+    tuskLower.rotation.x = Math.PI * 0.34;
+    tuskLower.castShadow = true;
+    headPivot.add(tuskLower);
+
+    const tuskTip = new THREE.Mesh(new THREE.ConeGeometry(0.085, 0.52, 8), goldMat);
+    tuskTip.position.set(tx, -0.32, 1.38);
+    tuskTip.rotation.x = Math.PI * 0.16;
+    tuskTip.castShadow = true;
+    headPivot.add(tuskTip);
+
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.08, 0.08), eyeMat);
+    eye.position.set(tx * 1.48, 0.22, 0.62);
+    headPivot.add(eye);
+  });
+
+  // Articulated Trunk
+  const trunkPivot = new THREE.Group();
+  trunkPivot.position.set(0, -0.18, 0.74);
+  const trunkUpper = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.14, 0.85, 8), hideMat);
+  trunkUpper.position.set(0, -0.4, 0.08);
+  trunkUpper.rotation.x = -0.18;
+  trunkUpper.castShadow = true;
+  trunkPivot.add(trunkUpper);
+  const trunkTip = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.09, 0.62, 8), bellyMat);
+  trunkTip.position.set(0, -0.96, 0.26);
+  trunkTip.rotation.x = 0.38;
+  trunkPivot.add(trunkTip);
+  headPivot.add(trunkPivot);
+
+  bodyPivot.add(headPivot);
+
+  // Tail
+  const tailPivot = new THREE.Group();
+  tailPivot.position.set(0, 2.15, -1.46);
+  const tailMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.04, 0.9, 6), hideMat);
+  tailMesh.position.set(0, -0.45, -0.06);
+  tailMesh.rotation.x = 0.15;
+  tailPivot.add(tailMesh);
+  bodyPivot.add(tailPivot);
+
+  // 4 Thick Pillar Legs with bronze leg armor cuffs
+  function makeElephantLeg(lx, lz) {
+    const legPivot = new THREE.Group();
+    legPivot.position.set(lx, 1.32, lz);
+    const col = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.25, 1.25, 10), hideMat);
+    col.position.y = -0.58;
+    col.castShadow = true;
+    legPivot.add(col);
+    const anklet = new THREE.Mesh(new THREE.CylinderGeometry(0.29, 0.29, 0.22, 10), goldMat);
+    anklet.position.y = -0.98;
+    legPivot.add(anklet);
+    const footPad = new THREE.Mesh(new THREE.CylinderGeometry(0.27, 0.3, 0.16, 10), nailMat);
+    footPad.position.y = -1.22;
+    legPivot.add(footPad);
+    bodyPivot.add(legPivot);
+    return legPivot;
+  }
+
+  const frontLeftLeg = makeElephantLeg(-0.56, 0.92);
+  const frontRightLeg = makeElephantLeg(0.56, 0.92);
+  const backLeftLeg = makeElephantLeg(-0.56, -0.92);
+  const backRightLeg = makeElephantLeg(0.56, -0.92);
+
+  return {
+    group: group,
+    parts: {
+      bodyPivot: bodyPivot,
+      headPivot: headPivot,
+      trunkPivot: trunkPivot,
+      leftEar: leftEar,
+      rightEar: rightEar,
+      tailPivot: tailPivot,
+      frontLeftLeg: frontLeftLeg,
+      frontRightLeg: frontRightLeg,
+      backLeftLeg: backLeftLeg,
+      backRightLeg: backRightLeg,
+      velocity: new THREE.Vector3(0, 0, 0)
+    }
+  };
+}
+
+export function createElephant() {
+  const built = buildElephantModel();
+  refs.elephantGroup = built.group;
+  refs.scene.add(refs.elephantGroup);
+  refs.elephantParts = built.parts;
+
+  refs.elephantState = {
+    speed: 0,
+    animTime: 0,
+    stompTimer: 0,
+    stompCooldown: 0,
+    trampleCooldown: 0
+  };
+
+  resetElephant();
+}
+
+export function resetElephant() {
+  if (!refs.elephantGroup) return;
+  const ex = -11.5;
+  const ez = 12.5;
+  refs.elephantGroup.position.set(ex, getTerrainHeight(ex, ez), ez);
+  refs.elephantGroup.rotation.set(0, Math.PI * 0.78, 0);
+  refs.elephantParts.velocity.set(0, 0, 0);
+  refs.elephantParts.bodyPivot.rotation.set(0, 0, 0);
+  refs.elephantState.speed = 0;
+  refs.elephantState.animTime = 0;
+  refs.elephantState.stompTimer = 0;
+  refs.elephantState.stompCooldown = 0;
+  refs.elephantState.trampleCooldown = 0;
+}
+
+export function getElephantSeatPosition() {
+  return new THREE.Vector3(
+    refs.elephantGroup.position.x,
+    refs.elephantGroup.position.y + 2.48,
+    refs.elephantGroup.position.z
+  );
+}
+
+export function tryElephantStomp() {
+  if (!gameState.isOnElephant || !refs.elephantGroup || !refs.elephantState) return;
+  if (refs.elephantState.stompCooldown > 0) {
+    showCombatToast("Earth Stomp ready in " + refs.elephantState.stompCooldown.toFixed(1) + "s", 1.0);
+    return;
+  }
+  if (gameState.stamina < CONFIG.elephantStompStamina) {
+    gameState.lowStaminaFlashTimer = 0.4;
+    showCombatToast("Need " + CONFIG.elephantStompStamina + " Stamina for Earth Stomp!", 1.1);
+    return;
+  }
+
+  gameState.stamina -= CONFIG.elephantStompStamina;
+  gameState.staminaRegenTimer = CONFIG.staminaRegenDelay;
+  refs.elephantState.stompCooldown = CONFIG.elephantStompCooldown;
+  refs.elephantState.stompTimer = 0.55;
+
+  const ePos = refs.elephantGroup.position;
+  SoundFX.hammerSlam();
+  spawnSlashArc(ePos, refs.elephantGroup.rotation.y, "seismic_slam");
+  spawnImpactSparks(ePos.clone().add(new THREE.Vector3(0, 0.35, 0)), 0xffb84d, 26);
+  triggerCameraShake(0.32, 0.28);
+
+  let hitCount = 0;
+  for (let i = 0; i < refs.enemies.length; i++) {
+    const en = refs.enemies[i];
+    if (en.state === "DEAD") continue;
+    const d = Math.hypot(en.group.position.x - ePos.x, en.group.position.z - ePos.z);
+    if (d <= CONFIG.elephantStompRadius && Math.abs(en.group.position.y - ePos.y) <= 4.0) {
+      damageEnemy(en, CONFIG.elephantStompDamage, true, ePos, false);
+      hitCount++;
+    }
+  }
+  showCombatToast(hitCount > 0 ? ("EARTH STOMP! Hit " + hitCount + " foe" + (hitCount > 1 ? "s" : "")) : "EARTH STOMP!", 1.4);
+}
+
+export function animateElephantParts(ep, eState, dt, speed, charging) {
+  if (eState.stompTimer > 0) {
+    const p = 1 - Math.max(0, eState.stompTimer) / 0.55;
+    const slam = Math.sin(p * Math.PI);
+    ep.frontLeftLeg.rotation.x = -0.85 * slam;
+    ep.frontRightLeg.rotation.x = -0.85 * slam;
+    ep.trunkPivot.rotation.x = -0.95 * slam;
+    ep.leftEar.rotation.y = 0.55 * slam;
+    ep.rightEar.rotation.y = -0.55 * slam;
+    ep.bodyPivot.rotation.x = -0.14 * slam;
+    return;
+  }
+
+  if (Math.abs(speed) > 0.25) {
+    const rate = charging ? 8.2 : 5.0;
+    const amp = charging ? 0.52 : 0.34;
+    eState.animTime += dt * rate;
+    const swing = Math.sin(eState.animTime) * amp;
+    ep.frontLeftLeg.rotation.x = swing;
+    ep.backRightLeg.rotation.x = swing;
+    ep.frontRightLeg.rotation.x = -swing;
+    ep.backLeftLeg.rotation.x = -swing;
+    ep.bodyPivot.rotation.z = Math.cos(eState.animTime) * (charging ? 0.045 : 0.025);
+    ep.bodyPivot.rotation.x = charging ? 0.04 : 0;
+    ep.trunkPivot.rotation.x = charging ? -0.45 + Math.sin(eState.animTime * 2) * 0.14 : Math.sin(eState.animTime) * 0.1;
+    ep.leftEar.rotation.y = 0.22 + Math.sin(eState.animTime * 2) * 0.12;
+    ep.rightEar.rotation.y = -0.22 - Math.sin(eState.animTime * 2) * 0.12;
+  } else {
+    eState.animTime += dt * 1.4;
+    const settle = Math.min(1, dt * 8);
+    ep.frontLeftLeg.rotation.x *= 1 - settle;
+    ep.frontRightLeg.rotation.x *= 1 - settle;
+    ep.backLeftLeg.rotation.x *= 1 - settle;
+    ep.backRightLeg.rotation.x *= 1 - settle;
+    ep.bodyPivot.rotation.z *= 1 - settle;
+    ep.bodyPivot.rotation.x *= 1 - settle;
+    ep.trunkPivot.rotation.x = Math.sin(eState.animTime) * 0.08;
+    ep.leftEar.rotation.y = 0.12 + Math.sin(eState.animTime * 1.5) * 0.06;
+    ep.rightEar.rotation.y = -0.12 - Math.sin(eState.animTime * 1.5) * 0.06;
+    ep.tailPivot.rotation.z = Math.sin(eState.animTime * 1.6) * 0.06;
+  }
+}
+
+export function updateElephantMounted(dt, wantsCharge) {
+  const ePos = refs.elephantGroup.position;
+  const es = refs.elephantState;
+  const prevY = ePos.y;
+
+  es.stompCooldown = Math.max(0, (es.stompCooldown || 0) - dt);
+  es.stompTimer = Math.max(0, (es.stompTimer || 0) - dt);
+  es.trampleCooldown = Math.max(0, (es.trampleCooldown || 0) - dt);
+
+  let throttle = 0;
+  let steer = 0;
+  if (keys["KeyW"] || keys["ArrowUp"]) throttle += 1;
+  if (keys["KeyS"] || keys["ArrowDown"]) throttle -= 1;
+  if (keys["KeyA"] || keys["ArrowLeft"]) steer += 1;
+  if (keys["KeyD"] || keys["ArrowRight"]) steer -= 1;
+
+  let charging = false;
+  if (throttle > 0 && wantsCharge && !gameState.isAiming && !gameState.isBlocking && gameState.stamina > 0.5) {
+    charging = true;
+    gameState.stamina = Math.max(0, gameState.stamina - CONFIG.elephantStaminaDrain * dt);
+    gameState.staminaRegenTimer = CONFIG.staminaRegenDelay;
+    if (gameState.stamina <= 0.5) gameState.lowStaminaFlashTimer = 0.25;
+  }
+
+  const maxFwd = charging ? CONFIG.elephantChargeSpeed : CONFIG.elephantWalkSpeed;
+  if (throttle > 0) {
+    if (es.speed < 0) es.speed = Math.min(0, es.speed + CONFIG.elephantBrake * dt);
+    else es.speed = Math.min(maxFwd, es.speed + CONFIG.elephantAccel * dt);
+  } else if (throttle < 0) {
+    if (es.speed > 0) es.speed = Math.max(0, es.speed - CONFIG.elephantBrake * dt);
+    else es.speed = Math.max(-CONFIG.elephantReverseSpeed, es.speed - CONFIG.elephantAccel * 0.7 * dt);
+  } else {
+    if (es.speed > 0) es.speed = Math.max(0, es.speed - CONFIG.elephantDrag * dt);
+    else if (es.speed < 0) es.speed = Math.min(0, es.speed + CONFIG.elephantDrag * dt);
+  }
+
+  if (steer !== 0) {
+    const turnScale = Math.abs(es.speed) > 0.3 ? 1.0 : 0.55;
+    refs.elephantGroup.rotation.y += steer * CONFIG.elephantTurnRate * turnScale * dt;
+  }
+
+  const yaw = refs.elephantGroup.rotation.y;
+  const fx = Math.sin(yaw);
+  const fz = Math.cos(yaw);
+  ePos.x += fx * es.speed * dt;
+  ePos.z += fz * es.speed * dt;
+
+  // Obstacle & mount collision + impact slowdown
+  const push = pushCircleOutOfObstacles(ePos.x, ePos.z, ePos.y, CONFIG.elephantRadius, CONFIG.elephantHeight);
+  ePos.x += push.dx;
+  ePos.z += push.dz;
+  if (Math.hypot(push.dx, push.dz) > 0.06 && Math.abs(es.speed) > 6.5) {
+    es.speed *= 0.45;
+    triggerCameraShake(0.2, 0.16);
+    spawnDustPuff(new THREE.Vector3(ePos.x + fx * 1.4, ePos.y, ePos.z + fz * 1.4));
+  }
+
+  const supportY = resolveEntityCollisions(
+    ePos, prevY, refs.elephantParts.velocity, CONFIG.elephantRadius, CONFIG.elephantHeight
+  );
+  if (ePos.y <= supportY || Math.abs(ePos.y - supportY) <= 0.5) {
+    ePos.y = supportY;
+    refs.elephantParts.velocity.y = 0;
+  } else {
+    refs.elephantParts.velocity.y -= CONFIG.gravity * dt;
+    ePos.y = Math.max(supportY, ePos.y + refs.elephantParts.velocity.y * dt);
+  }
+
+  // Trample enemies at high charge speed
+  if (es.speed > 8.2 && es.trampleCooldown <= 0) {
+    for (let i = 0; i < refs.enemies.length; i++) {
+      const en = refs.enemies[i];
+      if (en.state === "DEAD") continue;
+      const dist = Math.hypot(en.group.position.x - ePos.x, en.group.position.z - ePos.z);
+      if (dist <= CONFIG.elephantRadius + en.radius + 0.75 && Math.abs(en.group.position.y - ePos.y) <= 3.0) {
+        es.trampleCooldown = 0.55;
+        damageEnemy(en, CONFIG.elephantTrampleDamage, true, ePos, false);
+        showCombatToast("TRAMPLED " + en.name + "! -" + CONFIG.elephantTrampleDamage, 1.2);
+        break;
+      }
+    }
+  }
+
+  if (charging && Math.random() < 0.4) spawnDustPuff(ePos);
+  animateElephantParts(refs.elephantParts, es, dt, es.speed, charging);
+  return es.speed;
+}
+
+export function updateElephantIdle(dt) {
+  if (!refs.elephantGroup || gameState.isOnElephant) return;
+  const ePos = refs.elephantGroup.position;
+  if (refs.playerGroup) {
+    const dist = Math.hypot(refs.playerGroup.position.x - ePos.x, refs.playerGroup.position.z - ePos.z);
+    if (dist > CONFIG.propDrawRadius) {
+      if (refs.elephantGroup.visible) refs.elephantGroup.visible = false;
+      return;
+    }
+  }
+  if (!refs.elephantGroup.visible) refs.elephantGroup.visible = true;
+
+  const prevY = ePos.y;
+  refs.elephantParts.velocity.y -= CONFIG.gravity * dt;
+  ePos.y += refs.elephantParts.velocity.y * dt;
+  const supportY = resolveEntityCollisions(
+    ePos, prevY, refs.elephantParts.velocity, CONFIG.elephantRadius, CONFIG.elephantHeight
+  );
+  if (ePos.y <= supportY) {
+    ePos.y = supportY;
+    refs.elephantParts.velocity.y = 0;
+  }
+  refs.elephantState.speed = 0;
+  refs.elephantState.stompCooldown = Math.max(0, (refs.elephantState.stompCooldown || 0) - dt);
+  refs.elephantState.stompTimer = Math.max(0, (refs.elephantState.stompTimer || 0) - dt);
+  animateElephantParts(refs.elephantParts, refs.elephantState, dt, 0, false);
 }
 

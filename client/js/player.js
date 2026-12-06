@@ -8,7 +8,7 @@ import { SoundFX } from "./audio.js";
 import { getTerrainHeight, getNearbyColliders, resolveEntityCollisions, updateDayNight, updateWorldStreaming, updateSunShadow, isNightTime } from "./world.js";
 import { spawnDustPuff, spawnImpactSparks, spawnSlashArc, showCombatToast, triggerCameraShake } from "./effects.js";
 import { damageEnemy, resetAllEnemies } from "./enemies.js";
-import { resetHorse, resetChariot, resetBird, resetFuelCrystals, updateHorseMovementMounted, updateChariotDriving, updateBirdFlight, getBirdSeatPosition, getChariotDriverPosition } from "./mounts.js";
+import { resetHorse, resetCamel, resetElephant, resetChariot, resetBird, resetFuelCrystals, updateHorseMovementMounted, updateCamelMounted, updateElephantMounted, tryElephantStomp, updateChariotDriving, updateBirdFlight, getBirdSeatPosition, getChariotDriverPosition, getCamelSeatPosition, getElephantSeatPosition } from "./mounts.js";
 import { resetCollectables, closeDialogue, toggleInventoryModal } from "./worldLife.js";
 import { clearMagicEffects } from "./magic.js";
 import { updateHUD } from "./ui.js";
@@ -553,6 +553,12 @@ export function updateCamera(dt) {
   const mountTarget = gameState.isMounted ? 1 : 0;
   gameState.mountBlend += (mountTarget - gameState.mountBlend) * Math.min(1, dt * 8);
 
+  const camelTarget = gameState.isOnCamel ? 1 : 0;
+  gameState.camelBlend += (camelTarget - gameState.camelBlend) * Math.min(1, dt * 8);
+
+  const elephantTarget = gameState.isOnElephant ? 1 : 0;
+  gameState.elephantBlend += (elephantTarget - gameState.elephantBlend) * Math.min(1, dt * 8);
+
   const chariotTarget = gameState.isInChariot ? 1 : 0;
   gameState.chariotBlend += (chariotTarget - gameState.chariotBlend) * Math.min(1, dt * 8);
 
@@ -561,12 +567,14 @@ export function updateCamera(dt) {
 
   const isChargingChariot = gameState.isInChariot && refs.chariotState && Math.abs(refs.chariotState.speed) > 13.5;
   const isBoostingBird = gameState.isOnBird && refs.birdState && refs.birdState.isFlying && refs.birdState.forwardSpeed > 18.0;
+  const isCamelSprint = gameState.isOnCamel && refs.camelState && refs.camelState.speed > 11.5;
+  const isElephantCharge = gameState.isOnElephant && refs.elephantState && refs.elephantState.speed > 8.2;
 
   // Smooth FOV transition: Normal (60) -> Gallop/Flight (66) -> Over-Shoulder Aim (50) -> Crystal Sight (28)
   let targetFov = CONFIG.normalFov;
   if (gameState.isCrystalSight) targetFov = CONFIG.crystalFov;
   else if (gameState.isAiming) targetFov = CONFIG.aimFov;
-  else if ((gameState.isMounted && gameState.isGalloping) || isChargingChariot || isBoostingBird) targetFov = CONFIG.gallopFov;
+  else if ((gameState.isMounted && gameState.isGalloping) || isCamelSprint || isElephantCharge || isChargingChariot || isBoostingBird) targetFov = CONFIG.gallopFov;
 
   if (Math.abs(refs.camera.fov - targetFov) > 0.05) {
     refs.camera.fov += (targetFov - refs.camera.fov) * Math.min(1, dt * 10);
@@ -575,10 +583,12 @@ export function updateCamera(dt) {
 
   const rightX = Math.cos(camState.yaw);
   const rightZ = -Math.sin(camState.yaw);
-  const vehicleBlend = Math.max(gameState.mountBlend, gameState.chariotBlend, gameState.birdBlend);
+  const vehicleBlend = Math.max(gameState.mountBlend, gameState.camelBlend, gameState.elephantBlend, gameState.chariotBlend, gameState.birdBlend);
   const shoulder = (CONFIG.aimShoulderOffset + 0.15 * vehicleBlend) * gameState.aimBlend;
   const rideHeight =
     CONFIG.mountCameraHeightBoost * gameState.mountBlend +
+    CONFIG.camelCameraHeightBoost * gameState.camelBlend +
+    CONFIG.elephantCameraHeightBoost * gameState.elephantBlend +
     CONFIG.chariotCameraHeightBoost * gameState.chariotBlend +
     CONFIG.birdCameraHeightBoost * gameState.birdBlend;
 
@@ -596,6 +606,8 @@ export function updateCamera(dt) {
   const normalRideDist =
     camState.distance +
     CONFIG.mountCameraDistBoost * gameState.mountBlend +
+    CONFIG.camelCameraDistBoost * gameState.camelBlend +
+    CONFIG.elephantCameraDistBoost * gameState.elephantBlend +
     CONFIG.chariotCameraDistBoost * gameState.chariotBlend +
     CONFIG.birdCameraDistBoost * gameState.birdBlend;
   const aimRideDist = CONFIG.aimCameraDist + 0.85 * vehicleBlend;
@@ -698,6 +710,20 @@ export function tryJump() {
     }
     return;
   }
+  if (gameState.isOnElephant) {
+    tryElephantStomp();
+    return;
+  }
+  if (gameState.isOnCamel) {
+    if (refs.camelState && (refs.camelState.isGrounded || refs.camelState.coyoteTimer > 0)) {
+      refs.camelParts.velocity.y = CONFIG.camelJumpSpeed;
+      refs.camelState.isGrounded = false;
+      refs.camelState.coyoteTimer = 0;
+      SoundFX.jump(false);
+      spawnDustPuff(refs.camelGroup.position);
+    }
+    return;
+  }
   if (gameState.isMounted) {
     if (refs.horseState && (refs.horseState.isGrounded || refs.horseState.coyoteTimer > 0)) {
       refs.horseParts.velocity.y = CONFIG.horseJumpSpeed;
@@ -719,7 +745,7 @@ export function tryJump() {
 }
 
 export function tryDodgeRoll() {
-  if (gameState.isDead || gameState.isRolling || gameState.isMounted || gameState.isInChariot || gameState.isOnBird) return;
+  if (gameState.isDead || gameState.isRolling || gameState.isMounted || gameState.isOnCamel || gameState.isOnElephant || gameState.isInChariot || gameState.isOnBird) return;
   if (gameState.stamina < CONFIG.rollStaminaCost) {
     gameState.lowStaminaFlashTimer = 0.35;
     return;
@@ -1496,6 +1522,11 @@ export function restartGame() {
   gameState.isMounted = false;
   gameState.mountBlend = 0;
   gameState.isGalloping = false;
+  gameState.isOnCamel = false;
+  gameState.camelBlend = 0;
+  gameState.camelDesertBoostActive = false;
+  gameState.isOnElephant = false;
+  gameState.elephantBlend = 0;
   gameState.isInChariot = false;
   gameState.chariotBlend = 0;
   gameState.isOnBird = false;
@@ -1531,6 +1562,8 @@ export function restartGame() {
     return;
   }
   resetHorse();
+  resetCamel();
+  resetElephant();
   resetChariot();
   resetBird();
   resetFuelCrystals();
@@ -1661,8 +1694,8 @@ export function checkPlayerMeleeHit() {
   const pPos = refs.playerGroup.position;
   const isSeismicSlam = gameState.attackType === "seismic_slam";
   const isSunder = gameState.attackType === "sunder";
-  const reach = spec.reach + (gameState.isMounted ? 0.45 : 0);
-  const maxVertDiff = gameState.isMounted ? 3.0 : (isSeismicSlam ? 3.2 : 2.2);
+  const reach = spec.reach + ((gameState.isMounted || gameState.isOnCamel || gameState.isOnElephant) ? 0.55 : 0);
+  const maxVertDiff = (gameState.isMounted || gameState.isOnCamel || gameState.isOnElephant) ? 3.8 : (isSeismicSlam ? 3.2 : 2.2);
   const playerForward = new THREE.Vector3(
     Math.sin(refs.playerGroup.rotation.y),
     0,
@@ -1768,6 +1801,13 @@ export function updatePlayer(dt) {
     if (gameState.isMounted) {
       gameState.isMounted = false;
       gameState.isGalloping = false;
+    }
+    if (gameState.isOnCamel) {
+      gameState.isOnCamel = false;
+      gameState.camelDesertBoostActive = false;
+    }
+    if (gameState.isOnElephant) {
+      gameState.isOnElephant = false;
     }
     if (gameState.isInChariot) {
       gameState.isInChariot = false;
@@ -1992,6 +2032,170 @@ export function updatePlayer(dt) {
     }
 
     animateCharacter(dt, Math.abs(driveSpeed), isCharging);
+    return;
+  }
+
+  // War Elephant mounted riding, trample & Howdah archery/combat flow
+  if (gameState.isOnElephant && refs.elephantGroup) {
+    gameState.isRolling = false;
+    let combatLabel = null;
+
+    if (gameState.attackType) {
+      const totalDur = gameState.attackDuration || 0.38;
+      gameState.attackTimer -= dt;
+      const progress = 1 - Math.max(0, gameState.attackTimer) / totalDur;
+      const activeStart = getAttackHitStart(gameState.attackType);
+      if (progress >= activeStart && !gameState.attackHitDone) {
+        gameState.attackHitDone = true;
+        spawnSlashArc(pos, refs.playerGroup.rotation.y, gameState.attackType);
+        checkPlayerMeleeHit();
+      }
+      const finishedType = gameState.attackType;
+      if (gameState.attackTimer <= 0) {
+        gameState.attackType = null;
+        refs.playerVisual.rotation.y = 0;
+        if (finishedType === "combo") {
+          gameState.comboStep = (gameState.comboStep + 1) % WEAPON_STATS.dualswords.combo.length;
+          gameState.comboResetTimer = 0.55;
+        }
+      }
+      combatLabel = "HOWDAH ATTACK";
+    } else if (gameState.isCrystalSight) {
+      combatLabel = "CRYSTAL SIGHT";
+    } else if (gameState.isAiming) {
+      combatLabel = gameState.weapon === "spear" ? "AIMING SPEAR" : "HOWDAH AIM";
+    } else if (gameState.isBlocking) {
+      combatLabel = "HOWDAH BLOCK";
+    }
+
+    const eleSpeed = updateElephantMounted(dt, wantsRun);
+    pos.copy(getElephantSeatPosition());
+
+    if (gameState.isAiming || gameState.attackType) {
+      const aimYaw = Math.atan2(-Math.sin(camState.yaw), -Math.cos(camState.yaw));
+      let diff = aimYaw - refs.playerGroup.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      refs.playerGroup.rotation.y += diff * Math.min(1, dt * 16);
+    } else {
+      let diff = refs.elephantGroup.rotation.y - refs.playerGroup.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      refs.playerGroup.rotation.y += diff * Math.min(1, dt * 10);
+    }
+
+    if (combatLabel) gameState.actionLabel = combatLabel;
+    else if (refs.elephantState && refs.elephantState.stompTimer > 0) gameState.actionLabel = "EARTH STOMP";
+    else if (eleSpeed > 8.2) gameState.actionLabel = "TRAMPLE CHARGE";
+    else if (Math.abs(eleSpeed) > 0.3) gameState.actionLabel = "ELEPHANT MARCH";
+    else gameState.actionLabel = "ON WAR ELEPHANT";
+
+    const isCharging = wantsRun && eleSpeed > 8.2;
+    if (gameState.staminaRegenTimer > 0) {
+      gameState.staminaRegenTimer = Math.max(0, gameState.staminaRegenTimer - dt);
+    } else if (!isCharging && !gameState.attackType && gameState.stamina < CONFIG.maxStamina) {
+      const regenRate = gameState.isBlocking ? CONFIG.staminaRegenRate * 0.35 : CONFIG.staminaRegenRate;
+      gameState.stamina = Math.min(CONFIG.maxStamina, gameState.stamina + regenRate * dt);
+    }
+
+    if (gameState.lowStaminaFlashTimer > 0) {
+      gameState.lowStaminaFlashTimer = Math.max(0, gameState.lowStaminaFlashTimer - dt);
+    }
+    if (refs.playerParts.bowNockedArrow) {
+      refs.playerParts.bowNockedArrow.visible =
+        gameState.weapon === "bow" && gameState.arrows > 0 && gameState.bowCooldown <= 0;
+    }
+
+    animateCharacter(dt, Math.abs(eleSpeed), isCharging);
+    return;
+  }
+
+  // Camel mounted riding & combat flow
+  if (gameState.isOnCamel && refs.camelGroup) {
+    gameState.isRolling = false;
+    let combatLabel = null;
+
+    if (gameState.attackType) {
+      const totalDur = gameState.attackDuration || 0.38;
+      gameState.attackTimer -= dt;
+      const progress = 1 - Math.max(0, gameState.attackTimer) / totalDur;
+      const activeStart = getAttackHitStart(gameState.attackType);
+
+      if (progress >= activeStart && !gameState.attackHitDone) {
+        gameState.attackHitDone = true;
+        spawnSlashArc(pos, refs.playerGroup.rotation.y, gameState.attackType);
+        checkPlayerMeleeHit();
+      }
+      if (gameState.attackType === "spin" && progress >= 0.15 && progress <= 0.85) {
+        checkPlayerMeleeHit();
+      }
+
+      const finishedType = gameState.attackType;
+      if (gameState.attackTimer <= 0) {
+        gameState.attackType = null;
+        refs.playerVisual.rotation.y = 0;
+        if (finishedType === "combo") {
+          gameState.comboStep = (gameState.comboStep + 1) % WEAPON_STATS.dualswords.combo.length;
+          gameState.comboResetTimer = 0.55;
+          if (gameState.queuedCombo) {
+            gameState.queuedCombo = false;
+            tryAttack("combo");
+          }
+        }
+      }
+      combatLabel = "CAMEL ATTACK";
+    } else if (gameState.isCrystalSight) {
+      combatLabel = "CRYSTAL SIGHT";
+    } else if (gameState.isAiming) {
+      combatLabel = gameState.weapon === "spear" ? "AIMING SPEAR" : "AIMING BOW";
+    } else if (gameState.isBlocking) {
+      combatLabel = "CAMEL BLOCK";
+    }
+
+    const camelSpeed = updateCamelMounted(dt, moveDir, wantsRun);
+    pos.copy(getCamelSeatPosition());
+
+    if (gameState.isAiming || gameState.attackType) {
+      const aimYaw = Math.atan2(-Math.sin(camState.yaw), -Math.cos(camState.yaw));
+      let diff = aimYaw - refs.playerGroup.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      refs.playerGroup.rotation.y += diff * Math.min(1, dt * 16);
+    } else {
+      let diff = refs.camelGroup.rotation.y - refs.playerGroup.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      refs.playerGroup.rotation.y += diff * Math.min(1, dt * 10);
+    }
+
+    if (combatLabel) {
+      gameState.actionLabel = combatLabel;
+    } else if (refs.camelState && !refs.camelState.isGrounded) {
+      gameState.actionLabel = "CAMEL JUMP";
+    } else if (camelSpeed > 11.5) {
+      gameState.actionLabel = gameState.camelDesertBoostActive ? "DESERT STRIDE" : "CAMEL CANTER";
+    } else if (camelSpeed > 0.3) {
+      gameState.actionLabel = "CAMEL PACE";
+    } else {
+      gameState.actionLabel = "ON CAMEL";
+    }
+
+    if (gameState.staminaRegenTimer > 0) {
+      gameState.staminaRegenTimer = Math.max(0, gameState.staminaRegenTimer - dt);
+    } else if (!(wantsRun && moveDir) && !gameState.attackType && gameState.stamina < CONFIG.maxStamina) {
+      const regenRate = gameState.isBlocking ? CONFIG.staminaRegenRate * 0.35 : CONFIG.staminaRegenRate;
+      gameState.stamina = Math.min(CONFIG.maxStamina, gameState.stamina + regenRate * dt);
+    }
+
+    if (gameState.lowStaminaFlashTimer > 0) {
+      gameState.lowStaminaFlashTimer = Math.max(0, gameState.lowStaminaFlashTimer - dt);
+    }
+    if (refs.playerParts.bowNockedArrow) {
+      refs.playerParts.bowNockedArrow.visible =
+        gameState.weapon === "bow" && gameState.arrows > 0 && gameState.bowCooldown <= 0;
+    }
+
+    animateCharacter(dt, camelSpeed, camelSpeed > 11.5);
     return;
   }
 
@@ -2292,6 +2496,16 @@ export function animateCharacter(dt, speed, isSprinting) {
     p.rightLeg.rotation.set(0, 0, 0.08);
     refs.playerVisual.rotation.x = 0.04;
     p.capePivot.rotation.x = (speed > 13 ? 0.65 : (speed > 1 ? 0.28 : 0.08)) + Math.sin(p.animTime * 2) * 0.05;
+  } else if (gameState.isOnElephant) {
+    p.leftLeg.rotation.set(-0.48, 0, -0.44);
+    p.rightLeg.rotation.set(-0.48, 0, 0.44);
+    refs.playerVisual.rotation.x = speed > 8.2 ? 0.08 : 0.02;
+    p.capePivot.rotation.x = (speed > 8.2 ? 0.45 : 0.14) + Math.sin(p.animTime * 2) * 0.05;
+  } else if (gameState.isOnCamel) {
+    p.leftLeg.rotation.set(-0.56, 0, -0.36);
+    p.rightLeg.rotation.set(-0.56, 0, 0.36);
+    refs.playerVisual.rotation.x = speed > 11.5 ? 0.1 : 0.02;
+    p.capePivot.rotation.x = (speed > 11.5 ? 0.52 : 0.18) + Math.sin(p.animTime * 2) * 0.06;
   } else if (gameState.isMounted) {
     // Riding astride saddle pose
     p.leftLeg.rotation.set(-0.62, 0, -0.34);

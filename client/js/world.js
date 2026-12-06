@@ -1814,8 +1814,14 @@ export function separateCharacters() {
     }
 
     if (!gameState.isInChariot) {
-      const riderPos = gameState.isMounted && refs.horseGroup ? refs.horseGroup.position : refs.playerGroup.position;
-      const riderRad = gameState.isMounted ? CONFIG.horseRadius : CONFIG.playerRadius;
+      const riderPos = (gameState.isOnElephant && refs.elephantGroup)
+        ? refs.elephantGroup.position
+        : ((gameState.isOnCamel && refs.camelGroup)
+            ? refs.camelGroup.position
+            : (gameState.isMounted && refs.horseGroup ? refs.horseGroup.position : refs.playerGroup.position));
+      const riderRad = gameState.isOnElephant
+        ? CONFIG.elephantRadius
+        : (gameState.isOnCamel ? CONFIG.camelRadius : (gameState.isMounted ? CONFIG.horseRadius : CONFIG.playerRadius));
       if (Math.abs(refs.chariotGroup.position.y - riderPos.y) <= 2.4) {
         for (let h = 0; h < hullParts.length; h++) {
           const part = hullParts[h];
@@ -1837,8 +1843,14 @@ export function separateCharacters() {
 
   if (gameState.isInChariot) return;
 
-  const pPos = gameState.isMounted && refs.horseGroup ? refs.horseGroup.position : refs.playerGroup.position;
-  const pRad = gameState.isMounted ? CONFIG.horseRadius : CONFIG.playerRadius;
+  const pPos = (gameState.isOnElephant && refs.elephantGroup)
+    ? refs.elephantGroup.position
+    : ((gameState.isOnCamel && refs.camelGroup)
+        ? refs.camelGroup.position
+        : (gameState.isMounted && refs.horseGroup ? refs.horseGroup.position : refs.playerGroup.position));
+  const pRad = gameState.isOnElephant
+    ? CONFIG.elephantRadius
+    : (gameState.isOnCamel ? CONFIG.camelRadius : (gameState.isMounted ? CONFIG.horseRadius : CONFIG.playerRadius));
 
   for (let i = 0; i < refs.enemies.length; i++) {
     const en = refs.enemies[i];
