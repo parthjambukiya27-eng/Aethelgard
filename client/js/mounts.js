@@ -2,6 +2,7 @@
 // MOUNTS: HORSE, TWO-HORSE CHARIOT, FLYING WOODEN BIRD & FUEL CRYSTALS
 // ============================================================================
 import { CONFIG } from "./config.js";
+import { getCatalogEntry } from "./catalog.js";
 import { gameState, keys, refs } from "./state.js";
 import { SoundFX } from "./audio.js";
 import { getTerrainHeight, getNearbyColliders, resolveEntityCollisions } from "./world.js";
@@ -196,7 +197,8 @@ export function spawnWhistleRing(pos) {
 export function whistleForHorse() {
   if (gameState.isDead || !refs.horseGroup) return;
   if (!isMountUnlocked("horse")) {
-    showCombatToast("Warhorse unlocks after Chapter 1 in Story Mode!", 1.8);
+    const entry = getCatalogEntry("vehicle", "horse");
+    showCombatToast((entry && entry.storyUnlock && entry.storyUnlock.description) || "Warhorse is locked!", 2.0);
     return;
   }
   if (gameState.isMounted) {
@@ -310,7 +312,8 @@ export function tryMountOrDismount() {
 
   if (canMountBird && (!canMountHorse || birdDist <= horseDist) && (!canBoardChariot || birdDist <= chariotDist)) {
     if (!isMountUnlocked("bird")) {
-      showCombatToast("Flying Wooden Bird unlocks in Chapter 4 of Story Mode!", 2.0);
+      const entry = getCatalogEntry("vehicle", "bird");
+      showCombatToast((entry && entry.storyUnlock && entry.storyUnlock.description) || "Flying Wooden Bird is locked!", 2.0);
       return;
     }
     gameState.isOnBird = true;
@@ -324,7 +327,8 @@ export function tryMountOrDismount() {
 
   if (canBoardChariot && (!canMountHorse || chariotDist <= horseDist)) {
     if (!isMountUnlocked("chariot")) {
-      showCombatToast("Two-Horse Chariot unlocks in Chapter 3 of Story Mode!", 2.0);
+      const entry = getCatalogEntry("vehicle", "chariot");
+      showCombatToast((entry && entry.storyUnlock && entry.storyUnlock.description) || "Two-Horse Chariot is locked!", 2.0);
       return;
     }
     gameState.isInChariot = true;
@@ -339,7 +343,8 @@ export function tryMountOrDismount() {
 
   if (canMountHorse) {
     if (!isMountUnlocked("horse")) {
-      showCombatToast("Chestnut Warhorse unlocks in Chapter 2 of Story Mode!", 2.0);
+      const entry = getCatalogEntry("vehicle", "horse");
+      showCombatToast((entry && entry.storyUnlock && entry.storyUnlock.description) || "Chestnut Warhorse is locked!", 2.0);
       return;
     }
     gameState.isMounted = true;

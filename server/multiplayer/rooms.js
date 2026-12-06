@@ -3,6 +3,17 @@
 // Up to 4 logged-in players per room. Server decides all health & damage.
 // ============================================================================
 import crypto from "crypto";
+import GameSave from "../models/GameSave.js";
+import { isDatabaseConnected } from "../db.js";
+import {
+  WEAPON_CATALOG,
+  VEHICLE_CATALOG,
+  CATALOG_UPGRADE_RECIPES,
+  VALID_WEAPON_IDS,
+  VALID_VEHICLE_IDS,
+  computeSurvivalLevel,
+  resolveOwnedCatalogItems
+} from "../../client/js/catalog.js";
 
 export const MAX_PLAYERS_PER_ROOM = 4;
 export const MAX_HEALTH = 100;
@@ -20,15 +31,15 @@ const ROLL_DURATION_MS = 680;
 const ROLL_COOLDOWN_MS = 950;
 const PROJECTILE_TTL_MS = 5500;
 
-const VALID_WEAPONS = new Set(["sword", "bow", "spear", "dualswords"]);
-const VALID_MOUNTS = new Set(["foot", "horse", "chariot", "bird"]);
+const VALID_WEAPONS = new Set(VALID_WEAPON_IDS);
+const VALID_MOUNTS = new Set(["foot", ...VALID_VEHICLE_IDS]);
 const VALID_CAMP_KINDS = new Set(["campfire", "tent", "palisade", "watchtower"]);
 
 const MOUNT_MAX_SPEED = {
   foot: 16,
-  horse: 24,
-  chariot: 25,
-  bird: 30
+  horse: VEHICLE_CATALOG.horse.stats.maxServerSpeed,
+  chariot: VEHICLE_CATALOG.chariot.stats.maxServerSpeed,
+  bird: VEHICLE_CATALOG.bird.stats.maxServerSpeed
 };
 
 const WAYSTONE_HUBS = [
@@ -44,13 +55,31 @@ function isValidWaystoneDestination(x, z) {
 }
 
 const WEAPON_DAMAGE = {
-  sword: { light: 20, heavy: 45, arrow: 20, throw: 20, cooldownMs: 240 },
-  bow: { arrow: 22, headshotMult: 1.75, cooldownMs: 240 },
-  spear: { thrust: 26, sweep: 36, throw: 52, cooldownMs: 260 },
-  dualswords: { combo: 18, spin: 38, cooldownMs: 150 }
+  sword: {
+    ...WEAPON_CATALOG.sword.stats.pvpBaseDamage,
+    cooldownMs: WEAPON_CATALOG.sword.stats.pvpCooldownMs
+  },
+  bow: {
+    ...WEAPON_CATALOG.bow.stats.pvpBaseDamage,
+    headshotMult: WEAPON_CATALOG.bow.stats.pvpHeadshotMult,
+    cooldownMs: WEAPON_CATALOG.bow.stats.pvpCooldownMs
+  },
+  spear: {
+    ...WEAPON_CATALOG.spear.stats.pvpBaseDamage,
+    cooldownMs: WEAPON_CATALOG.spear.stats.pvpCooldownMs
+  },
+  dualswords: {
+    ...WEAPON_CATALOG.dualswords.stats.pvpBaseDamage,
+    cooldownMs: WEAPON_CATALOG.dualswords.stats.pvpCooldownMs
+  }
 };
 
-const UPGRADE_DMG_MULT = { 1: 1.0, 2: 1.25, 3: 1.55, 4: 1.9 };
+const UPGRADE_DMG_MULT = {
+  1: 1.0,
+  2: CATALOG_UPGRADE_RECIPES[2].dmgMult,
+  3: CATALOG_UPGRADE_RECIPES[3].dmgMult,
+  4: CATALOG_UPGRADE_RECIPES[4].dmgMult
+};
 
 const PVE_DAMAGE = {
   guardian: 18,
@@ -107,6 +136,8 @@ function serializePlayer(p) {
     weapon: p.weapon,
     weaponLevel: p.weaponLevel,
     mount: p.mount,
+    ownership: p.ownership,
+    survivalLevel: p.survivalLevel,
     mountSpeed: p.mountSpeed,
     isFlying: p.isFlying,
     isGrounded: p.isGrounded,
@@ -161,9 +192,39 @@ function isNearCampHealSpot(room, player) {
   return false;
 }
 
-export function createMultiplayerController(io) {
+export function createMultiplayerController(io, {
+  SaveModel = GameSave,
+  checkDbConnected = isDatabaseConnected
+} = {}) {
   const rooms = new Map();
   const socketToRoom = new Map();
+
+  async function resolvePlayerServerOwnership(userId) {
+    let savedDoc = null;
+    if (checkDbConnected()) {
+      try {
+        savedDoc = await SaveModel.findOne({ userId, mode: "survival" }).lean();
+      } catch (_) {}
+    }
+    const surv = (savedDoc && savedDoc.survival) || {};
+    const world = (savedDoc && savedDoc.world) || {};
+    const prevOwn = (savedDoc && savedDoc.ownership) || {};
+    const prevStory = (savedDoc && savedDoc.story) || {};
+    const survivalLevel = computeSurvivalLevel({
+      daysSurvived: surv.daysSurvived,
+      nightKills: surv.nightKills,
+      enemiesDefeated: world.enemiesDefeated,
+      savedLevel: surv.level
+    });
+    const ownership = resolveOwnedCatalogItems({
+      mode: "survival",
+      survivalLevel,
+      legacyWeapons: [...(prevOwn.weapons || []), ...(prevStory.unlockedWeapons || [])],
+      legacySpells: [...(prevOwn.spells || []), ...(prevStory.unlockedSpells || [])],
+      legacyVehicles: [...(prevOwn.vehicles || []), ...(prevStory.unlockedMounts || [])]
+    });
+    return { ownership, survivalLevel };
+  }
 
   // Require authenticated login session at Socket.IO handshake
   io.use((socket, next) => {
@@ -211,9 +272,18 @@ export function createMultiplayerController(io) {
     io.to(code).emit("chat:message", makeChatPacket("system", "System", msgText, true));
   }
 
-  function createPlayerRecord(socket, room, initial = {}) {
+  function createPlayerRecord(socket, room, initial = {}, ownedCtx = null) {
     const user = socket.data.user;
     const now = Date.now();
+    const owned = (ownedCtx && ownedCtx.ownership) || resolveOwnedCatalogItems({ mode: "survival", survivalLevel: 1 });
+    const survivalLevel = (ownedCtx && ownedCtx.survivalLevel) || 1;
+    const reqWeapon = VALID_WEAPONS.has(initial.weapon) && owned.weapons.includes(initial.weapon)
+      ? initial.weapon
+      : (owned.weapons[0] || "sword");
+    const reqMount = initial.mount === "foot" || (VALID_MOUNTS.has(initial.mount) && owned.vehicles.includes(initial.mount))
+      ? initial.mount
+      : "foot";
+
     return {
       id: socket.id,
       userId: user.id,
@@ -227,9 +297,11 @@ export function createMultiplayerController(io) {
       health: MAX_HEALTH,
       maxHealth: MAX_HEALTH,
       isDead: false,
-      weapon: VALID_WEAPONS.has(initial.weapon) ? initial.weapon : "sword",
+      weapon: reqWeapon,
       weaponLevel: 1, // Server-authoritative; cannot be spoofed via client state
-      mount: VALID_MOUNTS.has(initial.mount) ? initial.mount : "foot",
+      mount: reqMount,
+      ownership: owned,
+      survivalLevel,
       mountSpeed: 0,
       isFlying: false,
       isGrounded: true,
@@ -278,7 +350,7 @@ export function createMultiplayerController(io) {
     socket.data.user = user;
     socket.data.lastRoomOpAt = 0;
 
-    socket.on("room:create", (payload, ack) => {
+    socket.on("room:create", async (payload, ack) => {
       const cb = typeof ack === "function" ? ack : () => {};
       const authedUser = getSessionUser(socket);
       if (!authedUser) {
@@ -294,6 +366,7 @@ export function createMultiplayerController(io) {
         return cb({ ok: false, error: "Multiplayer is available in Survival / Adventure mode only." });
       }
 
+      const ownedCtx = await resolvePlayerServerOwnership(authedUser.id);
       leaveCurrentRoom(socket, "left");
 
       const code = generateRoomCode(rooms);
@@ -314,7 +387,7 @@ export function createMultiplayerController(io) {
           : []
       };
 
-      const player = createPlayerRecord(socket, room, payload && payload.initialState);
+      const player = createPlayerRecord(socket, room, payload && payload.initialState, ownedCtx);
       room.players.set(socket.id, player);
       rooms.set(code, room);
       socketToRoom.set(socket.id, code);
@@ -330,7 +403,7 @@ export function createMultiplayerController(io) {
       ));
     });
 
-    socket.on("room:join", (payload, ack) => {
+    socket.on("room:join", async (payload, ack) => {
       const cb = typeof ack === "function" ? ack : () => {};
       const authedUser = getSessionUser(socket);
       if (!authedUser) {
@@ -371,9 +444,10 @@ export function createMultiplayerController(io) {
         return cb({ ok: false, error: `Room "${code}" is full (max ${MAX_PLAYERS_PER_ROOM} players).` });
       }
 
+      const ownedCtx = await resolvePlayerServerOwnership(authedUser.id);
       leaveCurrentRoom(socket, "left");
 
-      const player = createPlayerRecord(socket, room, payload && payload.initialState);
+      const player = createPlayerRecord(socket, room, payload && payload.initialState, ownedCtx);
       const angle = (room.players.size * Math.PI) / 2;
       player.x = Number((Math.cos(angle) * 2.8).toFixed(2));
       player.z = Number((Math.sin(angle) * 2.8).toFixed(2));
@@ -415,7 +489,22 @@ export function createMultiplayerController(io) {
       const elapsedSec = Math.max(0.05, (now - player.lastStateAt) / 1000);
       player.lastStateAt = now;
 
-      const nextMount = VALID_MOUNTS.has(data.mount) ? data.mount : player.mount;
+      const requestedMount = VALID_MOUNTS.has(data.mount) ? data.mount : player.mount;
+      const mountAllowed = requestedMount === "foot" || (player.ownership && player.ownership.vehicles.includes(requestedMount));
+      const nextMount = mountAllowed ? requestedMount : player.mount;
+
+      const requestedWeapon = VALID_WEAPONS.has(data.weapon) ? data.weapon : player.weapon;
+      const weaponAllowed = Boolean(player.ownership && player.ownership.weapons.includes(requestedWeapon));
+
+      if (!mountAllowed || (data.weapon && !weaponAllowed)) {
+        socket.emit("player:ownership", {
+          ownership: player.ownership,
+          weapon: player.weapon,
+          mount: player.mount,
+          survivalLevel: player.survivalLevel
+        });
+      }
+
       const nextX = clampNum(data.x, -WORLD_LIMIT, WORLD_LIMIT, player.x);
       const nextY = clampNum(data.y, -25, 160, player.y);
       const nextZ = clampNum(data.z, -WORLD_LIMIT, WORLD_LIMIT, player.z);
@@ -441,7 +530,7 @@ export function createMultiplayerController(io) {
       player.z = nextZ;
       player.yaw = clampNum(data.yaw, -Math.PI * 8, Math.PI * 8, player.yaw);
       player.pitch = clampNum(data.pitch, -2.5, 2.5, player.pitch);
-      if (VALID_WEAPONS.has(data.weapon)) player.weapon = data.weapon;
+      if (weaponAllowed) player.weapon = requestedWeapon;
       player.mount = nextMount;
       player.mountSpeed = clampNum(data.mountSpeed, 0, 35, 0);
       player.isFlying = nextMount === "bird" && Boolean(data.isFlying);

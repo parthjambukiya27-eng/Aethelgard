@@ -4,6 +4,7 @@
 // 2. Survival/Adventure Mode: hunger, gathering, crafting, camp & night fury.
 // ============================================================================
 import { CONFIG, WEAPON_STATS, MATERIAL_INFO } from "./config.js";
+import { WEAPON_CATALOG, VEHICLE_CATALOG, SPELL_CATALOG, resolveOwnedCatalogItems, computeSurvivalLevel } from "./catalog.js";
 import { gameState, refs, addCollectedMaterial } from "./state.js";
 import { SoundFX } from "./audio.js";
 import { spawnImpactSparks, showCombatToast } from "./effects.js";
@@ -147,28 +148,70 @@ export function advanceCutscene() {
   }
 }
 
+export function syncLocalCatalogOwnership() {
+  const sp = gameState.storyProgress || {};
+  const sv = gameState.survival || {};
+  const owned = resolveOwnedCatalogItems({
+    mode: gameState.gameMode,
+    storyChapter: sp.chapter || gameState.storyPart || 1,
+    survivalLevel: sv.level || 1,
+    legacyWeapons: sp.unlockedWeapons,
+    legacySpells: sp.unlockedSpells,
+    legacyVehicles: sp.unlockedMounts
+  });
+  gameState.ownership = owned;
+  if (gameState.storyProgress) {
+    gameState.storyProgress.unlockedWeapons = owned.weapons.slice();
+    gameState.storyProgress.unlockedSpells = owned.spells.slice();
+    gameState.storyProgress.unlockedMounts = owned.vehicles.slice();
+  }
+  return owned;
+}
+
 export function isWeaponUnlocked(weaponName) {
+  if (gameState.ownership && Array.isArray(gameState.ownership.weapons)) {
+    return gameState.ownership.weapons.includes(weaponName);
+  }
   if (gameState.gameMode !== "story") return true;
   const list = (gameState.storyProgress && gameState.storyProgress.unlockedWeapons) || ["sword"];
   return list.includes(weaponName);
 }
 
+export function isSpellUnlocked(spellId) {
+  if (gameState.ownership && Array.isArray(gameState.ownership.spells)) {
+    return gameState.ownership.spells.includes(spellId);
+  }
+  const list = (gameState.storyProgress && gameState.storyProgress.unlockedSpells) || [];
+  return list.includes(spellId);
+}
+
 export function isMountUnlocked(mountKey) {
+  if (gameState.ownership && Array.isArray(gameState.ownership.vehicles)) {
+    return gameState.ownership.vehicles.includes(mountKey);
+  }
   if (gameState.gameMode !== "story") return true;
   const list = (gameState.storyProgress && gameState.storyProgress.unlockedMounts) || [];
   return list.includes(mountKey);
 }
 
-function unlockStoryWeapon(w) {
-  if (!gameState.storyProgress.unlockedWeapons.includes(w)) {
-    gameState.storyProgress.unlockedWeapons.push(w);
-  }
-}
-
-function unlockStoryMount(m) {
-  if (!gameState.storyProgress.unlockedMounts.includes(m)) {
-    gameState.storyProgress.unlockedMounts.push(m);
-  }
+function unlockStoryItemsForChapter(chapterNum) {
+  const sp = gameState.storyProgress;
+  Object.values(WEAPON_CATALOG).forEach(function (item) {
+    if (item.storyUnlock.chapter <= chapterNum && !sp.unlockedWeapons.includes(item.id)) {
+      sp.unlockedWeapons.push(item.id);
+    }
+  });
+  Object.values(SPELL_CATALOG).forEach(function (item) {
+    if (item.storyUnlock.chapter <= chapterNum && !sp.unlockedSpells.includes(item.id)) {
+      sp.unlockedSpells.push(item.id);
+    }
+  });
+  Object.values(VEHICLE_CATALOG).forEach(function (item) {
+    if (item.storyUnlock.chapter <= chapterNum && !sp.unlockedMounts.includes(item.id)) {
+      sp.unlockedMounts.push(item.id);
+    }
+  });
+  syncLocalCatalogOwnership();
 }
 
 export function getBossKeyForEnemy(en) {
@@ -202,8 +245,7 @@ export function updateStoryProgression() {
   if (ch === 1 && gameState.enemiesDefeated >= 2) {
     sp.chapter = 2;
     gameState.storyPart = 2;
-    unlockStoryWeapon("bow");
-    unlockStoryMount("horse");
+    unlockStoryItemsForChapter(2);
     gameState.gold += 75;
     gameState.arrows = Math.min(CONFIG.maxArrows, gameState.arrows + 10);
     addCollectedMaterial("ore", 1);
@@ -222,8 +264,7 @@ export function updateStoryProgression() {
     if (hasWood && hasOre && hasCrystal && hasBosses) {
       sp.chapter = 3;
       gameState.storyPart = 3;
-      unlockStoryWeapon("spear");
-      unlockStoryMount("chariot");
+      unlockStoryItemsForChapter(3);
       gameState.gold += 150;
       addCollectedMaterial("core", 1);
       gameState.health = CONFIG.maxHealth;
@@ -235,8 +276,7 @@ export function updateStoryProgression() {
     if (sp.bossesDefeated.includes("mountain_brute")) {
       sp.chapter = 4;
       gameState.storyPart = 4;
-      unlockStoryWeapon("dualswords");
-      unlockStoryMount("bird");
+      unlockStoryItemsForChapter(4);
       gameState.birdFuel = CONFIG.birdMaxFuel;
       gameState.gold += 200;
       addCollectedMaterial("core", 2);
@@ -649,6 +689,18 @@ export function updateSurvivalMode(dt) {
 
   if (gameState.gameMode !== "survival" || gameState.screenMode !== "playing" || gameState.isDead) {
     return;
+  }
+
+  const nextSurvLvl = computeSurvivalLevel({
+    daysSurvived: gameState.survival.daysSurvived,
+    nightKills: gameState.survival.nightKills,
+    enemiesDefeated: gameState.enemiesDefeated,
+    savedLevel: gameState.survival.level || 1
+  });
+  if (nextSurvLvl > (gameState.survival.level || 1)) {
+    gameState.survival.level = nextSurvLvl;
+    syncLocalCatalogOwnership();
+    showCombatToast("Survival Level " + nextSurvLvl + " Reached!", 2.2);
   }
 
   // Track day rollovers across dawn (0.25)

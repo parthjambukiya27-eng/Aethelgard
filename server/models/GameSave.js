@@ -116,16 +116,23 @@ const gameSaveSchema = new mongoose.Schema(
     story: {
       chapter: { type: Number, default: 1, min: 1, max: 5 },
       unlockedWeapons: { type: [String], default: ["sword"] },
+      unlockedSpells: { type: [String], default: [] },
       unlockedMounts: { type: [String], default: [] },
       bossesDefeated: { type: [String], default: [] },
       seenCutscenes: { type: [Number], default: [] }
     },
     survival: {
+      level: { type: Number, default: 1, min: 1 },
       hunger: { type: Number, default: 100, min: 0, max: 100 },
       rations: { type: Number, default: 2, min: 0 },
       daysSurvived: { type: Number, default: 0, min: 0 },
       nightKills: { type: Number, default: 0, min: 0 },
       campStructures: { type: [campStructureSchema], default: [] }
+    },
+    ownership: {
+      weapons: { type: [String], default: ["sword"] },
+      spells: { type: [String], default: [] },
+      vehicles: { type: [String], default: [] }
     },
     checkpointReason: {
       type: String,

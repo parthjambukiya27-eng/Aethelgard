@@ -18,7 +18,8 @@ import {
   getBossKeyForEnemy,
   rebuildCampStructures,
   clearCampStructures,
-  toggleSurvivalModal
+  toggleSurvivalModal,
+  syncLocalCatalogOwnership
 } from "./modes.js";
 import { toggleFastTravelModal } from "./wildlife.js";
 
@@ -1047,6 +1048,23 @@ export async function saveGameToCloud(options) {
     }
 
     const savedMode = data.save.mode === "survival" ? "survival" : "story";
+    // Apply server-controlled ownership returned by MongoDB save endpoint
+    if (data.save.ownership) {
+      gameState.ownership = {
+        weapons: Array.isArray(data.save.ownership.weapons) ? data.save.ownership.weapons.slice() : ["sword"],
+        spells: Array.isArray(data.save.ownership.spells) ? data.save.ownership.spells.slice() : [],
+        vehicles: Array.isArray(data.save.ownership.vehicles) ? data.save.ownership.vehicles.slice() : []
+      };
+      if (gameState.storyProgress) {
+        gameState.storyProgress.unlockedWeapons = gameState.ownership.weapons.slice();
+        gameState.storyProgress.unlockedSpells = gameState.ownership.spells.slice();
+        gameState.storyProgress.unlockedMounts = gameState.ownership.vehicles.slice();
+      }
+      if (!gameState.ownership.weapons.includes(gameState.weapon)) {
+        gameState.weapon = "";
+        setActiveWeapon(gameState.ownership.weapons[0] || "sword");
+      }
+    }
     const savedTime = new Date(data.save.savedAt || Date.now()).toLocaleTimeString();
     gameState.lastSaveLabel = savedMode.toUpperCase() + " saved at " + savedTime;
     refs.autoSaveTimer = CONFIG.autoSaveIntervalSec;
@@ -1217,27 +1235,41 @@ export async function loadGameFromCloud(requestedMode, isStartup) {
       gameState.storyProgress = {
         chapter: typeof story.chapter === "number" ? story.chapter : gameState.storyPart,
         unlockedWeapons: Array.isArray(story.unlockedWeapons) && story.unlockedWeapons.length ? story.unlockedWeapons.slice() : ["sword"],
+        unlockedSpells: Array.isArray(story.unlockedSpells) ? story.unlockedSpells.slice() : [],
         unlockedMounts: Array.isArray(story.unlockedMounts) ? story.unlockedMounts.slice() : [],
         bossesDefeated: Array.isArray(story.bossesDefeated) ? story.bossesDefeated.slice() : [],
         seenCutscenes: Array.isArray(story.seenCutscenes) ? story.seenCutscenes.slice() : []
       };
       gameState.storyPart = gameState.storyProgress.chapter;
-      gameState.survival = { hunger: 100, rations: 2, daysSurvived: 0, nightKills: 0, campStructures: [] };
+      gameState.survival = { level: 1, hunger: 100, rations: 2, daysSurvived: 0, nightKills: 0, campStructures: [] };
     } else {
       gameState.storyProgress = {
         chapter: 1,
-        unlockedWeapons: ["sword", "bow", "spear", "dualswords"],
-        unlockedMounts: ["horse", "chariot", "bird"],
+        unlockedWeapons: Array.isArray(story.unlockedWeapons) ? story.unlockedWeapons.slice() : ["sword", "bow", "spear", "dualswords"],
+        unlockedSpells: Array.isArray(story.unlockedSpells) ? story.unlockedSpells.slice() : [],
+        unlockedMounts: Array.isArray(story.unlockedMounts) ? story.unlockedMounts.slice() : ["horse", "chariot", "bird"],
         bossesDefeated: [],
         seenCutscenes: []
       };
       gameState.survival = {
+        level: typeof surv.level === "number" ? Math.max(1, surv.level) : 1,
         hunger: typeof surv.hunger === "number" ? surv.hunger : 100,
         rations: typeof surv.rations === "number" ? surv.rations : 2,
         daysSurvived: typeof surv.daysSurvived === "number" ? surv.daysSurvived : 0,
         nightKills: typeof surv.nightKills === "number" ? surv.nightKills : 0,
         campStructures: Array.isArray(surv.campStructures) ? surv.campStructures.slice() : []
       };
+    }
+
+    // Apply server-controlled ownership (with safe fallback for legacy saves)
+    if (data.ownership && Array.isArray(data.ownership.weapons)) {
+      gameState.ownership = {
+        weapons: data.ownership.weapons.slice(),
+        spells: Array.isArray(data.ownership.spells) ? data.ownership.spells.slice() : [],
+        vehicles: Array.isArray(data.ownership.vehicles) ? data.ownership.vehicles.slice() : []
+      };
+    } else {
+      syncLocalCatalogOwnership();
     }
 
     for (let i = 0; i < refs.enemies.length; i++) {
@@ -1428,21 +1460,24 @@ export function startNewMode(mode) {
     gameState.storyProgress = {
       chapter: 1,
       unlockedWeapons: ["sword"],
+      unlockedSpells: [],
       unlockedMounts: [],
       bossesDefeated: [],
       seenCutscenes: []
     };
-    gameState.survival = { hunger: 100, rations: 2, daysSurvived: 0, nightKills: 0, campStructures: [] };
+    gameState.survival = { level: 1, hunger: 100, rations: 2, daysSurvived: 0, nightKills: 0, campStructures: [] };
   } else {
     gameState.storyProgress = {
       chapter: 1,
       unlockedWeapons: ["sword", "bow", "spear", "dualswords"],
+      unlockedSpells: [],
       unlockedMounts: ["horse", "chariot", "bird"],
       bossesDefeated: [],
       seenCutscenes: []
     };
-    gameState.survival = { hunger: 100, rations: 3, daysSurvived: 0, nightKills: 0, campStructures: [] };
+    gameState.survival = { level: 1, hunger: 100, rations: 3, daysSurvived: 0, nightKills: 0, campStructures: [] };
   }
+  syncLocalCatalogOwnership();
 
   gameState.weapon = "";
   setActiveWeapon("sword");

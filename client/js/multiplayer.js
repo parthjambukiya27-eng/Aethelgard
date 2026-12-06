@@ -504,6 +504,24 @@ function attachSocketListeners(socket) {
     if (refs.playerParts && refs.playerParts.velocity) refs.playerParts.velocity.set(0, 0, 0);
   });
 
+  socket.on("player:ownership", (data) => {
+    if (!data || !data.ownership) return;
+    gameState.ownership = {
+      weapons: Array.isArray(data.ownership.weapons) ? data.ownership.weapons.slice() : ["sword"],
+      spells: Array.isArray(data.ownership.spells) ? data.ownership.spells.slice() : [],
+      vehicles: Array.isArray(data.ownership.vehicles) ? data.ownership.vehicles.slice() : []
+    };
+    if (typeof data.survivalLevel === "number" && gameState.survival) {
+      gameState.survival.level = data.survivalLevel;
+    }
+    if (data.mount === "foot") {
+      gameState.isMounted = false;
+      gameState.isInChariot = false;
+      gameState.isOnBird = false;
+    }
+    showCombatToast("Server enforced owned items.", 1.6);
+  });
+
   socket.on("player:health", (data) => {
     if (!data) return;
     if (data.playerId === mpState.selfId) {
@@ -693,6 +711,17 @@ export async function createSurvivalRoom() {
       mpState.hostId = res.room.hostId;
       mpState.maxPlayers = res.room.maxPlayers || 4;
       syncRemoteRoster(res.room.players || []);
+      const selfEntry = (res.room.players || []).find((p) => p.id === mpState.selfId);
+      if (selfEntry && selfEntry.ownership) {
+        gameState.ownership = {
+          weapons: selfEntry.ownership.weapons.slice(),
+          spells: (selfEntry.ownership.spells || []).slice(),
+          vehicles: selfEntry.ownership.vehicles.slice()
+        };
+        if (typeof selfEntry.survivalLevel === "number" && gameState.survival) {
+          gameState.survival.level = selfEntry.survivalLevel;
+        }
+      }
       setLobbyStatus("Created room " + res.room.code, false);
       showCombatToast("Survival Room " + res.room.code + " Created! Share code to invite up to 4 players.", 3.2);
       refreshMultiplayerLobbyUI();
@@ -748,6 +777,17 @@ export async function joinSurvivalRoom(rawCode) {
       }
 
       syncRemoteRoster(res.room.players || []);
+      const selfEntry = (res.room.players || []).find((p) => p.id === mpState.selfId);
+      if (selfEntry && selfEntry.ownership) {
+        gameState.ownership = {
+          weapons: selfEntry.ownership.weapons.slice(),
+          spells: (selfEntry.ownership.spells || []).slice(),
+          vehicles: selfEntry.ownership.vehicles.slice()
+        };
+        if (typeof selfEntry.survivalLevel === "number" && gameState.survival) {
+          gameState.survival.level = selfEntry.survivalLevel;
+        }
+      }
       setLobbyStatus("Joined room " + res.room.code, false);
       showCombatToast("Joined Survival Room " + res.room.code + "!", 2.4);
       refreshMultiplayerLobbyUI();

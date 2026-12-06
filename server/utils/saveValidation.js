@@ -1,11 +1,20 @@
 // ============================================================================
 // GAME SAVE VALIDATOR (/server/utils/saveValidation.js)
-// Strictly validates & normalizes per-user, per-mode game save payloads.
+// Strictly validates saves & enforces server-side item ownership via catalog.js.
 // ============================================================================
+import {
+  VALID_WEAPON_IDS,
+  VALID_SPELL_IDS,
+  VALID_VEHICLE_IDS,
+  computeSurvivalLevel,
+  resolveOwnedCatalogItems
+} from "../../client/js/catalog.js";
+
 export const VALID_GAME_MODES = new Set(["story", "survival"]);
-const VALID_WEAPONS = new Set(["sword", "bow", "spear", "dualswords"]);
-const VALID_MOUNTS = new Set(["horse", "chariot", "bird"]);
-const VALID_RIDES = new Set(["foot", "horse", "chariot", "bird"]);
+const VALID_WEAPONS = new Set(VALID_WEAPON_IDS);
+const VALID_SPELLS = new Set(VALID_SPELL_IDS);
+const VALID_MOUNTS = new Set(VALID_VEHICLE_IDS);
+const VALID_RIDES = new Set(["foot", ...VALID_VEHICLE_IDS]);
 const VALID_QUEST_STATES = new Set(["available", "active", "completed"]);
 const VALID_BOSSES = new Set(["forest_stalker", "desert_brute", "mountain_brute", "malakor"]);
 const VALID_CAMP_KINDS = new Set(["campfire", "tent", "palisade", "watchtower"]);
@@ -169,18 +178,7 @@ export function validateGameSavePayload(body) {
       }
     }
   }
-  const story = {
-    chapter: clampInt(storyRaw.chapter, 1, 5, world.storyPart),
-    unlockedWeapons: filterStringSet(
-      storyRaw.unlockedWeapons,
-      VALID_WEAPONS,
-      "sword"
-    ),
-    unlockedMounts: filterStringSet(storyRaw.unlockedMounts, VALID_MOUNTS, null),
-    bossesDefeated: filterStringSet(storyRaw.bossesDefeated, VALID_BOSSES, null),
-    seenCutscenes
-  };
-
+  const chapter = clampInt(storyRaw.chapter, 1, 5, world.storyPart);
   const survRaw = isPlainObject(body.survival) ? body.survival : {};
   const campStructures = [];
   if (Array.isArray(survRaw.campStructures)) {
@@ -193,7 +191,38 @@ export function validateGameSavePayload(body) {
       }
     }
   }
+  const survivalLevel = computeSurvivalLevel({
+    daysSurvived: clampInt(survRaw.daysSurvived, 0, 99999, 0),
+    nightKills: clampInt(survRaw.nightKills, 0, 999999, 0),
+    enemiesDefeated: world.enemiesDefeated,
+    savedLevel: survRaw.level
+  });
+
+  // Server computes owned weapons, spells & vehicles from catalog unlock rules
+  const ownership = resolveOwnedCatalogItems({
+    mode,
+    storyChapter: chapter,
+    survivalLevel
+  });
+
+  if (!ownership.weapons.includes(weapons.active)) {
+    weapons.active = ownership.weapons[0] || "sword";
+  }
+  if (rides.active !== "foot" && !ownership.vehicles.includes(rides.active)) {
+    rides.active = "foot";
+  }
+
+  const story = {
+    chapter,
+    unlockedWeapons: ownership.weapons.slice(),
+    unlockedSpells: ownership.spells.slice(),
+    unlockedMounts: ownership.vehicles.slice(),
+    bossesDefeated: filterStringSet(storyRaw.bossesDefeated, VALID_BOSSES, null),
+    seenCutscenes
+  };
+
   const survival = {
+    level: survivalLevel,
     hunger: clampNum(survRaw.hunger, 0, 100, 100),
     rations: clampInt(survRaw.rations, 0, 999, 2),
     daysSurvived: clampInt(survRaw.daysSurvived, 0, 99999, 0),
@@ -220,7 +249,72 @@ export function validateGameSavePayload(body) {
       world,
       story,
       survival,
+      ownership,
       checkpointReason
     }
   };
+}
+
+// Reconcile server ownership for both newly submitted payloads and legacy DB saves
+export function applyServerOwnershipToSave(saveData, existingDoc) {
+  const mode = saveData.mode === "survival" ? "survival" : "story";
+  const existing = existingDoc && typeof existingDoc.toObject === "function"
+    ? existingDoc.toObject()
+    : (existingDoc || null);
+
+  const prevStory = (existing && existing.story) || {};
+  const prevSurv = (existing && existing.survival) || {};
+  const prevOwn = (existing && existing.ownership) || {};
+
+  const curChapter = clampInt(
+    Math.max(saveData.story ? saveData.story.chapter : 1, prevStory.chapter || 1),
+    1,
+    5,
+    1
+  );
+
+  const survivalLevel = computeSurvivalLevel({
+    daysSurvived: Math.max((saveData.survival && saveData.survival.daysSurvived) || 0, prevSurv.daysSurvived || 0),
+    nightKills: Math.max((saveData.survival && saveData.survival.nightKills) || 0, prevSurv.nightKills || 0),
+    enemiesDefeated: (saveData.world && saveData.world.enemiesDefeated) || 0,
+    savedLevel: Math.max((saveData.survival && saveData.survival.level) || 1, prevSurv.level || 1)
+  });
+
+  // Preserve valid legacy unlocks stored on existing MongoDB documents so old saves never break
+  const legacyWeapons = existing
+    ? filterStringSet([...(prevStory.unlockedWeapons || []), ...(prevOwn.weapons || [])], VALID_WEAPONS, null)
+    : [];
+  const legacySpells = existing
+    ? filterStringSet([...(prevStory.unlockedSpells || []), ...(prevOwn.spells || [])], VALID_SPELLS, null)
+    : [];
+  const legacyVehicles = existing
+    ? filterStringSet([...(prevStory.unlockedMounts || []), ...(prevOwn.vehicles || [])], VALID_MOUNTS, null)
+    : [];
+
+  const ownership = resolveOwnedCatalogItems({
+    mode,
+    storyChapter: curChapter,
+    survivalLevel,
+    legacyWeapons,
+    legacySpells,
+    legacyVehicles
+  });
+
+  if (saveData.story) {
+    saveData.story.chapter = curChapter;
+    saveData.story.unlockedWeapons = ownership.weapons.slice();
+    saveData.story.unlockedSpells = ownership.spells.slice();
+    saveData.story.unlockedMounts = ownership.vehicles.slice();
+  }
+  if (saveData.survival) {
+    saveData.survival.level = survivalLevel;
+  }
+  if (saveData.weapons && !ownership.weapons.includes(saveData.weapons.active)) {
+    saveData.weapons.active = ownership.weapons[0] || "sword";
+  }
+  if (saveData.rides && saveData.rides.active !== "foot" && !ownership.vehicles.includes(saveData.rides.active)) {
+    saveData.rides.active = "foot";
+  }
+  saveData.ownership = ownership;
+  return saveData;
 }

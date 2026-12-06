@@ -6,13 +6,45 @@ import express from "express";
 import rateLimit from "express-rate-limit";
 import GameSave from "../models/GameSave.js";
 import { getDatabaseStatus, isDatabaseConnected } from "../db.js";
-import { validateGameSavePayload, normalizeGameMode } from "../utils/saveValidation.js";
+import {
+  validateGameSavePayload,
+  normalizeGameMode,
+  applyServerOwnershipToSave
+} from "../utils/saveValidation.js";
+import { computeSurvivalLevel, resolveOwnedCatalogItems } from "../../client/js/catalog.js";
 
 function sanitizeSaveDoc(doc) {
   if (!doc) return null;
-  const plain = typeof doc.toObject === "function" ? doc.toObject() : doc;
+  const plain = typeof doc.toObject === "function" ? doc.toObject() : { ...doc };
+  const mode = plain.mode === "survival" ? "survival" : "story";
+  const story = plain.story ? { ...plain.story } : { chapter: 1, unlockedWeapons: ["sword"], unlockedSpells: [], unlockedMounts: [], bossesDefeated: [], seenCutscenes: [] };
+  const survival = plain.survival ? { ...plain.survival } : { level: 1, hunger: 100, rations: 2, daysSurvived: 0, nightKills: 0, campStructures: [] };
+  const world = plain.world || { storyPart: 1, enemiesDefeated: 0 };
+
+  const survivalLevel = computeSurvivalLevel({
+    daysSurvived: survival.daysSurvived,
+    nightKills: survival.nightKills,
+    enemiesDefeated: world.enemiesDefeated,
+    savedLevel: survival.level
+  });
+  survival.level = survivalLevel;
+
+  const prevOwn = plain.ownership || {};
+  const ownership = resolveOwnedCatalogItems({
+    mode,
+    storyChapter: story.chapter || world.storyPart || 1,
+    survivalLevel,
+    legacyWeapons: [...(story.unlockedWeapons || []), ...(prevOwn.weapons || [])],
+    legacySpells: [...(story.unlockedSpells || []), ...(prevOwn.spells || [])],
+    legacyVehicles: [...(story.unlockedMounts || []), ...(prevOwn.vehicles || [])]
+  });
+
+  story.unlockedWeapons = ownership.weapons.slice();
+  story.unlockedSpells = ownership.spells.slice();
+  story.unlockedMounts = ownership.vehicles.slice();
+
   return {
-    mode: plain.mode || "story",
+    mode,
     position: plain.position,
     health: plain.health,
     stamina: plain.stamina,
@@ -21,8 +53,9 @@ function sanitizeSaveDoc(doc) {
     rides: plain.rides,
     quests: plain.quests,
     world: plain.world,
-    story: plain.story,
-    survival: plain.survival,
+    story,
+    survival,
+    ownership,
     checkpointReason: plain.checkpointReason,
     savedAt: plain.savedAt
   };
@@ -88,6 +121,36 @@ export function createSaveRouter({
     }
     return next();
   }
+
+  // GET /api/save/ownership?mode=story|survival — server-authoritative owned items
+  router.get("/ownership", saveRateLimiter, requireAuth, requireDatabase, async (req, res) => {
+    try {
+      const ownerId = req.session.user.id;
+      const mode = normalizeGameMode(req.query && req.query.mode) || "story";
+      const existing = await SaveModel.findOne({ userId: ownerId, mode });
+      if (existing) {
+        const sanitized = sanitizeSaveDoc(existing);
+        return res.json({
+          ok: true,
+          mode,
+          survivalLevel: sanitized.survival.level,
+          storyChapter: sanitized.story.chapter,
+          ownership: sanitized.ownership
+        });
+      }
+      const starterOwnership = resolveOwnedCatalogItems({ mode, storyChapter: 1, survivalLevel: 1 });
+      return res.json({
+        ok: true,
+        mode,
+        survivalLevel: 1,
+        storyChapter: 1,
+        ownership: starterOwnership
+      });
+    } catch (err) {
+      console.error("[Ownership Read Error]", err);
+      return res.status(500).json({ ok: false, error: "Failed to resolve item ownership." });
+    }
+  });
 
   // Block any parameterized /api/save/:targetUserId access targeting another user
   router.all("/:targetUserId", requireAuth, (req, res) => {
@@ -175,8 +238,9 @@ export function createSaveRouter({
         });
       }
 
+      const ownedPayload = applyServerOwnershipToSave(check.data, existing);
       const updateFields = {
-        ...check.data,
+        ...ownedPayload,
         userId: ownerId,
         mode,
         savedAt: new Date()

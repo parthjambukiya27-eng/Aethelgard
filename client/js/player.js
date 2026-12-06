@@ -2,6 +2,7 @@
 // CHARACTER, WEAPONS, BOW/SPEAR, MOVEMENT, COMBAT & THIRD-PERSON CAMERA
 // ============================================================================
 import { CONFIG, WEAPON_STATS, WEAPON_UPGRADE_RECIPES } from "./config.js";
+import { getCatalogEntry } from "./catalog.js";
 import { gameState, keys, inputState, camState, refs } from "./state.js";
 import { SoundFX } from "./audio.js";
 import { getTerrainHeight, getNearbyColliders, resolveEntityCollisions, updateDayNight, updateWorldStreaming, updateSunShadow, isNightTime } from "./world.js";
@@ -669,7 +670,11 @@ export function setActiveWeapon(weaponName) {
   if (gameState.isDead || gameState.isRolling || gameState.attackType) return;
   if (!WEAPON_STATS[weaponName]) return;
   if (!isWeaponUnlocked(weaponName)) {
-    showCombatToast("Locked in Story Mode! Complete earlier chapters to unlock " + WEAPON_STATS[weaponName].label + ".", 1.8);
+    const entry = getCatalogEntry("weapon", weaponName);
+    const hint = gameState.gameMode === "survival"
+      ? ("Unlocks at Survival Level " + ((entry && entry.survivalUnlockLevel) || 1) + ".")
+      : ((entry && entry.storyUnlock && entry.storyUnlock.description) || "Complete earlier chapters to unlock.");
+    showCombatToast((entry ? entry.label : weaponName) + " is locked! " + hint, 2.0);
     return;
   }
   if (gameState.weapon === weaponName) return;

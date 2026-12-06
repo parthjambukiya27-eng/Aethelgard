@@ -2,6 +2,7 @@
 // SHARED MUTABLE GAME STATE, INPUT, CAMERA, REFS & QUEST DEFINITIONS
 // ============================================================================
 import { CONFIG } from "./config.js";
+import { resolveOwnedCatalogItems } from "./catalog.js";
 
 export const refs = {
   scene: null, camera: null, renderer: null, clock: null, sunLight: null, hemiLight: null,
@@ -137,17 +138,20 @@ export const gameState = {
   storyProgress: {
     chapter: 1,
     unlockedWeapons: ["sword"],
+    unlockedSpells: [],
     unlockedMounts: [],
     bossesDefeated: [],
     seenCutscenes: []
   },
   survival: {
+    level: 1,
     hunger: 100,
     rations: 2,
     daysSurvived: 0,
     nightKills: 0,
     campStructures: []
   },
+  ownership: resolveOwnedCatalogItems({ mode: "story", storyChapter: 1, survivalLevel: 1 }),
   materialsCollected: {
     wood: 0,
     ore: 0,

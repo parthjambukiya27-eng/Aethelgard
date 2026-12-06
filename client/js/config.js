@@ -1,6 +1,8 @@
 // ============================================================================
-// GAME CONFIGURATION, REGIONS, WEAPON STATS & GRAPHICS PRESETS
+// GAME CONFIGURATION, REGIONS & GRAPHICS PRESETS (stats sourced from catalog.js)
 // ============================================================================
+import { WEAPON_CATALOG, VEHICLE_CATALOG, CATALOG_UPGRADE_RECIPES } from "./catalog.js";
+
 export const CONFIG = {
   worldHalfSize: 600,
   playableRadius: 560,
@@ -26,28 +28,28 @@ export const CONFIG = {
   rollDuration: 0.44,
   rollStaminaCost: 25,
 
-  lightAttackCost: 12,
-  lightAttackDamage: 20,
-  lightAttackDuration: 0.38,
-  lightAttackRange: 2.85,
+  lightAttackCost: WEAPON_CATALOG.sword.stats.light.stamina,
+  lightAttackDamage: WEAPON_CATALOG.sword.stats.light.damage,
+  lightAttackDuration: WEAPON_CATALOG.sword.stats.light.duration,
+  lightAttackRange: WEAPON_CATALOG.sword.stats.light.reach,
 
-  heavyAttackCost: 28,
-  heavyAttackDamage: 45,
-  heavyAttackDuration: 0.72,
-  heavyAttackRange: 3.25,
+  heavyAttackCost: WEAPON_CATALOG.sword.stats.heavy.stamina,
+  heavyAttackDamage: WEAPON_CATALOG.sword.stats.heavy.damage,
+  heavyAttackDuration: WEAPON_CATALOG.sword.stats.heavy.duration,
+  heavyAttackRange: WEAPON_CATALOG.sword.stats.heavy.reach,
 
-  blockStaminaCost: 15,
-  blockMoveFactor: 0.58,
+  blockStaminaCost: WEAPON_CATALOG.sword.stats.blockStaminaCost,
+  blockMoveFactor: WEAPON_CATALOG.sword.stats.blockMoveFactor,
 
-  maxArrows: 20,
-  bowDrawCost: 8,
-  bowCooldown: 0.36,
-  bowBaseDamage: 22,
-  bowHeadshotMult: 2.0,
-  arrowSpeed: 36.0,
-  crystalArrowSpeed: 44.0,
-  arrowGravity: 13.5,
-  aimMoveFactor: 0.62,
+  maxArrows: WEAPON_CATALOG.bow.stats.maxArrows,
+  bowDrawCost: WEAPON_CATALOG.bow.stats.drawCost,
+  bowCooldown: WEAPON_CATALOG.bow.stats.cooldown,
+  bowBaseDamage: WEAPON_CATALOG.bow.stats.baseDamage,
+  bowHeadshotMult: WEAPON_CATALOG.bow.stats.headshotMult,
+  arrowSpeed: WEAPON_CATALOG.bow.stats.arrowSpeed,
+  crystalArrowSpeed: WEAPON_CATALOG.bow.stats.crystalArrowSpeed,
+  arrowGravity: WEAPON_CATALOG.bow.stats.arrowGravity,
+  aimMoveFactor: WEAPON_CATALOG.bow.stats.aimMoveFactor,
 
   enemyRadius: 0.62,
   enemyHeight: 2.3,
@@ -90,46 +92,46 @@ export const CONFIG = {
   aimFov: 50,
   crystalFov: 28,
 
-  horseRadius: 0.72,
-  horseHeight: 2.0,
-  horseWalkSpeed: 8.2,
-  horseGallopSpeed: 16.5,
-  horseJumpSpeed: 11.2,
-  horseWhistleSpeed: 12.0,
-  horseGallopStaminaDrain: 11,
-  mountCameraDistBoost: 2.4,
-  mountCameraHeightBoost: 0.25,
-  gallopFov: 66,
+  horseRadius: VEHICLE_CATALOG.horse.stats.radius,
+  horseHeight: VEHICLE_CATALOG.horse.stats.height,
+  horseWalkSpeed: VEHICLE_CATALOG.horse.stats.walkSpeed,
+  horseGallopSpeed: VEHICLE_CATALOG.horse.stats.gallopSpeed,
+  horseJumpSpeed: VEHICLE_CATALOG.horse.stats.jumpSpeed,
+  horseWhistleSpeed: VEHICLE_CATALOG.horse.stats.whistleSpeed,
+  horseGallopStaminaDrain: VEHICLE_CATALOG.horse.stats.gallopStaminaDrain,
+  mountCameraDistBoost: VEHICLE_CATALOG.horse.stats.cameraDistBoost,
+  mountCameraHeightBoost: VEHICLE_CATALOG.horse.stats.cameraHeightBoost,
+  gallopFov: VEHICLE_CATALOG.horse.stats.gallopFov,
 
-  chariotCruiseSpeed: 12.5,
-  chariotChargeSpeed: 19.5,
-  chariotReverseSpeed: 4.5,
-  chariotAccel: 14.0,
-  chariotBrake: 22.0,
-  chariotDrag: 8.5,
-  chariotTurnRate: 1.05,
-  chariotChargeStaminaDrain: 13,
-  chariotCameraDistBoost: 3.8,
-  chariotCameraHeightBoost: 0.45,
+  chariotCruiseSpeed: VEHICLE_CATALOG.chariot.stats.cruiseSpeed,
+  chariotChargeSpeed: VEHICLE_CATALOG.chariot.stats.chargeSpeed,
+  chariotReverseSpeed: VEHICLE_CATALOG.chariot.stats.reverseSpeed,
+  chariotAccel: VEHICLE_CATALOG.chariot.stats.accel,
+  chariotBrake: VEHICLE_CATALOG.chariot.stats.brake,
+  chariotDrag: VEHICLE_CATALOG.chariot.stats.drag,
+  chariotTurnRate: VEHICLE_CATALOG.chariot.stats.turnRate,
+  chariotChargeStaminaDrain: VEHICLE_CATALOG.chariot.stats.chargeStaminaDrain,
+  chariotCameraDistBoost: VEHICLE_CATALOG.chariot.stats.cameraDistBoost,
+  chariotCameraHeightBoost: VEHICLE_CATALOG.chariot.stats.cameraHeightBoost,
 
-  birdRadius: 0.85,
-  birdHeight: 1.5,
-  birdMaxFuel: 100,
-  birdCrystalRefuel: 35,
-  birdCrystalRespawn: 24,
-  birdCruiseSpeed: 15.0,
-  birdBoostSpeed: 22.0,
-  birdSlowSpeed: 7.5,
-  birdClimbSpeed: 8.5,
-  birdGlideSink: 1.35,
-  birdEmptySink: 3.8,
-  birdDescendSpeed: 9.0,
-  birdClimbFuelDrain: 10.5,
-  birdGlideFuelDrain: 2.2,
-  birdTurnRate: 1.85,
-  birdMaxAltitude: 46.0,
-  birdCameraDistBoost: 3.3,
-  birdCameraHeightBoost: 0.28,
+  birdRadius: VEHICLE_CATALOG.bird.stats.radius,
+  birdHeight: VEHICLE_CATALOG.bird.stats.height,
+  birdMaxFuel: VEHICLE_CATALOG.bird.stats.maxFuel,
+  birdCrystalRefuel: VEHICLE_CATALOG.bird.stats.crystalRefuel,
+  birdCrystalRespawn: VEHICLE_CATALOG.bird.stats.crystalRespawn,
+  birdCruiseSpeed: VEHICLE_CATALOG.bird.stats.cruiseSpeed,
+  birdBoostSpeed: VEHICLE_CATALOG.bird.stats.boostSpeed,
+  birdSlowSpeed: VEHICLE_CATALOG.bird.stats.slowSpeed,
+  birdClimbSpeed: VEHICLE_CATALOG.bird.stats.climbSpeed,
+  birdGlideSink: VEHICLE_CATALOG.bird.stats.glideSink,
+  birdEmptySink: VEHICLE_CATALOG.bird.stats.emptySink,
+  birdDescendSpeed: VEHICLE_CATALOG.bird.stats.descendSpeed,
+  birdClimbFuelDrain: VEHICLE_CATALOG.bird.stats.climbFuelDrain,
+  birdGlideFuelDrain: VEHICLE_CATALOG.bird.stats.glideFuelDrain,
+  birdTurnRate: VEHICLE_CATALOG.bird.stats.turnRate,
+  birdMaxAltitude: VEHICLE_CATALOG.bird.stats.maxAltitude,
+  birdCameraDistBoost: VEHICLE_CATALOG.bird.stats.cameraDistBoost,
+  birdCameraHeightBoost: VEHICLE_CATALOG.bird.stats.cameraHeightBoost,
 
   dayCycleSeconds: 180,
   autoSaveIntervalSec: 180,
@@ -143,11 +145,7 @@ export const MATERIAL_INFO = {
   core: { name: "Guardian Core", color: "#ff7448", hex: 0xff5a2c, desc: "Dropped by enemies & guarded shrines" }
 };
 
-export const WEAPON_UPGRADE_RECIPES = {
-  2: { wood: 2, ore: 2, crystal: 0, core: 0, dmgMult: 1.25, reachMult: 1.04, speedMult: 0.94, stamMult: 0.90 },
-  3: { wood: 0, ore: 3, crystal: 2, core: 0, dmgMult: 1.55, reachMult: 1.10, speedMult: 0.88, stamMult: 0.82 },
-  4: { wood: 0, ore: 0, crystal: 3, core: 2, dmgMult: 1.90, reachMult: 1.16, speedMult: 0.82, stamMult: 0.74 }
-};
+export const WEAPON_UPGRADE_RECIPES = CATALOG_UPGRADE_RECIPES;
 
 
 export const WORLD_REGIONS = [
@@ -193,39 +191,12 @@ export const FAST_TRAVEL_WAYSTONES = [
   { id: "crystalgrotto", name: "Crystal Grotto Cave", area: "Cavern Entrance", x: -186, z: -165 }
 ];
 
-// Per-weapon combat attributes: damage, speed (duration), reach & stamina cost
-export const WEAPON_STATS = {
-  sword: {
-    label: "Sword & Shield",
-    summary: "DMG 20/45 • SPD 0.38s • RCH 2.9 • STAM 12/28",
-    light: { damage: 20, duration: 0.38, reach: 2.85, stamina: 12, arcDot: 0.15, isHeavy: false, lunge: 2.6 },
-    heavy: { damage: 45, duration: 0.72, reach: 3.25, stamina: 28, arcDot: 0.0, isHeavy: true, lunge: 3.8 }
-  },
-  bow: {
-    label: "Ancient Bow",
-    summary: "DMG 22 (44 HS) • SPD 0.36s • RCH 50+ • STAM 8"
-  },
-  spear: {
-    label: "Ancient Spear",
-    summary: "DMG 26/36/52 • SPD 0.42s • RCH 4.4 • STAM 14/24",
-    thrust: { damage: 26, duration: 0.42, reach: 4.4, stamina: 14, arcDot: 0.55, isHeavy: false, lunge: 3.6 },
-    sweep: { damage: 36, duration: 0.64, reach: 4.1, stamina: 24, arcDot: -0.35, isHeavy: true, lunge: 1.8 },
-    throwDamage: 52,
-    throwSpeed: 31.0,
-    throwGravity: 14.5,
-    throwStamina: 22
-  },
-  dualswords: {
-    label: "Double Swords",
-    summary: "DMG 15-26 / 38 • SPD 0.24s • RCH 2.4 • STAM 8/26",
-    combo: [
-      { damage: 15, duration: 0.24, reach: 2.35, stamina: 8, arcDot: 0.15, isHeavy: false, lunge: 3.2 },
-      { damage: 17, duration: 0.24, reach: 2.35, stamina: 8, arcDot: 0.15, isHeavy: false, lunge: 3.4 },
-      { damage: 26, duration: 0.34, reach: 2.55, stamina: 11, arcDot: 0.0, isHeavy: true, lunge: 4.2 }
-    ],
-    spin: { damage: 38, duration: 0.52, reach: 2.75, stamina: 26, arcDot: -1.0, isHeavy: true, lunge: 3.0 }
-  }
-};
+// Per-weapon combat attributes sourced directly from catalog.js
+export const WEAPON_STATS = Object.fromEntries(
+  Object.entries(WEAPON_CATALOG).map(function ([key, entry]) {
+    return [key, Object.assign({ label: entry.label, summary: entry.summary }, entry.stats)];
+  })
+);
 
 export const GRAPHICS_PRESETS = {
   low: {

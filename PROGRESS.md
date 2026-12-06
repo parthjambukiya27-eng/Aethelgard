@@ -212,6 +212,13 @@
   - Synchronizes remote heroes with distinct cloak colors, weapons (Sword & Shield, Bow, Spear, Double Swords), slash arcs, thrown spears/arrows, camp structures, host Day/Night time, and active mounts (**Horse**, **Two-Horse Chariot**, **Flying Wooden Bird**).
   - Projects floating 2D nameplates (`#mp-nameplate-layer`) with player names, mount tags, and live server health bars, plus an in-game Room Chat box (`[Enter]`).
 
+### Unified Item Catalog & Server Ownership Control (`client/js/catalog.js`)
+- **Single Catalog Data File (`client/js/catalog.js`)**:
+  - Consolidated every existing weapon (`sword`, `bow`, `spear`, `dualswords`), spell registry (`SPELL_CATALOG`), vehicle (`horse`, `chariot`, `bird`), and upgrade recipe (`CATALOG_UPGRADE_RECIPES`) with full combat/movement stats, Story mode unlock chapter/requirement, and Survival mode unlock level.
+  - Refactored `client/js/config.js`, `client/js/modes.js`, `client/js/player.js`, `client/js/mounts.js`, `server/multiplayer/rooms.js`, and `server/utils/saveValidation.js` to read from `client/js/catalog.js` with zero duplicated definitions.
+- **Server-Controlled Ownership & Legacy Save Compatibility (`server/utils/saveValidation.js`, `server/routes/save.js`, `server/models/GameSave.js`, `server/multiplayer/rooms.js`)**:
+  - Server computes & stores authoritative `ownership` (`weapons`, `spells`, `vehicles`) and `survival.level` on `PUT /api/save`, `GET /api/save`, `GET /api/save/ownership`, `GET /api/catalog`, and Socket.IO multiplayer rooms — rejecting tampered unowned equips while cleanly backfilling and preserving older Story/Survival saves.
+
 ## How to Run
 1. Install dependencies once: `npm install`
 2. Add your MongoDB Atlas connection string (`MONGODB_URI`) in `.env`
