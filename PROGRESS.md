@@ -345,6 +345,12 @@
   - Built rotating 3D portal gates (`createDungeonGates()`), `#dungeon-gate-overlay` recommended-level warning modal, `#dungeon-hud` countdown timer (`formatDungeonTime()`), `#dungeon-clear-overlay` clear-reward screen, and glowing **Save Point Obelisks** outside and inside the dungeon entrance (`saveGameToCloud` always stores safe overworld return coordinates).
   - Placed **1 simple test dungeon**: **Sunken Trial Vault** (`trial_vault_e`, **Rank E**, `180s` timer) at `(26, 18)` east of the Ancient Courtyard with a diamond marker on the minimap.
 
+### Dungeon Type 1 of 10: Ashen Stone Crypt (`stone_crypt_d`, Rank D)
+- **Randomized Multi-Room Layout (`client/js/dungeons.js`)**: Located at `(-24, -34)` northwest of the Courtyard; every visit runs `generateCryptLayout()` with a fresh seed to vary pillar patterns, sarcophagus placement, floor spike trap grids, and which crypt wings hold the **2 Golden Skeleton Keys**.
+- **Skeleton Warriors, Marksmen & Crypt Boss (`client/js/enemies.js`, `client/js/ui.js`, `client/js/audio.js`)**: Added `createSkeletonEnemy()` with bony ribcage/skull/eye-socket rigs for **Crypt Skeletons**, **Skeleton Marksmen**, and **Bone Warden Vaelkar** (`isDungeonBoss: true`, hooked into Boss HUD and Boss Music without triggering Story Finale).
+- **Floor Spike Traps & Locked Sanctum Door (`client/js/dungeons.js`, `client/js/main.js`, `client/index.html`)**: Added 3-phase timed floor spike traps (`1.6s` idle -> `0.75s` amber telegraph -> `0.75s` crimson spikes calling `damagePlayer`) plus a barred **Iron Sanctum Door** unlocked after gathering `2 / 2` Crypt Keys (`#dungeon-extra-hud` tracker).
+- **Queued Dungeon Types (one at a time after testing)**: Spider Cave, Flooded Temple, Fire Forge, Ice Fortress, Sky Ruins, Mirror Maze, Shadow Realm, Boss Tower, Endless Trial.
+
 ## How to Run
 1. Install dependencies once: `npm install`
 2. Add your MongoDB Atlas connection string (`MONGODB_URI`) in `.env`

@@ -291,7 +291,7 @@ export function resolveMusicTheme(info) {
       const dx = en.group.position.x - pPos.x;
       const dz = en.group.position.z - pPos.z;
       const dist = Math.hypot(dx, dz);
-      if (en.isBoss && dist <= 58) return "boss";
+      if ((en.isBoss || en.isDungeonBoss) && dist <= 58) return "boss";
       if (dist <= 32 && (en.state === "CHASE" || en.state === "ATTACK_WINDUP" || en.state === "ATTACK_STRIKE" || en.state === "ATTACK_RECOVER")) {
         inCombat = true;
       }

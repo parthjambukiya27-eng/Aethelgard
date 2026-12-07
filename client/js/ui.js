@@ -835,7 +835,7 @@ export function updateHUD() {
   if (hudRefs.bossHud) {
     let bossEn = null;
     for (let i = 0; i < refs.enemies.length; i++) {
-      if (refs.enemies[i].isBoss) { bossEn = refs.enemies[i]; break; }
+      if (refs.enemies[i].isBoss || refs.enemies[i].isDungeonBoss) { bossEn = refs.enemies[i]; break; }
     }
     const bossDist = bossEn && refs.playerGroup ? bossEn.group.position.distanceTo(refs.playerGroup.position) : Infinity;
     const showBoss = bossEn && bossEn.state !== "DEAD" && bossDist <= 65 && gameState.screenMode === "playing" && !gameState.isDead;

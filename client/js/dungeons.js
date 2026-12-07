@@ -11,12 +11,13 @@ import {
   getTerrainHeight,
   addBoxCollider,
   addCylinderCollider,
+  removeColliderFromGrid,
   clearDungeonColliders,
   unloadAllWorldChunks,
   updateWorldStreaming,
   updateDayNight
 } from "./world.js";
-import { createGuardianEnemy, createArcherEnemy, resetSingleEnemy } from "./enemies.js";
+import { createGuardianEnemy, createArcherEnemy, createSkeletonEnemy, resetSingleEnemy } from "./enemies.js";
 
 export const DUNGEON_RANKS = {
   E: {
@@ -105,10 +106,11 @@ export const DUNGEON_RANKS = {
   }
 };
 
-// One simple test dungeon registered on the world map cleanly via reusable DUNGEON_DEFS
+// Test Dungeon + Dungeon Type 1: Stone Crypt
 export const DUNGEON_DEFS = [
   {
     id: "trial_vault_e",
+    type: "trial",
     name: "Sunken Trial Vault",
     rank: "E",
     gatePos: { x: 26, z: 18 },
@@ -116,17 +118,77 @@ export const DUNGEON_DEFS = [
     timeLimitSec: 180,
     description:
       "An ancient Rank E subterranean trial chamber sealed behind a glowing gate. Defeat every guardian inside before the arcane timer expires."
+  },
+  {
+    id: "stone_crypt_d",
+    type: "stone_crypt",
+    name: "Ashen Stone Crypt",
+    rank: "D",
+    gatePos: { x: -24, z: -34 },
+    timed: false,
+    timeLimitSec: 0,
+    description:
+      "A randomized Rank D catacomb crawling with Skeleton Warriors & Marksmen. Dodge floor spike traps, collect 2 Crypt Keys, and unseal Bone Warden Vaelkar's sanctum."
   }
 ];
 
 const dungeonHooks = {
-  onSaveAtEntrance: null
+  onSaveAtEntrance: null,
+  onDamagePlayer: null
 };
 
 export function registerDungeonHooks(next) {
-  if (next && typeof next.onSaveAtEntrance === "function") {
-    dungeonHooks.onSaveAtEntrance = next.onSaveAtEntrance;
+  if (!next) return;
+  if (typeof next.onSaveAtEntrance === "function") dungeonHooks.onSaveAtEntrance = next.onSaveAtEntrance;
+  if (typeof next.onDamagePlayer === "function") dungeonHooks.onDamagePlayer = next.onDamagePlayer;
+}
+
+export function createDungeonRng(seed) {
+  let s = (Number(seed) || Date.now()) >>> 0;
+  if (s === 0) s = 123456789;
+  return function () {
+    s = (s * 1664525 + 1013904223) >>> 0;
+    return s / 4294967296;
+  };
+}
+
+export function generateCryptLayout(rankSpec, seed) {
+  const rng = createDungeonRng(seed);
+  const w = rankSpec.size.width;
+  const len = rankSpec.size.length;
+  const halfW = w / 2;
+  const halfL = len / 2;
+  const doorZ = -Math.round(halfL * 0.34);
+
+  const pillarPattern = Math.floor(rng() * 3);
+  const keyWingCandidates = [
+    { x: -halfW + 4.2, z: Math.round(halfL * 0.25) },
+    { x: halfW - 4.2, z: Math.round(halfL * 0.25) },
+    { x: -halfW + 4.2, z: Math.round(doorZ + 5.5) },
+    { x: halfW - 4.2, z: Math.round(doorZ + 5.5) }
+  ];
+  for (let i = keyWingCandidates.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = keyWingCandidates[i];
+    keyWingCandidates[i] = keyWingCandidates[j];
+    keyWingCandidates[j] = tmp;
   }
+  const keyPositions = [keyWingCandidates[0], keyWingCandidates[1]];
+
+  const trapZones = [
+    { x: (rng() - 0.5) * 4.5, z: Math.round(halfL * 0.36) },
+    { x: -halfW * 0.5 + (rng() - 0.5) * 2.5, z: Math.round(halfL * 0.05) },
+    { x: halfW * 0.5 + (rng() - 0.5) * 2.5, z: Math.round(halfL * 0.05) },
+    { x: (rng() - 0.5) * 5.0, z: Math.round(doorZ + 4.2) }
+  ];
+
+  return {
+    pillarPattern: pillarPattern,
+    doorZ: doorZ,
+    keyPositions: keyPositions,
+    trapPositions: trapZones,
+    sarcophagusMirror: rng() > 0.5
+  };
 }
 
 let pendingGateDef = null;
@@ -327,7 +389,202 @@ function disposeObjectTree(rootObj) {
   });
 }
 
-function buildDungeonArenaMap(def, rankSpec) {
+function buildStoneCryptMap(def, rankSpec, layout) {
+  const mapGroup = new THREE.Group();
+  const w = rankSpec.size.width;
+  const len = rankSpec.size.length;
+  const halfW = w / 2;
+  const halfL = len / 2;
+  const wallH = 7.8;
+
+  const floorMat = new THREE.MeshLambertMaterial({ color: 0x262b2d });
+  const aisleMat = new THREE.MeshLambertMaterial({ color: 0x343b3e });
+  const wallMat = new THREE.MeshLambertMaterial({ color: 0x1d2224 });
+  const mossMat = new THREE.MeshLambertMaterial({ color: 0x2f4538 });
+  const boneMat = new THREE.MeshLambertMaterial({ color: 0xd8d0bc });
+  const ceilingMat = new THREE.MeshLambertMaterial({ color: 0x111517 });
+
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, len), floorMat);
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  mapGroup.add(floor);
+
+  const aisle = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.08, len - 6), aisleMat);
+  aisle.position.set(0, 0.04, 0);
+  mapGroup.add(aisle);
+
+  const roof = new THREE.Mesh(new THREE.PlaneGeometry(w + 2, len + 2), ceilingMat);
+  roof.rotation.x = Math.PI / 2;
+  roof.position.y = wallH;
+  mapGroup.add(roof);
+
+  const walls = [
+    { x: 0, z: -halfL - 0.6, bw: w + 2.4, bd: 1.2 },
+    { x: 0, z: halfL + 0.6, bw: w + 2.4, bd: 1.2 },
+    { x: -halfW - 0.6, z: 0, bw: 1.2, bd: len + 2.4 },
+    { x: halfW + 0.6, z: 0, bw: 1.2, bd: len + 2.4 }
+  ];
+  walls.forEach(function (wl) {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(wl.bw, wallH, wl.bd), wallMat);
+    mesh.position.set(wl.x, wallH / 2, wl.z);
+    mapGroup.add(mesh);
+    addBoxCollider(wl.x, wl.z, wl.bw, wl.bd, 0, wallH, { isDungeonCollider: true });
+  });
+
+  // Partition walls dividing Sanctum Room (North of doorZ) with a 6.4m doorway
+  const doorZ = layout.doorZ;
+  const sideWallW = Math.max(4, (w - 6.4) / 2);
+  [-halfW + sideWallW / 2, halfW - sideWallW / 2].forEach(function (wx) {
+    const part = new THREE.Mesh(new THREE.BoxGeometry(sideWallW, wallH, 1.4), wallMat);
+    part.position.set(wx, wallH / 2, doorZ);
+    mapGroup.add(part);
+    addBoxCollider(wx, doorZ, sideWallW, 1.4, 0, wallH, { isDungeonCollider: true });
+  });
+
+  // Locked Iron Sanctum Door inside central opening
+  const doorGroup = new THREE.Group();
+  doorGroup.position.set(0, 0, doorZ);
+  const ironMat = new THREE.MeshLambertMaterial({ color: 0x4b535e });
+  const barOffsets = [-2.4, -1.6, -0.8, 0, 0.8, 1.6, 2.4];
+  barOffsets.forEach(function (bx) {
+    const bar = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, wallH - 0.4, 8), ironMat);
+    bar.position.set(bx, (wallH - 0.4) / 2, 0);
+    doorGroup.add(bar);
+  });
+  const lockSigil = new THREE.Mesh(
+    new THREE.OctahedronGeometry(0.45, 0),
+    new THREE.MeshBasicMaterial({ color: 0xffc857 })
+  );
+  lockSigil.position.set(0, 2.2, 0.25);
+  doorGroup.add(lockSigil);
+  mapGroup.add(doorGroup);
+  const doorCollider = addBoxCollider(0, doorZ, 6.4, 1.2, 0, wallH, { isDungeonCollider: true });
+
+  // Randomized crypt pillars + skeletal catacomb sconces
+  const colShift = layout.pillarPattern === 1 ? 1.8 : (layout.pillarPattern === 2 ? -1.4 : 0);
+  const torchMat = new THREE.MeshBasicMaterial({ color: 0x5ef7b4 });
+  [-1, 0, 1].forEach(function (idx) {
+    const pz = Math.round(idx * (len * 0.2) + colShift);
+    if (Math.abs(pz - doorZ) < 3.8) return;
+    [-halfW * 0.42, halfW * 0.42].forEach(function (px) {
+      const pil = new THREE.Mesh(new THREE.BoxGeometry(1.3, wallH, 1.3), mossMat);
+      pil.position.set(px, wallH / 2, pz);
+      mapGroup.add(pil);
+      const braz = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), torchMat);
+      braz.position.set(px, 2.6, pz + 0.72);
+      mapGroup.add(braz);
+      addBoxCollider(px, pz, 1.3, 1.3, 0, wallH, { isDungeonCollider: true });
+    });
+  });
+
+  // Carved Stone Sarcophagi in side alcoves
+  const sarPositions = layout.sarcophagusMirror
+    ? [[-halfW + 2.8, 6], [halfW - 2.8, -2], [-halfW + 2.8, -halfL + 6]]
+    : [[halfW - 2.8, 6], [-halfW + 2.8, -2], [halfW - 2.8, -halfL + 6]];
+  sarPositions.forEach(function (sp) {
+    const base = new THREE.Mesh(new THREE.BoxGeometry(2.2, 1.0, 3.6), wallMat);
+    base.position.set(sp[0], 0.5, sp[1]);
+    mapGroup.add(base);
+    const lid = new THREE.Mesh(new THREE.BoxGeometry(1.9, 0.22, 3.3), boneMat);
+    lid.position.set(sp[0], 1.1, sp[1]);
+    mapGroup.add(lid);
+    addBoxCollider(sp[0], sp[1], 2.2, 3.6, 0, 1.3, { isDungeonCollider: true });
+  });
+
+  // Collectible Golden Skeleton Keys on Pedestals
+  const cryptKeys = [];
+  const keyMat = new THREE.MeshBasicMaterial({ color: 0xffd54f });
+  layout.keyPositions.forEach(function (kp, idx) {
+    const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.7, 0.9, 8), mossMat);
+    ped.position.set(kp.x, 0.45, kp.z);
+    mapGroup.add(ped);
+
+    const kGrp = new THREE.Group();
+    kGrp.position.set(kp.x, 1.45, kp.z);
+    const bow = new THREE.Mesh(new THREE.TorusGeometry(0.22, 0.06, 6, 12), keyMat);
+    bow.position.y = 0.22;
+    kGrp.add(bow);
+    const shaft = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.44, 0.08), keyMat);
+    shaft.position.y = -0.08;
+    kGrp.add(shaft);
+    mapGroup.add(kGrp);
+    cryptKeys.push({ id: idx, x: kp.x, z: kp.z, mesh: kGrp, collected: false });
+  });
+
+  // Floor Spike Traps (warning plate + rising spike cones)
+  const cryptTraps = [];
+  const spikeMat = new THREE.MeshLambertMaterial({ color: 0xaab4c2 });
+  layout.trapPositions.forEach(function (tp, idx) {
+    const plateMat = new THREE.MeshStandardMaterial({ color: 0x3b3234, emissive: 0x000000 });
+    const plate = new THREE.Mesh(new THREE.BoxGeometry(2.8, 0.12, 2.8), plateMat);
+    plate.position.set(tp.x, 0.06, tp.z);
+    mapGroup.add(plate);
+
+    const spikesGroup = new THREE.Group();
+    spikesGroup.position.set(tp.x, -0.55, tp.z);
+    [-0.7, 0.7].forEach(function (sx) {
+      [-0.7, 0.7].forEach(function (sz) {
+        const cone = new THREE.Mesh(new THREE.ConeGeometry(0.16, 1.05, 6), spikeMat);
+        cone.position.set(sx, 0.52, sz);
+        spikesGroup.add(cone);
+      });
+    });
+    mapGroup.add(spikesGroup);
+    cryptTraps.push({
+      x: tp.x,
+      z: tp.z,
+      plateMat: plateMat,
+      spikesGroup: spikesGroup,
+      timer: idx * 0.85,
+      hitCooldown: 0
+    });
+  });
+
+  // Atmospheric lighting
+  const hemi = new THREE.HemisphereLight(0x6bd4b5, 0x16141e, 0.72);
+  mapGroup.add(hemi);
+  if (typeof THREE.PointLight === "function") {
+    const ptStart = new THREE.PointLight(0x5ef7ea, 1.2, 26);
+    ptStart.position.set(0, 4.2, halfL - 5);
+    mapGroup.add(ptStart);
+    const ptSanctum = new THREE.PointLight(0xff7744, 1.4, 32);
+    ptSanctum.position.set(0, 4.8, -halfL * 0.72);
+    mapGroup.add(ptSanctum);
+  }
+
+  const saveObs = buildSaveObeliskMesh(-4.2, 0, halfL - 5.2, 0x5ef7ea);
+  mapGroup.add(saveObs.group);
+  addCylinderCollider(-4.2, halfL - 5.2, 0.62, 0, 2.6, { isDungeonCollider: true });
+
+  const exitArch = buildPortalArchway(0x66e6ff);
+  exitArch.group.position.set(0, 0, halfL - 1.6);
+  mapGroup.add(exitArch.group);
+
+  refs.scene.add(mapGroup);
+  return {
+    mapGroup: mapGroup,
+    exitArch: exitArch,
+    exitPos: { x: 0, z: halfL - 1.6 },
+    saveCrystal: saveObs.crystal,
+    savePos: { x: -4.2, z: halfL - 5.2 },
+    spawnPos: { x: 0, z: halfL - 6.8 },
+    cryptKeys: cryptKeys,
+    cryptTraps: cryptTraps,
+    cryptDoor: {
+      z: doorZ,
+      mesh: doorGroup,
+      sigil: lockSigil,
+      collider: doorCollider,
+      unlocked: false,
+      keysRequired: cryptKeys.length
+    }
+  };
+}
+
+function buildDungeonArenaMap(def, rankSpec, layout) {
+  if (def && def.type === "stone_crypt") {
+    return buildStoneCryptMap(def, rankSpec, layout);
+  }
   const mapGroup = new THREE.Group();
   const w = rankSpec.size.width;
   const len = rankSpec.size.length;
@@ -426,7 +683,50 @@ function buildDungeonArenaMap(def, rankSpec) {
   };
 }
 
-function spawnDungeonEnemies(def, rankSpec) {
+function spawnCryptEnemies(def, rankSpec, layout) {
+  const spawned = [];
+  const halfL = rankSpec.size.length / 2;
+  const doorZ = layout.doorZ;
+
+  // Skeleton guards near Key wings + corridor
+  layout.keyPositions.forEach(function (kp, idx) {
+    const gx = kp.x > 0 ? kp.x - 2.6 : kp.x + 2.6;
+    const sk = createSkeletonEnemy(
+      [[gx, kp.z], [gx, kp.z + 3.5]],
+      idx === 0 ? "Ossuary Skeleton" : "Crypt Boneguard",
+      idx % 2 === 1 ? "skeleton_archer" : "skeleton_warrior"
+    );
+    spawned.push(sk);
+  });
+
+  // Hallway skeleton patrol south of locked door
+  spawned.push(createSkeletonEnemy([[-4, doorZ + 7], [4, doorZ + 7]], "Catacomb Sentinel", "skeleton_warrior"));
+  spawned.push(createSkeletonEnemy([[0, doorZ + 11], [3.5, doorZ + 14]], "Tomb Marksman", "skeleton_archer"));
+
+  // Inner Boss Sanctum (north of locked door): Bone Warden Vaelkar + Skeleton Guard
+  const bossZ = -halfL + 7.5;
+  spawned.push(createSkeletonEnemy([[0, bossZ], [-4, bossZ + 4], [4, bossZ + 4]], "Bone Warden Vaelkar", "crypt_boss"));
+  spawned.push(createSkeletonEnemy([[-6, bossZ + 5], [6, bossZ + 5]], "Sanctum Skeleton", "skeleton_warrior"));
+
+  for (let i = 0; i < spawned.length; i++) {
+    const en = spawned[i];
+    en.isDungeonEnemy = true;
+    en.maxHealth = Math.max(45, Math.round(en.maxHealth * rankSpec.enemyHpMult));
+    en.health = en.maxHealth;
+    en.attackDamage = Math.max(8, Math.round(en.attackDamage * rankSpec.enemyDmgMult));
+    en.noticeRange = 22;
+    en.loseRange = 46;
+    resetSingleEnemy(en);
+    const sp = en.patrolPoints[0];
+    en.group.position.set(sp[0], 0, sp[1]);
+  }
+  return spawned;
+}
+
+function spawnDungeonEnemies(def, rankSpec, layout) {
+  if (def && def.type === "stone_crypt") {
+    return spawnCryptEnemies(def, rankSpec, layout);
+  }
   const spawned = [];
   const halfW = rankSpec.size.width / 2 - 4.5;
   const halfL = rankSpec.size.length / 2;
@@ -603,18 +903,24 @@ export function enterDungeon(gateObj) {
   unloadAllWorldChunks();
 
   gameState.inDungeon = true;
-  const arena = buildDungeonArenaMap(def, rankSpec);
-  const dungeonEnemies = spawnDungeonEnemies(def, rankSpec);
+  const layout = def.type === "stone_crypt" ? generateCryptLayout(rankSpec, Date.now() ^ Math.floor(Math.random() * 1e9)) : null;
+  const arena = buildDungeonArenaMap(def, rankSpec, layout);
+  const dungeonEnemies = spawnDungeonEnemies(def, rankSpec, layout);
   refs.enemies = dungeonEnemies;
 
   refs.activeDungeon = {
     def: def,
     rankSpec: rankSpec,
+    layout: layout,
     mapGroup: arena.mapGroup,
     exitArch: arena.exitArch,
     exitPos: arena.exitPos,
     saveCrystal: arena.saveCrystal,
     savePos: arena.savePos,
+    cryptKeys: arena.cryptKeys || [],
+    keysCollected: 0,
+    cryptTraps: arena.cryptTraps || [],
+    cryptDoor: arena.cryptDoor || null,
     returnPos: refs.savedOverworldState.returnPos,
     timed: Boolean(def.timed),
     timeLimitSec: def.timeLimitSec || 0,
@@ -779,6 +1085,27 @@ export function exitDungeon(outcome) {
   return true;
 }
 
+export function unlockCryptDoor(active) {
+  if (!active || !active.cryptDoor || active.cryptDoor.unlocked) return false;
+  if ((active.keysCollected || 0) < (active.cryptDoor.keysRequired || 2)) {
+    showCombatToast("Locked! Need " + active.cryptDoor.keysRequired + " Crypt Keys (" + (active.keysCollected || 0) + "/" + active.cryptDoor.keysRequired + ").", 1.8);
+    return false;
+  }
+  active.cryptDoor.unlocked = true;
+  if (active.cryptDoor.collider) {
+    removeColliderFromGrid(active.cryptDoor.collider);
+  }
+  if (active.cryptDoor.mesh) {
+    active.cryptDoor.mesh.visible = false;
+  }
+  SoundFX.questComplete();
+  if (refs.playerGroup) {
+    spawnImpactSparks(new THREE.Vector3(0, 2.0, active.cryptDoor.z), 0xffd54f, 26);
+  }
+  showCombatToast("Sanctum Door Unlocked! Defeat Bone Warden Vaelkar!", 2.5);
+  return true;
+}
+
 export function handleDungeonInteract() {
   if (!nearDungeonAction) return false;
   if (nearDungeonAction.type === "gate") {
@@ -791,6 +1118,10 @@ export function handleDungeonInteract() {
   }
   if (nearDungeonAction.type === "exit") {
     exitDungeon(refs.activeDungeon && refs.activeDungeon.cleared ? "cleared" : "voluntary");
+    return true;
+  }
+  if (nearDungeonAction.type === "crypt_door") {
+    unlockCryptDoor(refs.activeDungeon);
     return true;
   }
   return false;
@@ -838,6 +1169,55 @@ export function updateDungeons(dt) {
     const pausedForModal = gameState.dungeonGateOpen || gameState.dungeonClearOpen || gameState.inventoryOpen || gameState.settingsOpen || gameState.screenMode !== "playing";
     if (!pausedForModal && !active.cleared && !gameState.isDead) {
       active.elapsedSec += dt;
+
+      // Update Stone Crypt keys, spike traps, and locked door sigil
+      if (active.cryptKeys && pPos) {
+        for (let k = 0; k < active.cryptKeys.length; k++) {
+          const ck = active.cryptKeys[k];
+          if (ck.collected || !ck.mesh) continue;
+          ck.mesh.rotation.y += dt * 2.1;
+          ck.mesh.position.y = 1.45 + Math.sin(active.elapsedSec * 3.0 + k) * 0.14;
+          if (Math.hypot(pPos.x - ck.x, pPos.z - ck.z) <= 2.3) {
+            ck.collected = true;
+            ck.mesh.visible = false;
+            active.keysCollected = (active.keysCollected || 0) + 1;
+            SoundFX.pickup(true);
+            spawnImpactSparks(new THREE.Vector3(ck.x, 1.5, ck.z), 0xffd54f, 18);
+            const req = active.cryptDoor ? active.cryptDoor.keysRequired : active.cryptKeys.length;
+            showCombatToast("Found Crypt Key! (" + active.keysCollected + " / " + req + ")", 1.8);
+          }
+        }
+      }
+
+      if (active.cryptTraps && pPos) {
+        for (let t = 0; t < active.cryptTraps.length; t++) {
+          const tr = active.cryptTraps[t];
+          tr.timer += dt;
+          if (tr.hitCooldown > 0) tr.hitCooldown = Math.max(0, tr.hitCooldown - dt);
+          const cycle = tr.timer % 3.1;
+          if (cycle < 1.6) {
+            tr.plateMat.emissive.setHex(0x000000);
+            tr.spikesGroup.position.y = -0.55;
+          } else if (cycle < 2.35) {
+            tr.plateMat.emissive.setHex(0xff8c1a);
+            tr.spikesGroup.position.y = -0.45 + Math.sin(tr.timer * 35) * 0.04;
+          } else {
+            tr.plateMat.emissive.setHex(0xff2a20);
+            tr.spikesGroup.position.y = 0.02;
+            if (tr.hitCooldown <= 0 && Math.hypot(pPos.x - tr.x, pPos.z - tr.z) <= 1.55 && pPos.y < 1.15) {
+              tr.hitCooldown = 0.95;
+              if (dungeonHooks.onDamagePlayer) {
+                dungeonHooks.onDamagePlayer(16, { x: tr.x, z: tr.z }, "trap");
+              }
+            }
+          }
+        }
+      }
+
+      if (active.cryptDoor && !active.cryptDoor.unlocked && active.cryptDoor.sigil) {
+        active.cryptDoor.sigil.rotation.y += dt * 1.5;
+      }
+
       if (active.timed) {
         active.remainingSec = Math.max(0, active.remainingSec - dt);
         if (active.remainingSec <= 0) {
@@ -857,6 +1237,7 @@ export function updateDungeons(dt) {
       const rankEl = document.getElementById("dungeon-rank-badge");
       const nameEl = document.getElementById("dungeon-name-hud");
       const foesEl = document.getElementById("dungeon-enemies-left");
+      const extraEl = document.getElementById("dungeon-extra-hud");
       const timerEl = document.getElementById("dungeon-timer-hud");
       if (rankEl) {
         rankEl.textContent = "RANK " + active.rankSpec.rank;
@@ -864,6 +1245,16 @@ export function updateDungeons(dt) {
       }
       if (nameEl) nameEl.textContent = active.def.name;
       if (foesEl) foesEl.textContent = "Foes: " + alive + " / " + active.totalEnemies;
+      if (extraEl) {
+        if (active.cryptDoor) {
+          extraEl.classList.remove("hidden");
+          extraEl.textContent = active.cryptDoor.unlocked
+            ? "Door: UNLOCKED"
+            : ("Keys: " + (active.keysCollected || 0) + " / " + active.cryptDoor.keysRequired);
+        } else {
+          extraEl.classList.add("hidden");
+        }
+      }
       if (timerEl) {
         timerEl.textContent = active.timed ? formatDungeonTime(active.remainingSec) : "Untimed";
         timerEl.classList.toggle("urgent", active.timed && active.remainingSec <= 30);
@@ -873,8 +1264,13 @@ export function updateDungeons(dt) {
     if (pPos && gameState.screenMode === "playing" && !gameState.isDead) {
       const saveDist = Math.hypot(pPos.x - active.savePos.x, pPos.z - active.savePos.z);
       const exitDist = Math.hypot(pPos.x - active.exitPos.x, pPos.z - active.exitPos.z);
+      const doorDist = active.cryptDoor && !active.cryptDoor.unlocked
+        ? Math.hypot(pPos.x, pPos.z - active.cryptDoor.z)
+        : Infinity;
       if (saveDist <= 3.0) {
         nearDungeonAction = { type: "save" };
+      } else if (doorDist <= 3.2) {
+        nearDungeonAction = { type: "crypt_door" };
       } else if (exitDist <= 3.5) {
         nearDungeonAction = { type: "exit" };
       }
@@ -883,11 +1279,20 @@ export function updateDungeons(dt) {
 
   if (promptEl) {
     if (nearDungeonAction && !gameState.dungeonGateOpen && !gameState.dungeonClearOpen && gameState.screenMode === "playing" && !gameState.isDead) {
-      promptEl.textContent = nearDungeonAction.type === "gate"
-        ? ("Press [T] to Inspect " + nearDungeonAction.gate.def.name + " (Rank " + nearDungeonAction.gate.def.rank + ")")
-        : (nearDungeonAction.type === "save"
-          ? "Press [T] to Save at Entrance"
-          : "Press [T] to Exit Dungeon Portal");
+      if (nearDungeonAction.type === "gate") {
+        promptEl.textContent = "Press [T] to Inspect " + nearDungeonAction.gate.def.name + " (Rank " + nearDungeonAction.gate.def.rank + ")";
+      } else if (nearDungeonAction.type === "save") {
+        promptEl.textContent = "Press [T] to Save at Entrance";
+      } else if (nearDungeonAction.type === "crypt_door") {
+        const active = refs.activeDungeon;
+        const req = active && active.cryptDoor ? active.cryptDoor.keysRequired : 2;
+        const cur = active ? (active.keysCollected || 0) : 0;
+        promptEl.textContent = cur >= req
+          ? "Press [T] to Unlock Sanctum Door"
+          : ("Locked Sanctum Door — Need " + req + " Crypt Keys (" + cur + "/" + req + ")");
+      } else {
+        promptEl.textContent = "Press [T] to Exit Dungeon Portal";
+      }
       promptEl.classList.remove("hidden");
     } else {
       promptEl.classList.add("hidden");

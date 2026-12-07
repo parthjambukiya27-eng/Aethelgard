@@ -9,7 +9,7 @@ import { SoundFX, MusicEngine } from "./audio.js";
 import { showCombatToast } from "./effects.js";
 import { createExpandedWorld } from "./worldExtras.js";
 import { createWildlifePool, updateWildlife, updateWaystones, setupFastTravelUI, toggleFastTravelModal } from "./wildlife.js";
-import { createCharacter, updateArrows, updateThrownSpear, updateCamera, updatePlayer, updateWeaponVisualGlow, setActiveWeapon, tryJump, tryDodgeRoll, handlePrimaryAttack, handleSecondaryAttack, tryThrowSpear, toggleTargetLockOn } from "./player.js";
+import { createCharacter, updateArrows, updateThrownSpear, updateCamera, updatePlayer, updateWeaponVisualGlow, setActiveWeapon, tryJump, tryDodgeRoll, handlePrimaryAttack, handleSecondaryAttack, tryThrowSpear, toggleTargetLockOn, damagePlayer } from "./player.js";
 import { updateMagic, cycleActiveSpell, tryCastSpell } from "./magic.js";
 import { initAmbientMotes, updateAmbientMotes, updateEffects } from "./effects.js";
 import { createEnemies, updateEnemies } from "./enemies.js";
@@ -187,7 +187,8 @@ function init() {
     setupFastTravelUI();
     setupDungeonUI();
     registerDungeonHooks({
-      onSaveAtEntrance: saveGameToCloud
+      onSaveAtEntrance: saveGameToCloud,
+      onDamagePlayer: damagePlayer
     });
     initAccountBar();
     registerMultiplayerHooks({

@@ -427,6 +427,198 @@ export function createArcherEnemy(customPatrol, customName) {
   };
 }
 
+export function createSkeletonEnemy(customPatrol, customName, variant) {
+  const v = variant || "skeleton_warrior";
+  const isArcher = v === "skeleton_archer";
+  const isCryptBoss = v === "crypt_boss";
+  const scale = isCryptBoss ? 1.45 : 1.0;
+
+  const group = new THREE.Group();
+  const boneMat = new THREE.MeshLambertMaterial({ color: isCryptBoss ? 0xd9d2be : 0xe6dfc9 });
+  const darkBoneMat = new THREE.MeshLambertMaterial({ color: 0x99917e });
+  const shroudMat = new THREE.MeshLambertMaterial({ color: isCryptBoss ? 0x261d2e : 0x2d3238 });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: isCryptBoss ? 0xff5a36 : (isArcher ? 0xd07cff : 0x5ef7b4) });
+  const bladeMat = new THREE.MeshStandardMaterial({
+    color: isCryptBoss ? 0x62707a : 0x7a8086,
+    emissive: 0x000000,
+    roughness: 0.38
+  });
+
+  const flashableMeshes = [];
+  function trackMesh(mesh) {
+    mesh.material = mesh.material.clone();
+    mesh.userData.baseEmissive = mesh.material.emissive ? mesh.material.emissive.clone() : new THREE.Color(0x000000);
+    flashableMeshes.push(mesh);
+    return mesh;
+  }
+
+  const bodyPivot = new THREE.Group();
+  bodyPivot.scale.setScalar(scale);
+  group.add(bodyPivot);
+
+  // Spine, pelvis & 3 ribcage bars
+  const spine = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.82, 0.16), darkBoneMat));
+  spine.position.y = 1.18;
+  bodyPivot.add(spine);
+  const pelvis = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.18, 0.24), boneMat));
+  pelvis.position.y = 0.86;
+  bodyPivot.add(pelvis);
+  [1.12, 1.28, 1.44].forEach(function (ry) {
+    const rib = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.52, 0.08, 0.26), boneMat));
+    rib.position.y = ry;
+    rib.castShadow = true;
+    bodyPivot.add(rib);
+  });
+
+  if (isCryptBoss) {
+    const shroud = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.76, 1.25, 0.08), shroudMat));
+    shroud.position.set(0, 1.05, -0.22);
+    shroud.rotation.x = 0.1;
+    bodyPivot.add(shroud);
+  }
+
+  // Skull + jaw + glowing eye sockets
+  const skull = trackMesh(new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), boneMat));
+  skull.position.y = 1.78;
+  skull.castShadow = true;
+  bodyPivot.add(skull);
+  const jaw = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.12, 0.22), darkBoneMat));
+  jaw.position.set(0, 1.62, 0.06);
+  bodyPivot.add(jaw);
+  [-0.08, 0.08].forEach(function (ex) {
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.05), eyeMat);
+    eye.position.set(ex, 1.8, 0.21);
+    bodyPivot.add(eye);
+  });
+  if (isCryptBoss) {
+    [-0.18, 0.18].forEach(function (hx) {
+      const horn = trackMesh(new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.34, 6), darkBoneMat));
+      horn.position.set(hx, 2.04, 0);
+      horn.rotation.z = hx > 0 ? -0.35 : 0.35;
+      bodyPivot.add(horn);
+    });
+  }
+
+  // Skeletal arms
+  const leftArm = new THREE.Group();
+  leftArm.position.set(-0.34, 1.46, 0);
+  const laMesh = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.66, 0.12), boneMat));
+  laMesh.position.y = -0.3;
+  leftArm.add(laMesh);
+  if (isArcher) {
+    const bowWood = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.95, 0.1), darkBoneMat));
+    bowWood.position.set(0, -0.52, 0.2);
+    leftArm.add(bowWood);
+  }
+  bodyPivot.add(leftArm);
+
+  const rightArm = new THREE.Group();
+  rightArm.position.set(0.34, 1.46, 0);
+  const raMesh = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.66, 0.12), boneMat));
+  raMesh.position.y = -0.3;
+  rightArm.add(raMesh);
+
+  let weaponMesh = laMesh;
+  if (!isArcher) {
+    const wGrp = new THREE.Group();
+    wGrp.position.set(0, -0.62, 0.05);
+    wGrp.rotation.x = Math.PI * 0.42;
+    const hilt = trackMesh(new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.03, 0.36, 6), darkBoneMat));
+    hilt.position.y = 0.16;
+    wGrp.add(hilt);
+    weaponMesh = trackMesh(new THREE.Mesh(
+      new THREE.BoxGeometry(isCryptBoss ? 0.12 : 0.07, isCryptBoss ? 1.25 : 0.88, isCryptBoss ? 0.22 : 0.14),
+      bladeMat
+    ));
+    weaponMesh.position.y = isCryptBoss ? 0.92 : 0.68;
+    weaponMesh.castShadow = true;
+    wGrp.add(weaponMesh);
+    rightArm.add(wGrp);
+  }
+  bodyPivot.add(rightArm);
+
+  function makeBoneLeg(lx) {
+    const lp = new THREE.Group();
+    lp.position.set(lx, 0.82, 0);
+    const lm = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.82, 0.14), boneMat));
+    lm.position.y = -0.41;
+    lm.castShadow = true;
+    lp.add(lm);
+    bodyPivot.add(lp);
+    return lp;
+  }
+  const leftLeg = makeBoneLeg(-0.16);
+  const rightLeg = makeBoneLeg(0.16);
+
+  let slamRing = null;
+  if (isCryptBoss) {
+    slamRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.2, 5.2, 28),
+      new THREE.MeshBasicMaterial({ color: 0x5ef7b4, side: THREE.DoubleSide, transparent: true, opacity: 0 })
+    );
+    slamRing.rotation.x = -Math.PI / 2;
+    slamRing.position.y = 0.12;
+    slamRing.visible = false;
+    group.add(slamRing);
+  }
+
+  refs.scene.add(group);
+
+  const maxHp = isCryptBoss ? 340 : (isArcher ? 95 : 115);
+  return {
+    type: isArcher ? "archer" : (isCryptBoss ? "crypt_boss" : "skeleton"),
+    isBoss: false,
+    isDungeonBoss: isCryptBoss,
+    name: customName || (isCryptBoss ? "Bone Warden Vaelkar" : (isArcher ? "Skeleton Marksman" : "Crypt Skeleton")),
+    group: group,
+    radius: (isArcher ? CONFIG.archerRadius : CONFIG.enemyRadius) * scale,
+    height: (isArcher ? CONFIG.archerHeight : CONFIG.enemyHeight) * scale,
+    headOffsetY: 2.02 * scale,
+    headRadius: 0.34 * scale,
+    maxHealth: maxHp,
+    health: maxHp,
+    patrolSpeed: isCryptBoss ? 2.4 : 2.6,
+    chaseSpeed: isCryptBoss ? 5.2 : (isArcher ? CONFIG.archerMoveSpeed : 5.4),
+    attackRange: isCryptBoss ? 3.4 : (isArcher ? CONFIG.archerMaxRange : CONFIG.enemyAttackRange),
+    strikeRange: isCryptBoss ? 4.0 : CONFIG.enemyAttackStrikeRange,
+    attackDamage: isCryptBoss ? 30 : (isArcher ? CONFIG.archerArrowDamage : 22),
+    windupDuration: isCryptBoss ? 0.62 : 0.52,
+    recoverDuration: isCryptBoss ? 0.78 : 0.68,
+    staggerThreshold: isCryptBoss ? 3 : 2,
+    noticeRange: 24,
+    loseRange: 44,
+    bossSlamCooldown: 4.5,
+    bossBoltCooldown: 3.8,
+    bossChargeCooldown: 6.5,
+    bossPhase: 1,
+    isSlamWindup: false,
+    isChargeWindup: false,
+    state: "PATROL",
+    stateTimer: 0,
+    patrolPoints: customPatrol || [[0, -10], [4, -10]],
+    patrolIndex: 1,
+    patrolWaitTimer: 0.4,
+    loseTargetTimer: 0,
+    hitFlashTimer: 0,
+    lightHitsTaken: 0,
+    attackDidHit: false,
+    alertTimer: 0,
+    animTime: 0,
+    hud: isCryptBoss ? null : createEnemyHUDElement(customName || (isArcher ? "Skeleton Marksman" : "Crypt Skeleton")),
+    parts: {
+      bodyPivot: bodyPivot,
+      leftArm: leftArm,
+      rightArm: rightArm,
+      leftLeg: leftLeg,
+      rightLeg: rightLeg,
+      telegraphMesh: weaponMesh,
+      slamRing: slamRing,
+      flashableMeshes: flashableMeshes,
+      velocity: new THREE.Vector3(0, 0, 0)
+    }
+  };
+}
+
 export function createEnemies() {
   refs.enemies = [
     createGuardianEnemy(),
@@ -545,7 +737,7 @@ export function damageEnemy(en, amount, isHeavy, attackerPos, isHeadshot) {
     showCombatToast("HEADSHOT! -" + amount, 1.0);
   }
 
-  if (en.isBoss && en.health > 0) {
+  if ((en.isBoss || en.isDungeonBoss) && en.health > 0) {
     const nextPhase = getBossPhase(en);
     if (nextPhase > (en.bossPhase || 1)) {
       en.bossPhase = nextPhase;
@@ -558,8 +750,8 @@ export function damageEnemy(en, amount, isHeavy, attackerPos, isHeadshot) {
       );
       showCombatToast(
         nextPhase === 3
-          ? "MALAKOR: PHASE III — SOVEREIGN'S WRATH!"
-          : "MALAKOR: PHASE II — MOLTEN FURY!",
+          ? (en.name + ": PHASE III — ENRAGED!")
+          : (en.name + ": PHASE II — FURY!"),
         2.4
       );
       en.bossBoltCooldown = 0.7;
@@ -725,7 +917,7 @@ export function computeEnemySteerDir(en, idx, enemies, pPos) {
 }
 
 export function getBossPhase(en) {
-  if (!en || !en.isBoss || !en.maxHealth) return 1;
+  if (!en || (!en.isBoss && !en.isDungeonBoss) || !en.maxHealth) return 1;
   const ratio = en.health / en.maxHealth;
   if (ratio <= 0.30) return 3;
   if (ratio <= 0.65) return 2;
@@ -830,8 +1022,9 @@ export function updateSingleEnemy(en, dt, enemyIndex) {
   const night = getNightEnemyMultipliers();
 
   if (en.type !== "archer") {
-    // --- MELEE ENEMIES (GUARDIAN, BRUTE, STALKER & BOSS) ---
-    const bossPhase = en.isBoss ? getBossPhase(en) : 1;
+    // --- MELEE ENEMIES (GUARDIAN, BRUTE, STALKER, SKELETON & BOSSES) ---
+    const isBossActor = Boolean(en.isBoss || en.isDungeonBoss);
+    const bossPhase = isBossActor ? getBossPhase(en) : 1;
     const patSpeed = en.patrolSpeed || CONFIG.enemyPatrolSpeed;
     const chSpeed = (en.chaseSpeed || CONFIG.enemyChaseSpeed) * night.speedMult * (bossPhase === 3 ? 1.22 : (bossPhase === 2 ? 1.12 : 1.0));
     const atkRange = en.attackRange || CONFIG.enemyAttackRange;
@@ -842,7 +1035,7 @@ export function updateSingleEnemy(en, dt, enemyIndex) {
     const nRange = (en.noticeRange || CONFIG.enemyNoticeRange) * night.noticeMult;
     const lRange = (en.loseRange || CONFIG.enemyLoseRange) * night.noticeMult;
 
-    if (en.isBoss && en.state === "CHASE") {
+    if (isBossActor && en.state === "CHASE") {
       en.bossSlamCooldown = Math.max(0, (en.bossSlamCooldown || 0) - dt);
       en.bossBoltCooldown = Math.max(0, (en.bossBoltCooldown || 0) - dt);
       en.bossChargeCooldown = Math.max(0, (en.bossChargeCooldown || 0) - dt);
@@ -932,14 +1125,14 @@ export function updateSingleEnemy(en, dt, enemyIndex) {
           }
         }
 
-        if (en.isBoss && bossPhase >= 2 && en.bossSlamCooldown <= 0 && distToPlayer <= 6.4) {
+        if (isBossActor && bossPhase >= 2 && en.bossSlamCooldown <= 0 && distToPlayer <= 6.4) {
           en.isSlamWindup = true;
           en.isChargeWindup = false;
           en.bossSlamCooldown = bossPhase === 3 ? 4.4 : 5.5;
           en.state = "ATTACK_WINDUP";
           en.stateTimer = 0.85;
           en.attackDidHit = false;
-        } else if (en.isBoss && bossPhase >= 2 && en.bossChargeCooldown <= 0 && distToPlayer >= 6.5 && distToPlayer <= 18.0 && Math.abs(pPos.y - ePos.y) < 3.0) {
+        } else if (isBossActor && bossPhase >= 2 && en.bossChargeCooldown <= 0 && distToPlayer >= 6.5 && distToPlayer <= 18.0 && Math.abs(pPos.y - ePos.y) < 3.0) {
           en.isChargeWindup = true;
           en.isSlamWindup = false;
           en.bossChargeCooldown = bossPhase === 3 ? 5.2 : 6.5;
