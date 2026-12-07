@@ -14,12 +14,13 @@ import { updateMagic, cycleActiveSpell, tryCastSpell } from "./magic.js";
 import { initAmbientMotes, updateAmbientMotes, updateEffects } from "./effects.js";
 import { createEnemies, updateEnemies } from "./enemies.js";
 import { createHorse, createCamel, createElephant, createChariot, createBird, createFuelCrystals, updateHorse, updateCamelIdle, updateElephantIdle, updateChariotIdle, updateBirdIdle, updateFuelCrystals, getChariotDriverPosition, getBirdSeatPosition, getCamelSeatPosition, getElephantSeatPosition, tryMountOrDismount, whistleForHorse } from "./mounts.js";
-import { createCollectables, createVillagers, updateCollectables, updateVillagers, updateMainStory, updateAutoSaveAndCheckpoints, setupPhase9UIButtons, setupPhase10Menus, loadGraphicsAndAudioPrefs, setupPhase11Settings, applyGraphicsSettings, startNewMode, togglePauseMenu, toggleSettingsModal, toggleInventoryModal, getNearestVillager, tryTalkToNearestVillager, handleDialoguePrimaryOrClose, closeDialogue } from "./worldLife.js";
+import { createCollectables, createVillagers, updateCollectables, updateVillagers, updateMainStory, updateAutoSaveAndCheckpoints, setupPhase9UIButtons, setupPhase10Menus, loadGraphicsAndAudioPrefs, setupPhase11Settings, applyGraphicsSettings, startNewMode, togglePauseMenu, toggleSettingsModal, toggleInventoryModal, saveGameToCloud, getNearestVillager, tryTalkToNearestVillager, handleDialoguePrimaryOrClose, closeDialogue } from "./worldLife.js";
 import { hudRefs, initCompass, initMinimapBackground, setupInputAndCamera, updateHUD, navigateVisibleMenu } from "./ui.js";
 import { initAccountBar } from "./authClient.js";
 import { updateSurvivalMode, setupModeOverlaysUI, updateOnboardingTutorial, completeOnboardingStep, isWeaponUnlocked, advanceCutscene, closeCutscene, advanceItemTutorial, closeItemTutorial, toggleSurvivalModal } from "./modes.js";
 import { initMultiplayer, updateMultiplayer, registerMultiplayerHooks } from "./multiplayer.js";
 import { initGamepad, pollGamepad, registerGamepadHooks } from "./gamepad.js";
+import { createDungeonGates, setupDungeonUI, registerDungeonHooks, updateDungeons, handleDungeonInteract, closeDungeonGateModal, closeDungeonClearModal } from "./dungeons.js";
 
 setupErrorDisplay();
 
@@ -100,17 +101,20 @@ function animate() {
   updateDayNight(dt, false);
   updateAmbientMotes(dt);
   updatePlayer(dt);
-  updateHorse(dt);
-  updateCamelIdle(dt);
-  updateElephantIdle(dt);
-  updateChariotIdle(dt);
-  updateBirdIdle(dt);
-  updateFuelCrystals(dt);
-  updateCollectables(dt);
-  updateVillagers(dt);
-  updateWildlife(dt);
-  updateWaystones();
+  if (!gameState.inDungeon) {
+    updateHorse(dt);
+    updateCamelIdle(dt);
+    updateElephantIdle(dt);
+    updateChariotIdle(dt);
+    updateBirdIdle(dt);
+    updateFuelCrystals(dt);
+    updateCollectables(dt);
+    updateVillagers(dt);
+    updateWildlife(dt);
+    updateWaystones();
+  }
   updateEnemies(dt);
+  updateDungeons(dt);
   updateMultiplayer(dt);
   updateMainStory();
   updateSurvivalMode(dt);
@@ -170,6 +174,7 @@ function init() {
     createCollectables();
     createVillagers();
     createEnemies();
+    createDungeonGates();
     createWildlifePool();
     initAmbientMotes();
     initCompass();
@@ -180,6 +185,10 @@ function init() {
     setupPhase11Settings();
     setupModeOverlaysUI();
     setupFastTravelUI();
+    setupDungeonUI();
+    registerDungeonHooks({
+      onSaveAtEntrance: saveGameToCloud
+    });
     initAccountBar();
     registerMultiplayerHooks({
       onStartSurvivalRoom: function () { startNewMode("survival"); }
@@ -191,6 +200,7 @@ function init() {
       onJump: tryJump,
       onDodgeRoll: tryDodgeRoll,
       onMountOrInteract: function () {
+        if (handleDungeonInteract()) return;
         const nearNpc = getNearestVillager();
         if (nearNpc) {
           tryTalkToNearestVillager();
@@ -224,7 +234,9 @@ function init() {
         completeOnboardingStep("explore");
       },
       onCancelUI: function () {
-        if (gameState.settingsOpen) toggleSettingsModal(false);
+        if (gameState.dungeonGateOpen) closeDungeonGateModal();
+        else if (gameState.dungeonClearOpen) closeDungeonClearModal();
+        else if (gameState.settingsOpen) toggleSettingsModal(false);
         else if (gameState.fastTravelOpen) toggleFastTravelModal(false);
         else if (gameState.survivalModalOpen) toggleSurvivalModal(false);
         else if (gameState.inventoryOpen) toggleInventoryModal(false);

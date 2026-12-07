@@ -1004,6 +1004,8 @@ export function isModalOpen() {
     gameState.survivalModalOpen ||
     gameState.fastTravelOpen ||
     gameState.settingsOpen ||
+    gameState.dungeonGateOpen ||
+    gameState.dungeonClearOpen ||
     gameState.weaponWheelOpen ||
     (refs.mp && refs.mp.isChatFocused && refs.mp.isChatFocused()) ||
     gameState.screenMode !== "playing"
@@ -1613,6 +1615,9 @@ export function triggerGameOver() {
 }
 
 export function restartGame() {
+  if (gameState.inDungeon && refs.onExitDungeon) {
+    refs.onExitDungeon("restart");
+  }
   // Reset player state & position
   gameState.health = CONFIG.maxHealth;
   gameState.stamina = CONFIG.maxStamina;

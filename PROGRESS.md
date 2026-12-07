@@ -338,6 +338,13 @@
 - **Web Gamepad API Module (`client/js/gamepad.js`, `client/js/state.js`, `client/js/main.js`)**: Added `initGamepad()`, `pollGamepad()`, `applyStickDeadzone()` (`0.16` quadratic deadzone), and `registerGamepadHooks()` supporting standard dual-stick movement, camera orbit (honoring sensitivity & Invert Y), edge-triggered combat (`RB`/`RT` attacks, `LT` block/aim/spear release, `A` jump/climb, `B` roll/descend, `X` interact/mount, `Y` spell, `LB` weapon cycle, `D-Pad` spells/journal/whistle, `L3` sprint toggle, `R3` lock-on, `Start` pause), and Start/Pause menu navigation.
 - **Mount Analog Steering, Rumble & Status Badge (`client/js/player.js`, `client/js/mounts.js`, `client/js/effects.js`, `client/index.html`, `client/style.css`)**: Merged controller analog sticks into foot movement, Horse, Camel, Elephant, Chariot, and Bird flight steering; wired `pulseControllerHaptics()` rumble into `triggerHitStop()`, and added `#gamepad-status-badge` inside `#controls-panel`.
 
+### Reusable Instanced Dungeon System (`client/js/dungeons.js`)
+- **Rank Scaling (`E, D, C, B, A, S`)**: Defined `DUNGEON_RANKS` driving recommended level (`1`–`16`), enemy HP/damage multipliers (`0.75×`–`3.0×`), arena dimensions (`28×44` up to `62×102`), foe count (`3`–`15`, mini-bosses on `C`–`S`), and rank rewards.
+- **Separate Map Load/Unload (`enterDungeon` / `exitDungeon`, `client/js/world.js`)**: Entering a gate snapshots and hides overworld enemies/actors, unloads all overworld chunks (`unloadAllWorldChunks()`), switches terrain floor & fog cleanly, and spawns the standalone dungeon hall + `isDungeonCollider` obstacles; leaving disposes all dungeon geometry/materials/colliders and re-streams the overworld at the gate entrance.
+- **Glowing Gate Portal, Recommended-Level Warning, Timer, Clear Screen & Save Point (`client/index.html`, `client/style.css`, `client/js/ui.js`, `client/js/worldLife.js`)**:
+  - Built rotating 3D portal gates (`createDungeonGates()`), `#dungeon-gate-overlay` recommended-level warning modal, `#dungeon-hud` countdown timer (`formatDungeonTime()`), `#dungeon-clear-overlay` clear-reward screen, and glowing **Save Point Obelisks** outside and inside the dungeon entrance (`saveGameToCloud` always stores safe overworld return coordinates).
+  - Placed **1 simple test dungeon**: **Sunken Trial Vault** (`trial_vault_e`, **Rank E**, `180s` timer) at `(26, 18)` east of the Ancient Courtyard with a diamond marker on the minimap.
+
 ## How to Run
 1. Install dependencies once: `npm install`
 2. Add your MongoDB Atlas connection string (`MONGODB_URI`) in `.env`

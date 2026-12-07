@@ -1062,7 +1062,14 @@ function buildCloudSavePayload(reason) {
 
   return {
     mode: gameState.gameMode === "survival" ? "survival" : "story",
-    position: pointOf(refs.playerGroup),
+    position: (gameState.inDungeon && refs.activeDungeon && refs.activeDungeon.returnPos)
+      ? {
+        x: refs.activeDungeon.returnPos.x,
+        y: refs.activeDungeon.returnPos.y,
+        z: refs.activeDungeon.returnPos.z,
+        yaw: refs.activeDungeon.returnPos.yaw || 0
+      }
+      : pointOf(refs.playerGroup),
     health: Math.max(1, gameState.health),
     stamina: gameState.stamina,
     mana: gameState.mana,
@@ -1457,6 +1464,9 @@ export async function loadGameFromCloud(requestedMode, isStartup) {
       if (refs.birdState) refs.birdState.isFlying = false;
     }
 
+    if (gameState.inDungeon && refs.onExitDungeon) {
+      refs.onExitDungeon("load");
+    }
     if (data.position && refs.playerGroup) {
       refs.playerGroup.position.set(data.position.x, data.position.y, data.position.z);
       refs.playerGroup.rotation.y = data.position.yaw || 0;
@@ -1611,6 +1621,9 @@ export function startNewMode(mode) {
   gameState.claimedShrines = [];
   gameState.timeOfDay = 0.36;
   refs.lastTimeOfDayForSurvival = 0.36;
+  if (gameState.inDungeon && refs.onExitDungeon) {
+    refs.onExitDungeon("new_mode");
+  }
   gameState.screenMode = "playing";
   refs.autoSaveTimer = CONFIG.autoSaveIntervalSec;
   refs.regionCheckpointCooldown = CONFIG.regionCheckpointCooldownSec;
@@ -1666,6 +1679,9 @@ export function startNewAdventure() {
 }
 
 export function openStartMenu() {
+  if (gameState.inDungeon && refs.onExitDungeon) {
+    refs.onExitDungeon("menu");
+  }
   if (refs.mp && refs.mp.isActive()) {
     refs.mp.leaveRoom();
   }

@@ -212,6 +212,7 @@ export function getRiverInfo(x, z) {
 }
 
 export function getTerrainHeight(x, z) {
+  if (gameState.inDungeon) return 0;
   let h = getBaseTerrainHeight(x, z);
   const rInfo = getRiverInfo(x, z);
   if (rInfo.factor > 0.001) {
@@ -425,7 +426,7 @@ const _dnColors = {
 };
 
 export function updateDayNight(dt, forceSkyRefresh) {
-  if (!refs.skyData) return;
+  if (!refs.skyData || gameState.inDungeon) return;
 
   if (!isModalOpen() && !gameState.isDead && dt > 0) {
     gameState.timeOfDay = (gameState.timeOfDay + dt / CONFIG.dayCycleSeconds) % 1;
@@ -884,6 +885,25 @@ export function clearCampColliders() {
   });
 }
 
+export function clearDungeonColliders() {
+  refs.colliders = refs.colliders.filter(function (c) {
+    if (c.isDungeonCollider) {
+      removeColliderFromGrid(c);
+      return false;
+    }
+    return !c._removed;
+  });
+}
+
+export function unloadAllWorldChunks() {
+  const chunkKeys = Object.keys(refs.loadedChunkMap);
+  for (let i = 0; i < chunkKeys.length; i++) {
+    unloadChunkByKey(chunkKeys[i]);
+  }
+  refs.chunkBuildQueue.length = 0;
+  refs.lastStreamChunkKey = "";
+}
+
 export function registerChunkBuilder(x, z, builderFn) {
   const gx = Math.floor(x / CONFIG.chunkSize);
   const gz = Math.floor(z / CONFIG.chunkSize);
@@ -985,7 +1005,7 @@ function unloadChunkByKey(key) {
 }
 
 export function updateWorldStreaming(immediate) {
-  if (!refs.playerGroup) return;
+  if (!refs.playerGroup || gameState.inDungeon) return;
   const px = refs.playerGroup.position.x;
   const pz = refs.playerGroup.position.z;
   const flyBoost = gameState.isOnBird && refs.birdState && refs.birdState.isFlying ? CONFIG.birdDrawBoost : 0;

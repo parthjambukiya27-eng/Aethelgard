@@ -509,6 +509,50 @@
     </div>
   </div>
 
+  <!-- DUNGEON HUD, INTERACT PROMPT, GATE WARNING & CLEAR REWARD OVERLAYS -->
+  <div id="dungeon-hud" class="hidden">
+    <span id="dungeon-rank-badge" class="dg-rank-pill">RANK E</span>
+    <span id="dungeon-name-hud">Sunken Trial Vault</span>
+    <span id="dungeon-enemies-left">Foes: 3 / 3</span>
+    <span id="dungeon-timer-hud">03:00</span>
+  </div>
+  <div id="dungeon-prompt" class="hidden">Press [T] to Inspect Dungeon Gate</div>
+
+  <div id="dungeon-gate-overlay" class="hidden">
+    <div class="inv-card dungeon-card">
+      <div class="inv-header">
+        <div>
+          <span id="dg-rank-badge" class="dg-rank-pill">RANK E</span>
+          <h2 id="dg-title">Sunken Trial Vault</h2>
+        </div>
+        <button id="dg-cancel-btn" type="button" class="dlg-btn">Close [Esc]</button>
+      </div>
+      <p id="dg-desc" class="dungeon-desc"></p>
+      <div id="dg-stats-grid" class="dungeon-stats-grid"></div>
+      <div id="dg-level-warning" class="dungeon-warning hidden"></div>
+      <div class="inv-footer">
+        <button id="dg-save-btn" type="button" class="dlg-btn">Save at Entrance</button>
+        <button id="dg-enter-btn" type="button" class="dlg-btn primary">Enter Dungeon</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="dungeon-clear-overlay" class="hidden">
+    <div class="inv-card dungeon-card clear-card">
+      <div class="menu-eyebrow">DUNGEON CONQUERED</div>
+      <div class="dg-clear-head">
+        <span id="dc-rank-badge" class="dg-rank-pill">RANK E</span>
+        <h2 id="dc-title">Sunken Trial Vault Cleared!</h2>
+      </div>
+      <p id="dc-time-summary" class="dungeon-desc"></p>
+      <div id="dc-rewards-list" class="dungeon-rewards-box"></div>
+      <div class="inv-footer">
+        <button id="dc-stay-btn" type="button" class="dlg-btn">Explore Vault</button>
+        <button id="dc-exit-btn" type="button" class="dlg-btn primary">Return to World</button>
+      </div>
+    </div>
+  </div>
+
   <div id="pause-overlay" class="hidden">
     <div class="menu-card pause-menu-card">
       <h2>GAME PAUSED</h2>

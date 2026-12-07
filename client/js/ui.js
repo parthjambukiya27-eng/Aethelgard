@@ -13,6 +13,7 @@ import { getNearestVillager, tryTalkToNearestVillager, closeDialogue, handleDial
 import { isWeaponUnlocked, isSpellUnlocked, advanceCutscene, closeCutscene, advanceItemTutorial, closeItemTutorial, toggleSurvivalModal, eatSurvivalRation, completeOnboardingStep } from "./modes.js";
 import { VALID_WEAPON_IDS, VALID_SPELL_IDS, WEAPON_CATALOG, SPELL_CATALOG } from "./catalog.js";
 import { toggleFastTravelModal } from "./wildlife.js";
+import { handleDungeonInteract, closeDungeonGateModal, closeDungeonClearModal } from "./dungeons.js";
 
 export const hudRefs = {
   healthFill: document.getElementById("health-fill"),
@@ -480,6 +481,23 @@ export function updateMinimap() {
       if (Math.hypot(pt.x - cx, pt.y - cy) > radius) continue;
       ctx.fillStyle = cs.kind === "campfire" ? "#ff9233" : "#9af7a6";
       ctx.fillRect(pt.x - 2.5, pt.y - 2.5, 5, 5);
+    }
+  }
+
+  // Dungeon gates on minimap
+  if (!gameState.inDungeon && refs.dungeonGates) {
+    for (let i = 0; i < refs.dungeonGates.length; i++) {
+      const g = refs.dungeonGates[i];
+      const pt = worldToMap(g.pos.x, g.pos.z);
+      if (Math.hypot(pt.x - cx, pt.y - cy) > radius) continue;
+      ctx.fillStyle = g.rankSpec.badgeBg || "#7ce8a6";
+      ctx.beginPath();
+      ctx.moveTo(pt.x, pt.y - 4.5);
+      ctx.lineTo(pt.x + 4.5, pt.y);
+      ctx.lineTo(pt.x, pt.y + 4.5);
+      ctx.lineTo(pt.x - 4.5, pt.y);
+      ctx.closePath();
+      ctx.fill();
     }
   }
 
@@ -1189,7 +1207,9 @@ export function setupInputAndCamera() {
     }
 
     if (code === "Escape") {
-      if (gameState.settingsOpen) toggleSettingsModal(false);
+      if (gameState.dungeonGateOpen) closeDungeonGateModal();
+      else if (gameState.dungeonClearOpen) closeDungeonClearModal();
+      else if (gameState.settingsOpen) toggleSettingsModal(false);
       else if (gameState.weaponWheelOpen) closeWeaponWheel(null);
       else if (gameState.fastTravelOpen) toggleFastTravelModal(false);
       else if (gameState.survivalModalOpen) toggleSurvivalModal(false);
@@ -1244,6 +1264,7 @@ export function setupInputAndCamera() {
     } else if (code === "KeyT") {
       SoundFX.unlock();
       if (gameState.activeDialogueNpc) handleDialoguePrimaryOrClose();
+      else if (handleDungeonInteract()) return;
       else if (!gameState.inventoryOpen) {
         tryTalkToNearestVillager();
         completeOnboardingStep("explore");
