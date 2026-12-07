@@ -17,7 +17,19 @@ import {
   updateWorldStreaming,
   updateDayNight
 } from "./world.js";
-import { createGuardianEnemy, createArcherEnemy, createSkeletonEnemy, resetSingleEnemy } from "./enemies.js";
+import { createGuardianEnemy, createArcherEnemy, createSkeletonEnemy, createSpiderCaveEnemy, resetSingleEnemy, clearWebGlobs } from "./enemies.js";
+import { grantOathXp, ensureOathState, relocateOathAlliesNearPlayer } from "./oath.js";
+import { apiUrl, getFetchCredentials } from "./apiConfig.js";
+import {
+  EXTENDED_DUNGEON_DEFS,
+  generateExtendedLayout,
+  buildExtendedDungeonMap,
+  spawnExtendedEnemies,
+  updateExtendedDungeon,
+  interactExtendedDungeon,
+  getExtendedNearAction,
+  getExtendedHudStatus
+} from "./dungeonWorlds.js";
 
 export const DUNGEON_RANKS = {
   E: {
@@ -129,8 +141,19 @@ export const DUNGEON_DEFS = [
     timeLimitSec: 0,
     description:
       "A randomized Rank D catacomb crawling with Skeleton Warriors & Marksmen. Dodge floor spike traps, collect 2 Crypt Keys, and unseal Bone Warden Vaelkar's sanctum."
+  },
+  {
+    id: "spider_cave_c",
+    type: "spider_cave",
+    name: "Silk-Web Hollow",
+    rank: "C",
+    gatePos: { x: 24, z: -36 },
+    timed: false,
+    timeLimitSec: 0,
+    description:
+      "A randomized Rank C cavern webbed by Chitinous Silt-Crawlers. Sticky silk pools slow your stride (Dodge Roll [C] or Fireball/heavy strike to clear), cocoons drop ambushes from above, and Khareth, the Weaver of Ash awaits inside."
   }
-];
+].concat(EXTENDED_DUNGEON_DEFS);
 
 const dungeonHooks = {
   onSaveAtEntrance: null,
@@ -141,6 +164,65 @@ export function registerDungeonHooks(next) {
   if (!next) return;
   if (typeof next.onSaveAtEntrance === "function") dungeonHooks.onSaveAtEntrance = next.onSaveAtEntrance;
   if (typeof next.onDamagePlayer === "function") dungeonHooks.onDamagePlayer = next.onDamagePlayer;
+}
+
+const RANK_ORDER = ["E", "D", "C", "B", "A", "S"];
+export function getNextHigherRank(rankLetter) {
+  const idx = RANK_ORDER.indexOf(String(rankLetter || "E").toUpperCase());
+  if (idx === -1 || idx >= RANK_ORDER.length - 1) return "S";
+  return RANK_ORDER[idx + 1];
+}
+
+export function clearVeiledThresholdGate() {
+  const vg = refs.veiledGate;
+  if (vg && vg.group && refs.scene) {
+    refs.scene.remove(vg.group);
+    disposeObjectTree(vg.group);
+  }
+  refs.veiledGate = null;
+}
+
+export function spawnVeiledThresholdGate(parentDungeon) {
+  if (!parentDungeon || !refs.scene) return null;
+  clearVeiledThresholdGate();
+
+  const nextRank = getNextHigherRank(parentDungeon.rankSpec ? parentDungeon.rankSpec.rank : "E");
+  const rankSpec = getDungeonRankSpec(nextRank);
+  const ret = parentDungeon.returnPos || { x: 0, z: 0 };
+  const vx = ret.x + 6.5;
+  const vz = ret.z - 2.0;
+  const vy = getTerrainHeight(vx, vz);
+
+  const arch = buildPortalArchway(0xff4a6e);
+  arch.group.position.set(vx, vy, vz);
+  arch.group.scale.setScalar(1.08);
+  refs.scene.add(arch.group);
+
+  const def = {
+    id: "veiled_" + Date.now(),
+    type: parentDungeon.def && parentDungeon.def.type === "spider_cave" ? "spider_cave" : "trial",
+    isVeiled: true,
+    name: "Veiled Threshold (" + nextRank + ")",
+    rank: nextRank,
+    gatePos: { x: vx, z: vz },
+    timed: false,
+    timeLimitSec: 0,
+    description:
+      "A hidden crimson Veiled Threshold! The return portal locks until all guardians & their warden fall. Grants 2x Oath XP and bonus Echo Embers."
+  };
+
+  refs.veiledGate = {
+    def: def,
+    rankSpec: rankSpec,
+    group: arch.group,
+    portalDisc: arch.portalDisc,
+    portalRing: arch.portalRing,
+    keystone: arch.keystone,
+    pos: { x: vx, y: vy, z: vz },
+    savePos: { x: vx + 3.0, y: vy, z: vz + 1.5 },
+    ttlSec: 150
+  };
+  return refs.veiledGate;
 }
 
 export function createDungeonRng(seed) {
@@ -191,6 +273,43 @@ export function generateCryptLayout(rankSpec, seed) {
   };
 }
 
+export function generateSpiderCaveLayout(rankSpec, seed) {
+  const rng = createDungeonRng(seed);
+  const w = rankSpec.size.width;
+  const len = rankSpec.size.length;
+  const halfW = w / 2;
+  const halfL = len / 2;
+
+  const webZones = [
+    { x: (rng() - 0.5) * 6.0, z: Math.round(halfL * 0.34), radius: 3.1 + rng() * 0.5 },
+    { x: -halfW * 0.36 + (rng() - 0.5) * 2.5, z: Math.round(halfL * 0.06), radius: 3.2 + rng() * 0.6 },
+    { x: halfW * 0.36 + (rng() - 0.5) * 2.5, z: Math.round(halfL * 0.04), radius: 3.2 + rng() * 0.6 },
+    { x: (rng() - 0.5) * 7.0, z: Math.round(-halfL * 0.24), radius: 3.4 + rng() * 0.6 },
+    { x: (rng() - 0.5) * 8.0, z: Math.round(-halfL * 0.52), radius: 3.5 + rng() * 0.7 }
+  ];
+
+  const ambushZones = [
+    { x: -halfW * 0.42, z: Math.round(halfL * 0.22 + (rng() - 0.5) * 4) },
+    { x: halfW * 0.42, z: Math.round(-halfL * 0.06 + (rng() - 0.5) * 4) },
+    { x: (rng() > 0.5 ? -1 : 1) * halfW * 0.35, z: Math.round(-halfL * 0.36 + (rng() - 0.5) * 4) }
+  ];
+
+  const rockClusters = [];
+  for (let i = 0; i < 6; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const rx = side * (halfW * 0.38 + rng() * (halfW * 0.36));
+    const rz = -halfL * 0.65 + (i / 5) * (len * 0.72) + (rng() - 0.5) * 3.0;
+    rockClusters.push({ x: rx, z: rz, radius: 1.05 + rng() * 0.45, height: 3.5 + rng() * 3.2 });
+  }
+
+  return {
+    webZones: webZones,
+    ambushZones: ambushZones,
+    rockClusters: rockClusters,
+    sporeHueShift: rng() > 0.5
+  };
+}
+
 let pendingGateDef = null;
 let nearDungeonAction = null;
 
@@ -201,6 +320,7 @@ export function getDungeonRankSpec(rankLetter) {
 
 export function computePlayerCombatLevel() {
   const survLv = (gameState.survival && gameState.survival.level) || 1;
+  const oathLv = (gameState.oath && gameState.oath.rank) || 1;
   const ch = (gameState.storyProgress && gameState.storyProgress.chapter) || gameState.storyPart || 1;
   let upgradeBonus = 0;
   if (gameState.weaponLevels) {
@@ -209,7 +329,7 @@ export function computePlayerCombatLevel() {
     });
   }
   const derived = 1 + Math.floor((ch - 1) * 1.25) + Math.floor(upgradeBonus / 2);
-  return Math.max(survLv, derived);
+  return Math.max(survLv, oathLv, derived);
 }
 
 export function formatDungeonTime(totalSeconds) {
@@ -581,9 +701,161 @@ function buildStoneCryptMap(def, rankSpec, layout) {
   };
 }
 
+function buildSpiderCaveMap(def, rankSpec, layout) {
+  const mapGroup = new THREE.Group();
+  const w = rankSpec.size.width;
+  const len = rankSpec.size.length;
+  const halfW = w / 2;
+  const halfL = len / 2;
+  const wallH = 8.4;
+
+  const floorMat = new THREE.MeshLambertMaterial({ color: 0x202624 });
+  const pathMat = new THREE.MeshLambertMaterial({ color: 0x2a312c });
+  const rockMat = new THREE.MeshLambertMaterial({ color: 0x191d1e });
+  const ceilingMat = new THREE.MeshLambertMaterial({ color: 0x101314 });
+  const silkMat = new THREE.MeshBasicMaterial({
+    color: 0xdce6df,
+    transparent: true,
+    opacity: 0.62,
+    side: THREE.DoubleSide
+  });
+  const sporeMat = new THREE.MeshBasicMaterial({ color: layout.sporeHueShift ? 0x5ef7b4 : 0xffb347 });
+
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, len), floorMat);
+  floor.rotation.x = -Math.PI / 2;
+  floor.receiveShadow = true;
+  mapGroup.add(floor);
+
+  const trail = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.06, len - 6), pathMat);
+  trail.position.set(0, 0.03, 0);
+  mapGroup.add(trail);
+
+  const roof = new THREE.Mesh(new THREE.PlaneGeometry(w + 2, len + 2), ceilingMat);
+  roof.rotation.x = Math.PI / 2;
+  roof.position.y = wallH;
+  mapGroup.add(roof);
+
+  // Jagged cavern walls + stalagmite rock clusters
+  [
+    { x: 0, z: -halfL - 0.6, bw: w + 2.4, bd: 1.2 },
+    { x: 0, z: halfL + 0.6, bw: w + 2.4, bd: 1.2 },
+    { x: -halfW - 0.6, z: 0, bw: 1.2, bd: len + 2.4 },
+    { x: halfW + 0.6, z: 0, bw: 1.2, bd: len + 2.4 }
+  ].forEach(function (wl) {
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(wl.bw, wallH, wl.bd), rockMat);
+    mesh.position.set(wl.x, wallH / 2, wl.z);
+    mapGroup.add(mesh);
+    addBoxCollider(wl.x, wl.z, wl.bw, wl.bd, 0, wallH, { isDungeonCollider: true });
+  });
+
+  (layout.rockClusters || []).forEach(function (rk) {
+    const stal = new THREE.Mesh(new THREE.ConeGeometry(rk.radius, rk.height, 7), rockMat);
+    stal.position.set(rk.x, rk.height / 2, rk.z);
+    mapGroup.add(stal);
+    const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), sporeMat);
+    crystal.position.set(rk.x, 1.8, rk.z + rk.radius * 0.78);
+    mapGroup.add(crystal);
+    addCylinderCollider(rk.x, rk.z, rk.radius * 0.9, 0, rk.height, { isDungeonCollider: true });
+  });
+
+  // Sticky Floor Web Pools (slow stride; clearable with Dodge Roll / heavy slash / Fireball)
+  const webPatches = [];
+  (layout.webZones || []).forEach(function (wz) {
+    const webGrp = new THREE.Group();
+    webGrp.position.set(wz.x, 0.045, wz.z);
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(wz.radius, 18), silkMat);
+    disc.rotation.x = -Math.PI / 2;
+    webGrp.add(disc);
+    const ring = new THREE.Mesh(new THREE.RingGeometry(wz.radius * 0.55, wz.radius * 0.72, 16), silkMat);
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.01;
+    webGrp.add(ring);
+    for (let s = 0; s < 4; s++) {
+      const spoke = new THREE.Mesh(new THREE.BoxGeometry(wz.radius * 2.0, 0.02, 0.1), silkMat);
+      spoke.rotation.y = (s / 4) * Math.PI;
+      spoke.position.y = 0.015;
+      webGrp.add(spoke);
+    }
+    mapGroup.add(webGrp);
+    webPatches.push({ x: wz.x, z: wz.z, radius: wz.radius, mesh: webGrp, suppressedTimer: 0 });
+  });
+
+  // Hanging Amber-Silk Ambush Cocoons
+  const ambushNodes = [];
+  const cocoonMat = new THREE.MeshStandardMaterial({
+    color: 0xd9cbb8,
+    emissive: 0x6b3e12,
+    emissiveIntensity: 0.45,
+    roughness: 0.55
+  });
+  (layout.ambushZones || []).forEach(function (az) {
+    const cGrp = new THREE.Group();
+    cGrp.position.set(az.x, 0, az.z);
+    const sac = new THREE.Mesh(new THREE.SphereGeometry(0.68, 10, 8), cocoonMat);
+    sac.scale.set(0.85, 1.45, 0.85);
+    sac.position.y = 3.6;
+    cGrp.add(sac);
+    const thread = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 4.6, 6), silkMat);
+    thread.position.y = 6.1;
+    cGrp.add(thread);
+    mapGroup.add(cGrp);
+    ambushNodes.push({ x: az.x, z: az.z, mesh: cGrp, triggered: false, enemy: null });
+  });
+
+  const hemi = new THREE.HemisphereLight(0x7be8be, 0x141716, 0.72);
+  mapGroup.add(hemi);
+  if (typeof THREE.PointLight === "function") {
+    const ptStart = new THREE.PointLight(0x5ef7b4, 1.2, 26);
+    ptStart.position.set(0, 4.2, halfL - 5);
+    mapGroup.add(ptStart);
+    const ptNest = new THREE.PointLight(0xff8c38, 1.5, 34);
+    ptNest.position.set(0, 5.0, -halfL * 0.65);
+    mapGroup.add(ptNest);
+  }
+
+  const saveObs = buildSaveObeliskMesh(-4.2, 0, halfL - 5.2, 0x5ef7ea);
+  mapGroup.add(saveObs.group);
+  addCylinderCollider(-4.2, halfL - 5.2, 0.62, 0, 2.6, { isDungeonCollider: true });
+
+  const exitArch = buildPortalArchway(0x66e6ff);
+  exitArch.group.position.set(0, 0, halfL - 1.6);
+  mapGroup.add(exitArch.group);
+
+  refs.scene.add(mapGroup);
+  return {
+    mapGroup: mapGroup,
+    exitArch: exitArch,
+    exitPos: { x: 0, z: halfL - 1.6 },
+    saveCrystal: saveObs.crystal,
+    savePos: { x: -4.2, z: halfL - 5.2 },
+    spawnPos: { x: 0, z: halfL - 6.8 },
+    webPatches: webPatches,
+    ambushNodes: ambushNodes
+  };
+}
+
+function isExtendedDungeonType(type) {
+  return EXTENDED_DUNGEON_DEFS.some(function (d) { return d.type === type; });
+}
+
+function getWorldCtx() {
+  return {
+    buildSaveObeliskMesh: buildSaveObeliskMesh,
+    buildPortalArchway: buildPortalArchway,
+    disposeObjectTree: disposeObjectTree,
+    onDamagePlayer: dungeonHooks.onDamagePlayer
+  };
+}
+
 function buildDungeonArenaMap(def, rankSpec, layout) {
   if (def && def.type === "stone_crypt") {
     return buildStoneCryptMap(def, rankSpec, layout);
+  }
+  if (def && def.type === "spider_cave") {
+    return buildSpiderCaveMap(def, rankSpec, layout);
+  }
+  if (def && isExtendedDungeonType(def.type)) {
+    return buildExtendedDungeonMap(def, rankSpec, layout, getWorldCtx());
   }
   const mapGroup = new THREE.Group();
   const w = rankSpec.size.width;
@@ -723,9 +995,56 @@ function spawnCryptEnemies(def, rankSpec, layout) {
   return spawned;
 }
 
-function spawnDungeonEnemies(def, rankSpec, layout) {
+function spawnSpiderCaveEnemies(def, rankSpec, layout, arena) {
+  const spawned = [];
+  const halfL = rankSpec.size.length / 2;
+
+  // Prowling cavern crawlers
+  spawned.push(createSpiderCaveEnemy([[-5, halfL * 0.16], [5, halfL * 0.16]], "Chitinous Silt-Crawler", "silt_crawler"));
+  spawned.push(createSpiderCaveEnemy([[4, -halfL * 0.18], [-4, -halfL * 0.18]], "Web-Loom Silt-Crawler", "silt_crawler"));
+
+  // Dormant Ambush Crawlers linked to hanging cocoons
+  const nodes = (arena && arena.ambushNodes) || [];
+  nodes.forEach(function (node, idx) {
+    const amb = createSpiderCaveEnemy([[node.x, node.z], [node.x * 0.4, node.z + 3]], "Ambush Silt-Crawler", "silt_crawler");
+    amb.ambushDormant = true;
+    amb.group.visible = false;
+    node.enemy = amb;
+    spawned.push(amb);
+  });
+
+  // Deep Nest Boss: Khareth, the Weaver of Ash + escort
+  const bossZ = -halfL + 8.5;
+  spawned.push(createSpiderCaveEnemy([[0, bossZ], [-5, bossZ + 4], [5, bossZ + 4]], "Khareth, the Weaver of Ash", "spider_boss"));
+  spawned.push(createSpiderCaveEnemy([[-6.5, bossZ + 6], [6.5, bossZ + 6]], "Nestguard Silt-Crawler", "silt_crawler"));
+
+  for (let i = 0; i < spawned.length; i++) {
+    const en = spawned[i];
+    en.isDungeonEnemy = true;
+    en.maxHealth = Math.max(55, Math.round(en.maxHealth * rankSpec.enemyHpMult));
+    en.health = en.maxHealth;
+    en.attackDamage = Math.max(10, Math.round(en.attackDamage * rankSpec.enemyDmgMult));
+    en.noticeRange = 24;
+    en.loseRange = 50;
+    resetSingleEnemy(en);
+    const sp = en.patrolPoints[0];
+    en.group.position.set(sp[0], en.ambushDormant ? 4.4 : 0, sp[1]);
+    if (en.ambushDormant) {
+      en.group.visible = false;
+    }
+  }
+  return spawned;
+}
+
+function spawnDungeonEnemies(def, rankSpec, layout, arena) {
   if (def && def.type === "stone_crypt") {
     return spawnCryptEnemies(def, rankSpec, layout);
+  }
+  if (def && def.type === "spider_cave") {
+    return spawnSpiderCaveEnemies(def, rankSpec, layout, arena);
+  }
+  if (def && isExtendedDungeonType(def.type)) {
+    return spawnExtendedEnemies(def, rankSpec, layout, arena, 1);
   }
   const spawned = [];
   const halfW = rankSpec.size.width / 2 - 4.5;
@@ -872,9 +1191,14 @@ export function enterDungeon(gateObj) {
   gameState.chariotBlend = 0;
   gameState.birdBlend = 0;
   clearFloatingDamages();
+  clearWebGlobs();
 
   const def = targetGate.def;
   const rankSpec = targetGate.rankSpec || getDungeonRankSpec(def.rank);
+  const isVeiledGate = Boolean(def.isVeiled);
+  if (isVeiledGate && refs.veiledGate && refs.veiledGate.def && refs.veiledGate.def.id === def.id) {
+    clearVeiledThresholdGate();
+  }
 
   // Snapshot overworld enemies and lighting
   const savedEnemies = (refs.enemies || []).slice();
@@ -903,15 +1227,22 @@ export function enterDungeon(gateObj) {
   unloadAllWorldChunks();
 
   gameState.inDungeon = true;
-  const layout = def.type === "stone_crypt" ? generateCryptLayout(rankSpec, Date.now() ^ Math.floor(Math.random() * 1e9)) : null;
+  const seed = Date.now() ^ Math.floor(Math.random() * 1e9);
+  const layout = def.type === "stone_crypt"
+    ? generateCryptLayout(rankSpec, seed)
+    : (def.type === "spider_cave"
+      ? generateSpiderCaveLayout(rankSpec, seed)
+      : (isExtendedDungeonType(def.type) ? generateExtendedLayout(def.type, rankSpec, seed) : null));
   const arena = buildDungeonArenaMap(def, rankSpec, layout);
-  const dungeonEnemies = spawnDungeonEnemies(def, rankSpec, layout);
+  const dungeonEnemies = spawnDungeonEnemies(def, rankSpec, layout, arena);
   refs.enemies = dungeonEnemies;
 
   refs.activeDungeon = {
     def: def,
     rankSpec: rankSpec,
     layout: layout,
+    isVeiled: Boolean(def.isVeiled),
+    exitLocked: Boolean(def.isVeiled),
     mapGroup: arena.mapGroup,
     exitArch: arena.exitArch,
     exitPos: arena.exitPos,
@@ -921,6 +1252,24 @@ export function enterDungeon(gateObj) {
     keysCollected: 0,
     cryptTraps: arena.cryptTraps || [],
     cryptDoor: arena.cryptDoor || null,
+    webPatches: arena.webPatches || [],
+    ambushNodes: arena.ambushNodes || [],
+    movingPlatforms: arena.movingPlatforms || [],
+    floodState: arena.floodState || null,
+    forgeState: arena.forgeState || null,
+    iceState: arena.iceState || null,
+    skyState: arena.skyState || null,
+    mirrorState: arena.mirrorState || null,
+    shadowState: arena.shadowState || null,
+    ascendArch: arena.ascendArch || null,
+    ascendPos: arena.ascendPos || null,
+    towerFloor: 1,
+    floorCleared: false,
+    trialWave: 1,
+    trialKills: 0,
+    trialScore: 0,
+    waveClearedPending: false,
+    waveDelayTimer: 0,
     returnPos: refs.savedOverworldState.returnPos,
     timed: Boolean(def.timed),
     timeLimitSec: def.timeLimitSec || 0,
@@ -931,17 +1280,38 @@ export function enterDungeon(gateObj) {
   };
 
   if (refs.scene && refs.scene.fog) {
-    refs.scene.fog.color.setHex(0x0c1118);
-    refs.scene.fog.density = 0.015;
+    if (def.isVeiled) {
+      refs.scene.fog.color.setHex(0x1a0b16);
+      refs.scene.fog.density = 0.015;
+    } else if (def.type === "sky_ruins") {
+      refs.scene.fog.color.setHex(0x6d9ed0);
+      refs.scene.fog.density = 0.008;
+    } else if (def.type === "shadow_realm") {
+      refs.scene.fog.color.setHex(0x06040a);
+      refs.scene.fog.density = 0.045;
+    } else if (def.type === "fire_forge") {
+      refs.scene.fog.color.setHex(0x210b08);
+      refs.scene.fog.density = 0.016;
+    } else if (def.type === "ice_fortress") {
+      refs.scene.fog.color.setHex(0x162838);
+      refs.scene.fog.density = 0.014;
+    } else if (def.type === "flooded_temple") {
+      refs.scene.fog.color.setHex(0x0a1e22);
+      refs.scene.fog.density = 0.014;
+    } else {
+      refs.scene.fog.color.setHex(def.type === "spider_cave" ? 0x0b1210 : 0x0c1118);
+      refs.scene.fog.density = 0.015;
+    }
   }
-  if (refs.hemiLight) refs.hemiLight.intensity = 0.55;
-  if (refs.sunLight) refs.sunLight.intensity = 0.25;
+  if (refs.hemiLight) refs.hemiLight.intensity = def.type === "sky_ruins" ? 0.95 : (def.type === "shadow_realm" ? 0.35 : 0.55);
+  if (refs.sunLight) refs.sunLight.intensity = def.type === "sky_ruins" ? 1.15 : 0.25;
 
   if (refs.playerGroup) {
-    refs.playerGroup.position.set(arena.spawnPos.x, 0, arena.spawnPos.z);
+    refs.playerGroup.position.set(arena.spawnPos.x, arena.spawnPos.y || 0, arena.spawnPos.z);
     refs.playerGroup.rotation.set(0, Math.PI, 0);
     if (refs.playerParts && refs.playerParts.velocity) refs.playerParts.velocity.set(0, 0, 0);
   }
+  relocateOathAlliesNearPlayer();
   camState.yaw = 0;
   camState.smoothTarget = null;
   camState.lockedEnemyIndex = -1;
@@ -954,18 +1324,35 @@ export function enterDungeon(gateObj) {
 function showDungeonClearOverlay(active) {
   const rankSpec = active.rankSpec;
   const rewards = rankSpec.rewards;
+  const isVeiled = Boolean(active.isVeiled);
+  const o = ensureOathState();
+  const rankMult = 1 + Math.max(0, RANK_ORDER.indexOf(rankSpec.rank));
+  const clearXp = (isVeiled ? 160 : 85) + rankMult * 22;
+  const clearEmbers = isVeiled ? 2 : 1;
 
-  gameState.gold = (gameState.gold || 0) + rewards.gold;
+  gameState.gold = (gameState.gold || 0) + rewards.gold + (isVeiled ? 120 : 0);
   if (rewards.wood > 0) addCollectedMaterial("wood", rewards.wood);
   if (rewards.ore > 0) addCollectedMaterial("ore", rewards.ore);
   if (rewards.crystal > 0) addCollectedMaterial("crystal", rewards.crystal);
   if (rewards.core > 0) addCollectedMaterial("core", rewards.core);
+  o.embers += clearEmbers;
+  if (isVeiled) o.veiledClears += 1;
+  grantOathXp(clearXp, null);
+
+  let spawnedVeiled = null;
+  if (!isVeiled && (o.veiledClears === 0 || Math.random() < 0.55)) {
+    spawnedVeiled = spawnVeiledThresholdGate(active);
+    if (spawnedVeiled) {
+      showCombatToast("HIDDEN RIFT OPENED: " + spawnedVeiled.def.name + "!", 3.0);
+    }
+  }
 
   if (typeof document !== "undefined") {
     const badge = document.getElementById("dc-rank-badge");
     const title = document.getElementById("dc-title");
     const summary = document.getElementById("dc-time-summary");
     const list = document.getElementById("dc-rewards-list");
+    const veiledBtn = document.getElementById("dc-veiled-btn");
 
     if (badge) {
       badge.textContent = "RANK " + rankSpec.rank;
@@ -975,12 +1362,15 @@ function showDungeonClearOverlay(active) {
     if (summary) {
       summary.textContent = "All " + active.totalEnemies + " dungeon foes defeated in " +
         formatDungeonTime(active.elapsedSec) +
-        (active.timed ? (" (Remaining: " + formatDungeonTime(active.remainingSec) + ").") : ".");
+        (active.timed ? (" (Remaining: " + formatDungeonTime(active.remainingSec) + ").") : ".") +
+        (spawnedVeiled ? (" A Hidden Veiled Threshold (" + spawnedVeiled.def.name + ") fractured open outside!") : "");
     }
     if (list) {
       list.textContent = "";
       const items = [
-        "+" + rewards.gold + " Gold",
+        "+" + (rewards.gold + (isVeiled ? 120 : 0)) + " Gold",
+        "+" + clearXp + " Oath XP",
+        "+" + clearEmbers + " Echo Ember",
         rewards.wood > 0 ? ("+" + rewards.wood + " Sun Wood") : null,
         rewards.ore > 0 ? ("+" + rewards.ore + " Ancient Ore") : null,
         rewards.crystal > 0 ? ("+" + rewards.crystal + " Desert Crystal") : null,
@@ -992,6 +1382,9 @@ function showDungeonClearOverlay(active) {
         chip.textContent = txt;
         list.appendChild(chip);
       });
+    }
+    if (veiledBtn) {
+      veiledBtn.classList.toggle("hidden", !spawnedVeiled);
     }
     const overlay = document.getElementById("dungeon-clear-overlay");
     if (overlay) overlay.classList.remove("hidden");
@@ -1011,11 +1404,85 @@ export function closeDungeonClearModal() {
   }
 }
 
+export async function submitAndOpenTrialLeaderboard(runStats) {
+  if (runStats && typeof fetch === "function") {
+    try {
+      await fetch(apiUrl("/api/leaderboard/trial"), {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        credentials: getFetchCredentials(),
+        body: JSON.stringify(runStats)
+      });
+    } catch (_) {}
+  }
+  if (typeof document === "undefined") return;
+  const listEl = document.getElementById("lb-entries-list");
+  const summaryEl = document.getElementById("lb-run-summary");
+  const overlay = document.getElementById("leaderboard-overlay");
+  if (summaryEl) {
+    summaryEl.textContent = runStats
+      ? ("Your Run: Wave " + runStats.wave + " • Score " + runStats.score + " • " + runStats.kills + " Kills (" + formatDungeonTime(runStats.durationSec) + ")")
+      : "Top Aethelgard Endless Trial Warriors";
+  }
+  if (listEl) {
+    listEl.textContent = "Loading leaderboard...";
+    try {
+      const res = await fetch(apiUrl("/api/leaderboard/trial"), { credentials: getFetchCredentials() });
+      const data = await res.json();
+      const entries = (data && data.ok && Array.isArray(data.entries)) ? data.entries : [];
+      listEl.textContent = "";
+      if (entries.length === 0) {
+        const empty = document.createElement("div");
+        empty.className = "inv-item-sub";
+        empty.textContent = "No Endless Trial scores recorded yet. Survive waves and exit the Trial to post a score!";
+        listEl.appendChild(empty);
+      } else {
+        entries.forEach(function (ent, idx) {
+          const row = document.createElement("div");
+          row.className = "inv-item";
+          row.innerHTML =
+            '<div><div class="inv-item-title">#' + (idx + 1) + ' ' + String(ent.username || "Adventurer") + '</div>' +
+            '<div class="inv-item-sub">Wave ' + (ent.wave || 1) + ' • ' + (ent.kills || 0) + ' Kills • Oath Lv.' + (ent.oathRank || 1) + '</div></div>' +
+            '<span class="inv-badge done">' + (ent.score || 0) + ' pts</span>';
+          listEl.appendChild(row);
+        });
+      }
+    } catch (_) {
+      listEl.textContent = "Unable to reach leaderboard server.";
+    }
+  }
+  if (overlay) overlay.classList.remove("hidden");
+  gameState.leaderboardOpen = true;
+}
+
+export function closeLeaderboardModal() {
+  gameState.leaderboardOpen = false;
+  if (typeof document !== "undefined") {
+    const overlay = document.getElementById("leaderboard-overlay");
+    if (overlay) overlay.classList.add("hidden");
+  }
+}
+
 export function exitDungeon(outcome) {
   if (!gameState.inDungeon) return false;
+  const leavingActive = refs.activeDungeon;
+  const trialStats = (leavingActive && leavingActive.def && leavingActive.def.type === "endless_trial")
+    ? {
+        wave: leavingActive.trialWave || 1,
+        kills: leavingActive.trialKills || 0,
+        score: leavingActive.trialScore || ((leavingActive.trialWave || 1) * 250 + (leavingActive.trialKills || 0) * 35),
+        oathRank: (gameState.oath && gameState.oath.rank) || 1,
+        durationSec: Math.round(leavingActive.elapsedSec || 0)
+      }
+    : null;
   closeDungeonClearModal();
   closeDungeonGateModal();
   clearFloatingDamages();
+  clearWebGlobs();
+  gameState.webSlowTimer = 0;
+  gameState.swimActive = false;
+  gameState.onIceFloor = false;
+  gameState.onDungeonBoat = false;
 
   // Remove & dispose dungeon enemies and their HUD nodes
   const dEnemies = refs.enemies || [];
@@ -1065,10 +1532,14 @@ export function exitDungeon(outcome) {
 
   refs.savedOverworldState = null;
   setOverworldActorsVisible(true);
+  if (refs.veiledGate && refs.veiledGate.group) {
+    refs.veiledGate.group.visible = true;
+  }
   camState.smoothTarget = null;
   camState.lockedEnemyIndex = -1;
   updateDayNight(0, true);
   updateWorldStreaming(true);
+  relocateOathAlliesNearPlayer();
 
   if (typeof document !== "undefined") {
     const hud = document.getElementById("dungeon-hud");
@@ -1081,6 +1552,9 @@ export function exitDungeon(outcome) {
     showCombatToast("Returned to Aethelgard Victorious!", 2.0);
   } else if (outcome === "voluntary") {
     showCombatToast("Exited Dungeon to Overworld.", 1.5);
+  }
+  if (trialStats && (outcome === "voluntary" || outcome === "cleared" || outcome === "restart")) {
+    submitAndOpenTrialLeaderboard(trialStats);
   }
   return true;
 }
@@ -1117,11 +1591,19 @@ export function handleDungeonInteract() {
     return true;
   }
   if (nearDungeonAction.type === "exit") {
-    exitDungeon(refs.activeDungeon && refs.activeDungeon.cleared ? "cleared" : "voluntary");
+    const active = refs.activeDungeon;
+    if (active && active.exitLocked && !active.cleared) {
+      showCombatToast("Veiled Threshold Sealed! Defeat all enemies to unseal the exit!", 2.0);
+      return true;
+    }
+    exitDungeon(active && active.cleared ? "cleared" : "voluntary");
     return true;
   }
   if (nearDungeonAction.type === "crypt_door") {
     unlockCryptDoor(refs.activeDungeon);
+    return true;
+  }
+  if (interactExtendedDungeon(refs.activeDungeon, nearDungeonAction, getWorldCtx())) {
     return true;
   }
   return false;
@@ -1150,6 +1632,22 @@ export function updateDungeons(dt) {
           nearDungeonAction = { type: "save", gate: g };
         } else if (gateDist <= 4.0) {
           nearDungeonAction = { type: "gate", gate: g };
+        }
+      }
+    }
+
+    if (refs.veiledGate) {
+      const vg = refs.veiledGate;
+      vg.ttlSec -= dt;
+      if (vg.ttlSec <= 0) {
+        clearVeiledThresholdGate();
+      } else {
+        if (vg.portalRing) vg.portalRing.rotation.z += dt * 2.2;
+        if (vg.keystone) vg.keystone.rotation.y += dt * 2.0;
+        if (pPos && gameState.screenMode === "playing" && !gameState.isDead && !nearDungeonAction) {
+          if (Math.hypot(pPos.x - vg.pos.x, pPos.z - vg.pos.z) <= 4.2) {
+            nearDungeonAction = { type: "gate", gate: vg };
+          }
         }
       }
     }
@@ -1218,6 +1716,70 @@ export function updateDungeons(dt) {
         active.cryptDoor.sigil.rotation.y += dt * 1.5;
       }
 
+      // Update Spider Cave sticky webs & ceiling cocoon ambushes
+      if (active.webPatches && pPos) {
+        let touchingWeb = false;
+        const playerSwingingHeavy = Boolean(
+          gameState.attackType === "heavy" ||
+          gameState.attackType === "spin" ||
+          gameState.attackType === "sweep" ||
+          gameState.attackType === "sunder" ||
+          gameState.attackType === "seismic_slam"
+        );
+        for (let w = 0; w < active.webPatches.length; w++) {
+          const wp = active.webPatches[w];
+          if (wp.suppressedTimer > 0) {
+            wp.suppressedTimer = Math.max(0, wp.suppressedTimer - dt);
+            if (wp.mesh) wp.mesh.visible = wp.suppressedTimer <= 0;
+            continue;
+          }
+          const distW = Math.hypot(pPos.x - wp.x, pPos.z - wp.z);
+          if (playerSwingingHeavy && distW <= wp.radius + 1.8) {
+            wp.suppressedTimer = 12.0;
+            if (wp.mesh) wp.mesh.visible = false;
+            spawnImpactSparks(new THREE.Vector3(wp.x, 0.35, wp.z), 0xe6f2e8, 12);
+            showCombatToast("Web Cleared! (12s)", 1.3);
+            continue;
+          }
+          if (distW <= wp.radius && pPos.y < 1.2) {
+            touchingWeb = true;
+          }
+        }
+        if (touchingWeb && !gameState.isRolling && gameState.windDashTimer <= 0) {
+          if ((gameState.webSlowTimer || 0) <= 0) {
+            showCombatToast("Sticky Web! Movement Slowed — Dodge Roll [C] to break free", 1.5);
+          }
+          gameState.webSlowTimer = Math.max(gameState.webSlowTimer || 0, 0.28);
+        }
+      }
+
+      if (active.ambushNodes && pPos) {
+        for (let a = 0; a < active.ambushNodes.length; a++) {
+          const an = active.ambushNodes[a];
+          if (an.triggered) continue;
+          if (Math.hypot(pPos.x - an.x, pPos.z - an.z) <= 7.2) {
+            an.triggered = true;
+            if (an.mesh) an.mesh.visible = false;
+            spawnImpactSparks(new THREE.Vector3(an.x, 3.2, an.z), 0xffb336, 20);
+            if (an.enemy && an.enemy.state !== "DEAD") {
+              an.enemy.ambushDormant = false;
+              an.enemy.group.visible = true;
+              an.enemy.group.position.set(an.x, 4.2, an.z);
+              an.enemy.state = "CHASE";
+              an.enemy.alertTimer = 1.6;
+              SoundFX.bossSlam();
+              showCombatToast("AMBUSH! " + an.enemy.name + " dropped from above!", 2.0);
+            }
+          }
+        }
+      }
+
+      let skipStandardClear = false;
+      if (active.def && isExtendedDungeonType(active.def.type)) {
+        const extRes = updateExtendedDungeon(active, dt, alive, pPos, getWorldCtx());
+        if (extRes && extRes.skipStandardClear) skipStandardClear = true;
+      }
+
       if (active.timed) {
         active.remainingSec = Math.max(0, active.remainingSec - dt);
         if (active.remainingSec <= 0) {
@@ -1225,11 +1787,16 @@ export function updateDungeons(dt) {
           return;
         }
       }
-      if (alive === 0) {
+      if (!skipStandardClear && alive === 0) {
         active.cleared = true;
+        active.exitLocked = false;
         SoundFX.questComplete();
         showDungeonClearOverlay(active);
       }
+    } else if (pausedForModal) {
+      gameState.swimActive = false;
+      gameState.onIceFloor = false;
+      gameState.onDungeonBoat = false;
     }
 
     if (hudEl && gameState.screenMode === "playing") {
@@ -1246,11 +1813,22 @@ export function updateDungeons(dt) {
       if (nameEl) nameEl.textContent = active.def.name;
       if (foesEl) foesEl.textContent = "Foes: " + alive + " / " + active.totalEnemies;
       if (extraEl) {
+        const extHud = isExtendedDungeonType(active.def.type) ? getExtendedHudStatus(active, pPos) : null;
         if (active.cryptDoor) {
           extraEl.classList.remove("hidden");
           extraEl.textContent = active.cryptDoor.unlocked
             ? "Door: UNLOCKED"
             : ("Keys: " + (active.keysCollected || 0) + " / " + active.cryptDoor.keysRequired);
+        } else if (active.def && active.def.type === "spider_cave") {
+          const cocoonsLeft = (active.ambushNodes || []).filter(function (n) { return !n.triggered; }).length;
+          extraEl.classList.remove("hidden");
+          extraEl.textContent = cocoonsLeft > 0 ? ("Cocoons: " + cocoonsLeft + " • Avoid Webs") : "Nest Awakened";
+        } else if (extHud) {
+          extraEl.classList.remove("hidden");
+          extraEl.textContent = extHud;
+        } else if (active.isVeiled) {
+          extraEl.classList.remove("hidden");
+          extraEl.textContent = active.cleared ? "Threshold Unsealed" : "Exit Sealed";
         } else {
           extraEl.classList.add("hidden");
         }
@@ -1267,10 +1845,13 @@ export function updateDungeons(dt) {
       const doorDist = active.cryptDoor && !active.cryptDoor.unlocked
         ? Math.hypot(pPos.x, pPos.z - active.cryptDoor.z)
         : Infinity;
+      const extAction = isExtendedDungeonType(active.def.type) ? getExtendedNearAction(active, pPos) : null;
       if (saveDist <= 3.0) {
         nearDungeonAction = { type: "save" };
       } else if (doorDist <= 3.2) {
         nearDungeonAction = { type: "crypt_door" };
+      } else if (extAction) {
+        nearDungeonAction = extAction;
       } else if (exitDist <= 3.5) {
         nearDungeonAction = { type: "exit" };
       }
@@ -1278,7 +1859,7 @@ export function updateDungeons(dt) {
   }
 
   if (promptEl) {
-    if (nearDungeonAction && !gameState.dungeonGateOpen && !gameState.dungeonClearOpen && gameState.screenMode === "playing" && !gameState.isDead) {
+    if (nearDungeonAction && !gameState.dungeonGateOpen && !gameState.dungeonClearOpen && !gameState.leaderboardOpen && gameState.screenMode === "playing" && !gameState.isDead) {
       if (nearDungeonAction.type === "gate") {
         promptEl.textContent = "Press [T] to Inspect " + nearDungeonAction.gate.def.name + " (Rank " + nearDungeonAction.gate.def.rank + ")";
       } else if (nearDungeonAction.type === "save") {
@@ -1290,8 +1871,20 @@ export function updateDungeons(dt) {
         promptEl.textContent = cur >= req
           ? "Press [T] to Unlock Sanctum Door"
           : ("Locked Sanctum Door — Need " + req + " Crypt Keys (" + cur + "/" + req + ")");
+      } else if (nearDungeonAction.type === "flood_valve") {
+        promptEl.textContent = "Press [T] to Turn Floodgate Valve";
+      } else if (nearDungeonAction.type === "shadow_brazier") {
+        promptEl.textContent = "Press [T] to Ignite Solar Brazier";
+      } else if (nearDungeonAction.type === "mirror_portal") {
+        promptEl.textContent = "Press [T] to Step Through Mirror Portal";
+      } else if (nearDungeonAction.type === "tower_ascend") {
+        const nxt = ((refs.activeDungeon && refs.activeDungeon.towerFloor) || 1) + 1;
+        promptEl.textContent = "Press [T] to Ascend to Floor " + nxt;
       } else {
-        promptEl.textContent = "Press [T] to Exit Dungeon Portal";
+        const active = refs.activeDungeon;
+        promptEl.textContent = (active && active.exitLocked && !active.cleared)
+          ? "Veiled Threshold Sealed — Defeat all foes to exit"
+          : (active && active.def && active.def.type === "endless_trial" ? "Press [T] to Finish & Submit Score" : "Press [T] to Exit Dungeon Portal");
       }
       promptEl.classList.remove("hidden");
     } else {
@@ -1307,11 +1900,23 @@ export function setupDungeonUI() {
   const saveBtn = document.getElementById("dg-save-btn");
   const cancelBtn = document.getElementById("dg-cancel-btn");
   const stayBtn = document.getElementById("dc-stay-btn");
+  const veiledBtn = document.getElementById("dc-veiled-btn");
   const exitBtn = document.getElementById("dc-exit-btn");
+  const lbCloseBtn = document.getElementById("lb-close-btn");
 
   if (enterBtn) enterBtn.addEventListener("click", function () { SoundFX.uiClick(); enterDungeon(); });
   if (saveBtn) saveBtn.addEventListener("click", function () { SoundFX.uiClick(); triggerEntranceSavePoint(); });
   if (cancelBtn) cancelBtn.addEventListener("click", function () { SoundFX.uiClick(); closeDungeonGateModal(); });
   if (stayBtn) stayBtn.addEventListener("click", function () { SoundFX.uiClick(); closeDungeonClearModal(); });
+  if (veiledBtn) {
+    veiledBtn.addEventListener("click", function () {
+      SoundFX.uiClick();
+      const targetVeiled = refs.veiledGate;
+      if (!targetVeiled) return;
+      exitDungeon("cleared");
+      enterDungeon(targetVeiled);
+    });
+  }
   if (exitBtn) exitBtn.addEventListener("click", function () { SoundFX.uiClick(); exitDungeon("cleared"); });
+  if (lbCloseBtn) lbCloseBtn.addEventListener("click", function () { SoundFX.uiClick(); closeLeaderboardModal(); });
 }

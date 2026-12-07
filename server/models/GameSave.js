@@ -160,6 +160,14 @@ const gameSaveSchema = new mongoose.Schema(
       spells: { type: [String], default: [] },
       vehicles: { type: [String], default: [] }
     },
+    oath: {
+      rank: { type: Number, default: 1, min: 1, max: 20 },
+      xp: { type: Number, default: 0, min: 0 },
+      embers: { type: Number, default: 1, min: 0 },
+      unlockedEchoKinds: { type: [String], default: ["sentinel"] },
+      activeEchoLoadout: { type: [String], default: ["sentinel"] },
+      veiledClears: { type: Number, default: 0, min: 0 }
+    },
     checkpointReason: {
       type: String,
       default: "manual",

@@ -9,6 +9,8 @@ import { spawnImpactSparks, showCombatToast, triggerCameraShake, spawnFloatingDa
 import { spawnArrowProjectile, damagePlayer } from "./player.js";
 import { openEndingScreen, triggerCheckpointSave } from "./worldLife.js";
 import { getNightEnemyMultipliers, recordStoryEnemyDefeat } from "./modes.js";
+import { awardEchoFromEnemyDefeat } from "./oath.js";
+import { createDungeonMonsterByKind } from "./dungeonMonsters.js";
 
 export function createEnemyHUDElement(name) {
   const layer = document.getElementById("enemy-hud-layer");
@@ -427,6 +429,10 @@ export function createArcherEnemy(customPatrol, customName) {
   };
 }
 
+export function createDungeonMonster(kind, customPatrol, customName) {
+  return createDungeonMonsterByKind(kind, customPatrol, customName, createEnemyHUDElement);
+}
+
 export function createSkeletonEnemy(customPatrol, customName, variant) {
   const v = variant || "skeleton_warrior";
   const isArcher = v === "skeleton_archer";
@@ -619,6 +625,205 @@ export function createSkeletonEnemy(customPatrol, customName, variant) {
   };
 }
 
+export function createSpiderCaveEnemy(customPatrol, customName, variant) {
+  const v = variant || "silt_crawler";
+  const isSpiderBoss = v === "spider_boss";
+  const scale = isSpiderBoss ? 1.52 : 1.0;
+
+  const group = new THREE.Group();
+  const carapaceMat = new THREE.MeshLambertMaterial({ color: isSpiderBoss ? 0x221c24 : 0x2b2d34 });
+  const bronzeMat = new THREE.MeshLambertMaterial({ color: isSpiderBoss ? 0xc8953c : 0x8f6b36 });
+  const silverMaskMat = new THREE.MeshLambertMaterial({ color: 0xc9d0d8 });
+  const eyeMat = new THREE.MeshBasicMaterial({ color: isSpiderBoss ? 0xff4c29 : 0xffb336 });
+  const glandMat = new THREE.MeshStandardMaterial({
+    color: isSpiderBoss ? 0xff7b29 : 0x5ef7ea,
+    emissive: isSpiderBoss ? 0xff5a18 : 0x35d6c8,
+    emissiveIntensity: 1.0,
+    roughness: 0.3
+  });
+
+  const flashableMeshes = [];
+  function trackMesh(mesh) {
+    mesh.material = mesh.material.clone();
+    mesh.userData.baseEmissive = mesh.material.emissive ? mesh.material.emissive.clone() : new THREE.Color(0x000000);
+    flashableMeshes.push(mesh);
+    return mesh;
+  }
+
+  const bodyPivot = new THREE.Group();
+  bodyPivot.scale.setScalar(scale);
+  group.add(bodyPivot);
+
+  // Basalt arachnid abdomen + bronze thorax
+  const abdomen = trackMesh(new THREE.Mesh(new THREE.SphereGeometry(0.56, 12, 10), carapaceMat));
+  abdomen.scale.set(1.05, 0.78, 1.38);
+  abdomen.position.set(0, 0.78, -0.48);
+  abdomen.castShadow = true;
+  bodyPivot.add(abdomen);
+
+  const spinneret = trackMesh(new THREE.Mesh(new THREE.OctahedronGeometry(0.22, 0), glandMat));
+  spinneret.position.set(0, 0.86, -1.24);
+  bodyPivot.add(spinneret);
+
+  const thorax = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.52, 0.78), bronzeMat));
+  thorax.position.set(0, 0.78, 0.25);
+  thorax.castShadow = true;
+  bodyPivot.add(thorax);
+
+  const mandibles = [];
+  [-0.22, 0.22].forEach(function (mx) {
+    const fang = trackMesh(new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.34, 6), silverMaskMat));
+    fang.position.set(mx, 0.66, 0.72);
+    fang.rotation.x = Math.PI * 0.55;
+    bodyPivot.add(fang);
+    mandibles.push(fang);
+  });
+
+  // 4 glowing arachnid eyes
+  [[-0.14, 0.88], [0.14, 0.88], [-0.07, 0.96], [0.07, 0.96]].forEach(function (ep) {
+    const eye = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.05, 0.05), eyeMat);
+    eye.position.set(ep[0], isSpiderBoss ? ep[1] + 0.74 : ep[1], isSpiderBoss ? 0.52 : 0.65);
+    bodyPivot.add(eye);
+  });
+
+  // 6 articulated scythe legs
+  const spiderLegs = [];
+  [-1, 1].forEach(function (side) {
+    [-0.36, 0.05, 0.44].forEach(function (lz, rowIdx) {
+      const legPivot = new THREE.Group();
+      legPivot.position.set(side * 0.38, 0.74, lz);
+      const upperLeg = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.11, 0.11), bronzeMat));
+      upperLeg.position.set(side * 0.3, 0.14, 0);
+      upperLeg.rotation.z = side > 0 ? 0.38 : -0.38;
+      legPivot.add(upperLeg);
+
+      const lowerLeg = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.74, 0.11), carapaceMat));
+      lowerLeg.position.set(side * 0.58, -0.22, 0);
+      lowerLeg.rotation.z = side > 0 ? -0.18 : 0.18;
+      lowerLeg.castShadow = true;
+      legPivot.add(lowerLeg);
+
+      legPivot.userData.side = side;
+      legPivot.userData.phase = rowIdx * 1.05 + (side > 0 ? 0 : Math.PI);
+      bodyPivot.add(legPivot);
+      spiderLegs.push(legPivot);
+    });
+  });
+
+  // Khareth boss upper sovereign torso + silver 4-eyed funerary mask + scythe arms
+  const leftArm = new THREE.Group();
+  const rightArm = new THREE.Group();
+  const leftLeg = new THREE.Group();
+  const rightLeg = new THREE.Group();
+  leftArm.position.set(-0.46, 1.48, 0.28);
+  rightArm.position.set(0.46, 1.48, 0.28);
+  bodyPivot.add(leftArm);
+  bodyPivot.add(rightArm);
+  bodyPivot.add(leftLeg);
+  bodyPivot.add(rightLeg);
+
+  let weaponMesh = thorax;
+  if (isSpiderBoss) {
+    const upperTorso = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.78, 0.44), bronzeMat));
+    upperTorso.position.set(0, 1.38, 0.26);
+    upperTorso.castShadow = true;
+    bodyPivot.add(upperTorso);
+
+    const helm = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.42, 0.38), silverMaskMat));
+    helm.position.set(0, 1.98, 0.3);
+    bodyPivot.add(helm);
+
+    const crest = trackMesh(new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.04, 6, 12, Math.PI), bronzeMat));
+    crest.position.set(0, 2.22, 0.28);
+    bodyPivot.add(crest);
+
+    const laMesh = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.65, 0.16), bronzeMat));
+    laMesh.position.y = -0.3;
+    leftArm.add(laMesh);
+    const raMesh = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.65, 0.16), bronzeMat));
+    raMesh.position.y = -0.3;
+    rightArm.add(raMesh);
+
+    const scythe = trackMesh(new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.15, 0.24), silverMaskMat));
+    scythe.position.set(0, -0.78, 0.24);
+    scythe.rotation.x = Math.PI * 0.38;
+    rightArm.add(scythe);
+    weaponMesh = scythe;
+  }
+
+  let slamRing = null;
+  if (isSpiderBoss) {
+    slamRing = new THREE.Mesh(
+      new THREE.RingGeometry(1.3, 5.8, 28),
+      new THREE.MeshBasicMaterial({ color: 0xffa738, side: THREE.DoubleSide, transparent: true, opacity: 0 })
+    );
+    slamRing.rotation.x = -Math.PI / 2;
+    slamRing.position.y = 0.12;
+    slamRing.visible = false;
+    group.add(slamRing);
+  }
+
+  refs.scene.add(group);
+
+  const maxHp = isSpiderBoss ? 410 : 135;
+  return {
+    type: isSpiderBoss ? "spider_boss" : "silt_crawler",
+    isBoss: false,
+    isDungeonBoss: isSpiderBoss,
+    name: customName || (isSpiderBoss ? "Khareth, the Weaver of Ash" : "Chitinous Silt-Crawler"),
+    group: group,
+    radius: (isSpiderBoss ? 1.18 : 0.72) * 1.0,
+    height: isSpiderBoss ? 3.25 : 1.35,
+    headOffsetY: isSpiderBoss ? 2.85 : 1.05,
+    headRadius: isSpiderBoss ? 0.48 : 0.42,
+    maxHealth: maxHp,
+    health: maxHp,
+    patrolSpeed: isSpiderBoss ? 2.6 : 3.1,
+    chaseSpeed: isSpiderBoss ? 5.6 : 6.4,
+    attackRange: isSpiderBoss ? 3.6 : 2.55,
+    strikeRange: isSpiderBoss ? 4.3 : 3.0,
+    attackDamage: isSpiderBoss ? 32 : 20,
+    windupDuration: isSpiderBoss ? 0.58 : 0.44,
+    recoverDuration: isSpiderBoss ? 0.76 : 0.62,
+    staggerThreshold: isSpiderBoss ? 3 : 2,
+    noticeRange: 24,
+    loseRange: 48,
+    webSpitCooldown: isSpiderBoss ? 3.2 : 4.2,
+    bossSlamCooldown: 4.2,
+    bossBoltCooldown: 3.4,
+    bossChargeCooldown: 5.8,
+    bossPhase: 1,
+    broodSummoned: false,
+    ambushDormant: false,
+    isSlamWindup: false,
+    isChargeWindup: false,
+    state: "PATROL",
+    stateTimer: 0,
+    patrolPoints: customPatrol || [[0, -10], [4, -10]],
+    patrolIndex: 1,
+    patrolWaitTimer: 0.4,
+    loseTargetTimer: 0,
+    hitFlashTimer: 0,
+    lightHitsTaken: 0,
+    attackDidHit: false,
+    alertTimer: 0,
+    animTime: 0,
+    hud: isSpiderBoss ? null : createEnemyHUDElement(customName || "Chitinous Silt-Crawler"),
+    parts: {
+      bodyPivot: bodyPivot,
+      leftArm: leftArm,
+      rightArm: rightArm,
+      leftLeg: leftLeg,
+      rightLeg: rightLeg,
+      spiderLegs: spiderLegs,
+      telegraphMesh: weaponMesh,
+      slamRing: slamRing,
+      flashableMeshes: flashableMeshes,
+      velocity: new THREE.Vector3(0, 0, 0)
+    }
+  };
+}
+
 export function createEnemies() {
   refs.enemies = [
     createGuardianEnemy(),
@@ -697,6 +902,19 @@ export function setEnemyHitFlash(en, active) {
 
 export function damageEnemy(en, amount, isHeavy, attackerPos, isHeadshot) {
   if (en.state === "DEAD") return;
+  if (en.bossShadowShielded) {
+    amount = Math.max(2, Math.round(amount * 0.25));
+    showCombatToast("Shadow Shroud! Ignite all 3 Solar Braziers [T] to weaken!", 1.5);
+  }
+  if (en.hasFrontShield && !isHeavy && !isHeadshot && attackerPos) {
+    const toAtkX = attackerPos.x - en.group.position.x;
+    const toAtkZ = attackerPos.z - en.group.position.z;
+    const fDot = Math.sin(en.group.rotation.y) * toAtkX + Math.cos(en.group.rotation.y) * toAtkZ;
+    if (fDot > 0.2) {
+      amount = Math.max(3, Math.round(amount * 0.45));
+      showCombatToast("Legionnaire Shielded! Use Heavy/Hammer or Flank!", 1.1);
+    }
+  }
 
   en.health = Math.max(0, en.health - amount);
   en.hitFlashTimer = 0.14;
@@ -757,6 +975,27 @@ export function damageEnemy(en, amount, isHeavy, attackerPos, isHeadshot) {
       en.bossBoltCooldown = 0.7;
       en.bossSlamCooldown = 1.2;
       en.bossChargeCooldown = 1.8;
+
+      if (en.type === "spider_boss" && nextPhase >= 2 && !en.broodSummoned) {
+        en.broodSummoned = true;
+        [-3.4, 3.4].forEach(function (ox, idx) {
+          const sx = ePos.x + ox;
+          const sz = ePos.z + 2.6;
+          const brood = createSpiderCaveEnemy([[sx, sz], [sx - ox * 0.5, sz + 3.5]], "Ash-Brood Crawler", "silt_crawler");
+          brood.isDungeonEnemy = Boolean(en.isDungeonEnemy);
+          brood.maxHealth = 95;
+          brood.health = 95;
+          brood.group.position.set(sx, ePos.y, sz);
+          brood.state = "CHASE";
+          brood.alertTimer = 1.2;
+          refs.enemies.push(brood);
+          if (refs.activeDungeon) {
+            refs.activeDungeon.totalEnemies = (refs.activeDungeon.totalEnemies || 0) + 1;
+          }
+          spawnImpactSparks(new THREE.Vector3(sx, ePos.y + 0.8, sz), 0xffb336, 16);
+        });
+        showCombatToast("Khareth Hatched 2 Ash-Brood Crawlers!", 2.2);
+      }
     }
   }
 
@@ -766,9 +1005,12 @@ export function damageEnemy(en, amount, isHeavy, attackerPos, isHeadshot) {
     en.isSlamWindup = false;
     if (en.parts.slamRing) en.parts.slamRing.visible = false;
     gameState.enemiesDefeated += 1;
+    if (refs.activeDungeon && refs.activeDungeon.def && refs.activeDungeon.def.type === "endless_trial") {
+      refs.activeDungeon.trialKills = (refs.activeDungeon.trialKills || 0) + 1;
+    }
     if (refs.mp && refs.mp.onEnemyKill) refs.mp.onEnemyKill();
-    addCollectedMaterial("core", en.isBoss ? 3 : 1);
-    gameState.gold += en.isBoss ? 300 : 25;
+    addCollectedMaterial("core", (en.isBoss || en.isDungeonBoss) ? 3 : 1);
+    gameState.gold += en.isBoss ? 300 : (en.isDungeonBoss ? 120 : 25);
     if (gameState.gameMode === "survival" && isNightTime()) {
       gameState.survival.nightKills += 1;
       gameState.gold += 40;
@@ -777,6 +1019,7 @@ export function damageEnemy(en, amount, isHeavy, attackerPos, isHeadshot) {
     }
     if (en.parts.telegraphMesh) en.parts.telegraphMesh.material.emissive.setHex(0x000000);
     spawnImpactSparks(new THREE.Vector3(ePos.x, ePos.y + 1.2, ePos.z), 0xff5522, en.isBoss ? 40 : 24);
+    awardEchoFromEnemyDefeat(en);
 
     if (en.isBoss) {
       gameState.bossDefeated = true;
@@ -959,7 +1202,94 @@ export function fireEnemyBallisticArrow(en, yawOffset) {
   spawnArrowProjectile(spawnPos, new THREE.Vector3(vx, vy, vz), false);
 }
 
+export function clearWebGlobs() {
+  const globs = refs.enemyWebGlobs || [];
+  for (let i = 0; i < globs.length; i++) {
+    if (globs[i] && globs[i].mesh && refs.scene) {
+      refs.scene.remove(globs[i].mesh);
+    }
+  }
+  refs.enemyWebGlobs = [];
+}
+
+export function spawnWebGlobProjectile(en, yawOffset) {
+  if (!refs.scene || !refs.playerGroup) return;
+  if (!refs.enemyWebGlobs) refs.enemyWebGlobs = [];
+  const ePos = en.group.position;
+  const pPos = refs.playerGroup.position;
+  const spawnPos = new THREE.Vector3(ePos.x, ePos.y + (en.isDungeonBoss ? 1.8 : 0.9), ePos.z);
+  const dx = pPos.x - spawnPos.x;
+  const dy = (pPos.y + 0.95) - spawnPos.y;
+  const dz = pPos.z - spawnPos.z;
+  const dist = Math.max(0.5, Math.hypot(dx, dz));
+  const speed = 19.0;
+  let vx = (dx / dist) * speed;
+  let vz = (dz / dist) * speed;
+  if (yawOffset) {
+    const c = Math.cos(yawOffset);
+    const s = Math.sin(yawOffset);
+    const rx = vx * c - vz * s;
+    const rz = vx * s + vz * c;
+    vx = rx;
+    vz = rz;
+  }
+  const flight = dist / speed;
+  const vy = (dy + 0.5 * 8.5 * flight * flight) / Math.max(0.1, flight);
+
+  const mesh = new THREE.Mesh(
+    new THREE.SphereGeometry(0.24, 8, 8),
+    new THREE.MeshBasicMaterial({ color: 0xe6f2e8 })
+  );
+  mesh.position.copy(spawnPos);
+  refs.scene.add(mesh);
+  refs.enemyWebGlobs.push({
+    mesh: mesh,
+    pos: spawnPos.clone(),
+    vel: new THREE.Vector3(vx, vy, vz),
+    originPos: spawnPos.clone(),
+    damage: en.isDungeonBoss ? 14 : 10,
+    life: 0
+  });
+}
+
+function updateWebGlobs(dt) {
+  const globs = refs.enemyWebGlobs || [];
+  if (globs.length === 0 || !refs.playerGroup) return;
+  const pPos = refs.playerGroup.position;
+  for (let i = globs.length - 1; i >= 0; i--) {
+    const g = globs[i];
+    g.life += dt;
+    if (g.life > 3.2) {
+      if (refs.scene && g.mesh) refs.scene.remove(g.mesh);
+      globs.splice(i, 1);
+      continue;
+    }
+    g.vel.y -= 8.5 * dt;
+    g.pos.addScaledVector(g.vel, dt);
+    if (g.mesh) g.mesh.position.copy(g.pos);
+
+    if (!gameState.isDead && Math.hypot(g.pos.x - pPos.x, g.pos.z - pPos.z) <= 0.85 && Math.abs(g.pos.y - (pPos.y + 1.0)) <= 1.15) {
+      if (!gameState.isRolling && !gameState.isBlocking && gameState.windDashTimer <= 0) {
+        gameState.webSlowTimer = Math.max(gameState.webSlowTimer || 0, 1.9);
+        showCombatToast("SILK-BOUND! Dodge Roll [C] to break free!", 1.4);
+      }
+      damagePlayer(g.damage, g.originPos, "spider_web");
+      spawnImpactSparks(g.pos, 0xe6f2e8, 10);
+      if (refs.scene && g.mesh) refs.scene.remove(g.mesh);
+      globs.splice(i, 1);
+      continue;
+    }
+
+    if (g.pos.y <= getTerrainHeight(g.pos.x, g.pos.z)) {
+      spawnImpactSparks(g.pos, 0xd4e2d8, 6);
+      if (refs.scene && g.mesh) refs.scene.remove(g.mesh);
+      globs.splice(i, 1);
+    }
+  }
+}
+
 export function updateSingleEnemy(en, dt, enemyIndex) {
+  if (en.ambushDormant) return;
   const ePos = en.group.position;
   const prevX = ePos.x;
   const prevY = ePos.y;
@@ -1027,10 +1357,36 @@ export function updateSingleEnemy(en, dt, enemyIndex) {
     const bossPhase = isBossActor ? getBossPhase(en) : 1;
     const patSpeed = en.patrolSpeed || CONFIG.enemyPatrolSpeed;
     const chSpeed = (en.chaseSpeed || CONFIG.enemyChaseSpeed) * night.speedMult * (bossPhase === 3 ? 1.22 : (bossPhase === 2 ? 1.12 : 1.0));
-    const atkRange = en.attackRange || CONFIG.enemyAttackRange;
-    const stkRange = en.strikeRange || CONFIG.enemyAttackStrikeRange;
-    const atkDmg = Math.round((en.attackDamage || CONFIG.enemyAttackDamage) * night.damageMult);
-    const wDur = (en.windupDuration || 0.56) * night.windupMult * (bossPhase === 3 ? 0.85 : 1.0);
+    let atkRange = en.attackRange || CONFIG.enemyAttackRange;
+    let stkRange = en.strikeRange || CONFIG.enemyAttackStrikeRange;
+    let atkDmg = Math.round((en.attackDamage || CONFIG.enemyAttackDamage) * night.damageMult);
+    let wDur = (en.windupDuration || 0.56) * night.windupMult * (bossPhase === 3 ? 0.85 : 1.0);
+    if (en.copiesPlayerWeapon) {
+      const w = gameState.weapon || "sword";
+      if (w === "bow") {
+        en.bossBoltCooldown = Math.max(0, (en.bossBoltCooldown || 0) - dt);
+        if (en.state === "CHASE" && en.bossBoltCooldown <= 0 && distToPlayer > 5.0 && distToPlayer < 26) {
+          en.bossBoltCooldown = 2.0;
+          fireEnemyBallisticArrow(en, 0);
+        }
+      } else if (w === "spear") {
+        atkRange = Math.max(atkRange, 4.1);
+        stkRange = Math.max(stkRange, 4.6);
+      } else if (w === "dualswords") {
+        wDur *= 0.72;
+        atkDmg = Math.round(atkDmg * 0.85);
+      } else if (w === "hammer" || w === "axe") {
+        wDur *= 1.15;
+        atkDmg = Math.round(atkDmg * 1.25);
+      }
+    }
+    if (en.isFlyingEnemy && en.state === "CHASE") {
+      en.bossBoltCooldown = Math.max(0, (en.bossBoltCooldown || 0) - dt);
+      if (en.bossBoltCooldown <= 0 && distToPlayer > 4.2 && distToPlayer < 28) {
+        en.bossBoltCooldown = en.isDungeonBoss ? 2.0 : 2.8;
+        fireEnemyBallisticArrow(en, 0);
+      }
+    }
     const rDur = (en.isSlamWindup || en.isChargeWindup) ? 1.12 : (en.recoverDuration || 0.72);
     const nRange = (en.noticeRange || CONFIG.enemyNoticeRange) * night.noticeMult;
     const lRange = (en.loseRange || CONFIG.enemyLoseRange) * night.noticeMult;
@@ -1139,7 +1495,20 @@ export function updateSingleEnemy(en, dt, enemyIndex) {
           en.state = "ATTACK_WINDUP";
           en.stateTimer = 0.62;
           en.attackDidHit = false;
-        } else if (distToPlayer <= atkRange && !allySwingingNear) {
+        } else if ((en.type === "silt_crawler" || en.type === "spider_boss") && distToPlayer >= 6.5 && distToPlayer <= 20.0) {
+          en.webSpitCooldown = Math.max(0, (en.webSpitCooldown || 0) - dt);
+          if (en.webSpitCooldown <= 0) {
+            en.webSpitCooldown = en.type === "spider_boss" ? 3.2 : 4.2;
+            if (en.type === "spider_boss" && bossPhase >= 3) {
+              spawnWebGlobProjectile(en, -0.2);
+              spawnWebGlobProjectile(en, 0);
+              spawnWebGlobProjectile(en, 0.2);
+            } else {
+              spawnWebGlobProjectile(en, 0);
+            }
+          }
+        }
+        if (en.state === "CHASE" && distToPlayer <= atkRange && !allySwingingNear) {
           en.isSlamWindup = false;
           en.isChargeWindup = false;
           en.state = "ATTACK_WINDUP";
@@ -1367,15 +1736,21 @@ export function updateSingleEnemy(en, dt, enemyIndex) {
     }
   }
 
-  // Gravity + terrain/obstacle collisions
-  en.parts.velocity.y -= CONFIG.gravity * dt;
-  ePos.y += en.parts.velocity.y * dt;
-  const supportY = resolveEntityCollisions(
-    ePos, prevY, en.parts.velocity, en.radius, en.height
-  );
-  if (ePos.y <= supportY || (en.parts.velocity.y <= 0 && ePos.y - supportY <= 0.35)) {
-    ePos.y = supportY;
+  // Gravity + terrain/obstacle collisions (flying enemies hover above floor)
+  if (en.isFlyingEnemy) {
+    const hoverTargetY = getTerrainHeight(ePos.x, ePos.z) + (en.hoverBaseY || 2.0) + Math.sin(en.animTime * 2.0) * 0.25;
+    ePos.y += (hoverTargetY - ePos.y) * Math.min(1, dt * 6);
     en.parts.velocity.y = 0;
+  } else {
+    en.parts.velocity.y -= CONFIG.gravity * dt;
+    ePos.y += en.parts.velocity.y * dt;
+    const supportY = resolveEntityCollisions(
+      ePos, prevY, en.parts.velocity, en.radius, en.height
+    );
+    if (ePos.y <= supportY || (en.parts.velocity.y <= 0 && ePos.y - supportY <= 0.35)) {
+      ePos.y = supportY;
+      en.parts.velocity.y = 0;
+    }
   }
 
   // If chasing enemy got blocked by an obstacle wall, trigger brief lateral sidestep
@@ -1393,6 +1768,14 @@ export function updateSingleEnemy(en, dt, enemyIndex) {
     const swing = Math.sin(en.animTime) * 0.55;
     en.parts.leftLeg.rotation.x = swing;
     en.parts.rightLeg.rotation.x = -swing;
+    if (en.parts.spiderLegs) {
+      for (let sl = 0; sl < en.parts.spiderLegs.length; sl++) {
+        const leg = en.parts.spiderLegs[sl];
+        const ph = en.animTime * 1.45 + (leg.userData.phase || 0);
+        leg.rotation.y = Math.sin(ph) * 0.26;
+        leg.rotation.x = Math.cos(ph) * 0.14;
+      }
+    }
     if (en.state === "PATROL" || en.state === "CHASE") {
       en.parts.leftArm.rotation.set(-swing * 0.55, 0, 0);
       en.parts.rightArm.rotation.set(swing * 0.5 - 0.15, 0, 0);
@@ -1415,6 +1798,7 @@ export function updateSingleEnemy(en, dt, enemyIndex) {
 }
 
 export function updateEnemies(dt) {
+  updateWebGlobs(dt);
   const px = refs.playerGroup.position.x;
   const pz = refs.playerGroup.position.z;
   if (_prevPlayerPos && dt > 0.0005) {

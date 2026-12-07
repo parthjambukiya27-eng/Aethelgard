@@ -29,6 +29,33 @@ const VALID_BOSSES = new Set([
   "malakor"
 ]);
 const VALID_CAMP_KINDS = new Set(["campfire", "tent", "palisade", "watchtower"]);
+const VALID_ECHO_KINDS = new Set([
+  "sentinel",
+  "guardian",
+  "stalker",
+  "brute",
+  "skeleton",
+  "archer",
+  "silt_crawler",
+  "silt_eelkin",
+  "mire_toadkin",
+  "cinder_automaton",
+  "rime_stalker",
+  "aether_seraphon",
+  "prism_harrier",
+  "umbral_husk",
+  "pillar_herald",
+  "rift_legionnaire",
+  "crypt_boss",
+  "spider_boss",
+  "flood_boss",
+  "forge_boss",
+  "ice_boss",
+  "sky_boss",
+  "mirror_boss",
+  "shadow_boss",
+  "astral_boss"
+]);
 const VALID_REASONS = new Set([
   "manual",
   "autosave",
@@ -40,7 +67,9 @@ const VALID_REASONS = new Set([
   "spell_upgrade",
   "boss_defeated",
   "region_checkpoint",
-  "camp_built"
+  "camp_built",
+  "dungeon_entrance",
+  "oath_rank"
 ]);
 
 function isPlainObject(val) {
@@ -210,6 +239,19 @@ export function validateGameSavePayload(body) {
   }
   const chapter = clampInt(storyRaw.chapter, 1, maxStoryChapter, world.storyPart);
   const survRaw = isPlainObject(body.survival) ? body.survival : {};
+  const oathRaw = isPlainObject(body.oath) ? body.oath : {};
+  const unlockedEchoKinds = filterStringSet(oathRaw.unlockedEchoKinds, VALID_ECHO_KINDS, "sentinel");
+  const rawLoadout = filterStringSet(oathRaw.activeEchoLoadout, VALID_ECHO_KINDS, unlockedEchoKinds[0] || "sentinel")
+    .filter((k) => unlockedEchoKinds.includes(k))
+    .slice(0, 4);
+  const oath = {
+    rank: clampInt(oathRaw.rank, 1, 20, 1),
+    xp: clampInt(oathRaw.xp, 0, 999999, 0),
+    embers: clampInt(oathRaw.embers, 0, 99999, 1),
+    unlockedEchoKinds,
+    activeEchoLoadout: rawLoadout.length > 0 ? rawLoadout : [unlockedEchoKinds[0] || "sentinel"],
+    veiledClears: clampInt(oathRaw.veiledClears, 0, 99999, 0)
+  };
   const campStructures = [];
   if (Array.isArray(survRaw.campStructures)) {
     for (let i = 0; i < Math.min(24, survRaw.campStructures.length); i++) {
@@ -285,6 +327,7 @@ export function validateGameSavePayload(body) {
       story,
       survival,
       ownership,
+      oath,
       checkpointReason
     }
   };

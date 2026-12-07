@@ -27,6 +27,7 @@ import {
   startOnboardingTutorial
 } from "./modes.js";
 import { toggleFastTravelModal } from "./wildlife.js";
+import { ensureOathState, resetOathState, getOathXpForNextRank, getOathCommandCap, getOathDamageMult, getOathRegenMult, ECHO_CATALOG, toggleEchoInLoadout } from "./oath.js";
 
 export function updateMainStory() {
   updateStoryProgression();
@@ -1043,6 +1044,42 @@ export function renderInventoryModal() {
       hudRefs.invQuestSummary.textContent = doneCount + " / " + QUEST_DEFINITIONS.length;
     }
   }
+
+  if (hudRefs.invOathSummary && hudRefs.invEchoesList) {
+    const o = ensureOathState();
+    const nextXp = getOathXpForNextRank(o.rank);
+    const dmgPct = Math.round((getOathDamageMult() - 1) * 100);
+    const regPct = Math.round((getOathRegenMult() - 1) * 100);
+    const cap = getOathCommandCap(o.rank);
+    hudRefs.invOathSummary.textContent =
+      "Oath Lv." + o.rank + " (" + o.xp + "/" + nextXp + " XP) • +" + dmgPct + "% DMG, +" + regPct + "% Regen • Max Echoes: " + cap + " • Embers: " + o.embers + " • Veiled Clears: " + o.veiledClears;
+
+    hudRefs.invEchoesList.innerHTML = "";
+    o.unlockedEchoKinds.forEach(function (kind) {
+      const spec = ECHO_CATALOG[kind];
+      if (!spec) return;
+      const inLoadout = o.activeEchoLoadout.includes(kind);
+      const row = document.createElement("div");
+      row.className = "inv-item";
+      const left = document.createElement("div");
+      left.innerHTML =
+        '<div class="inv-item-title">' + spec.name + ' <small>(' + spec.role + ')</small></div>' +
+        '<div class="inv-item-sub">DMG ' + spec.damage + ' • ' + spec.desc + '</div>';
+      row.appendChild(left);
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "dlg-btn" + (inLoadout ? " primary" : "");
+      btn.textContent = inLoadout ? "In Warband" : "Assign";
+      btn.addEventListener("click", function () {
+        if (toggleEchoInLoadout(kind)) {
+          SoundFX.uiClick();
+          renderInventoryModal();
+        }
+      });
+      row.appendChild(btn);
+      hudRefs.invEchoesList.appendChild(row);
+    });
+  }
 }
 
 function buildCloudSavePayload(reason) {
@@ -1118,6 +1155,7 @@ function buildCloudSavePayload(reason) {
       nightKills: gameState.survival.nightKills,
       campStructures: gameState.survival.campStructures.slice()
     },
+    oath: Object.assign({}, ensureOathState()),
     checkpointReason: reason || "manual"
   };
 }
@@ -1410,6 +1448,20 @@ export async function loadGameFromCloud(requestedMode, isStartup) {
       syncLocalCatalogOwnership();
     }
 
+    if (data.oath && typeof data.oath === "object") {
+      gameState.oath = {
+        rank: data.oath.rank || 1,
+        xp: data.oath.xp || 0,
+        embers: typeof data.oath.embers === "number" ? data.oath.embers : 1,
+        unlockedEchoKinds: Array.isArray(data.oath.unlockedEchoKinds) ? data.oath.unlockedEchoKinds.slice() : ["sentinel"],
+        activeEchoLoadout: Array.isArray(data.oath.activeEchoLoadout) ? data.oath.activeEchoLoadout.slice() : ["sentinel"],
+        veiledClears: data.oath.veiledClears || 0
+      };
+      ensureOathState();
+    } else {
+      resetOathState();
+    }
+
     for (let i = 0; i < refs.enemies.length; i++) {
       const en = refs.enemies[i];
       const bKey = getBossKeyForEnemy(en);
@@ -1619,6 +1671,7 @@ export function startNewMode(mode) {
   gameState.mana = CONFIG.maxMana;
   gameState.quests = { q1: "available", q2: "available", q3: "available", q4: "available", q5: "available" };
   gameState.claimedShrines = [];
+  resetOathState();
   gameState.timeOfDay = 0.36;
   refs.lastTimeOfDayForSurvival = 0.36;
   if (gameState.inDungeon && refs.onExitDungeon) {

@@ -10,6 +10,7 @@ import { SoundFX } from "./audio.js";
 import { getTerrainHeight, getNearbyColliders, resolveEntityCollisions } from "./world.js";
 import { spawnDustPuff, spawnImpactSparks, showCombatToast, triggerCameraShake } from "./effects.js";
 import { damageEnemy } from "./enemies.js";
+import { getOathDamageMult, getOathRegenMult } from "./oath.js";
 import { getCameraAimPoint, closestPointOnSegment, getMoveInputVector, isModalOpen } from "./player.js";
 import { isSpellUnlocked } from "./modes.js";
 
@@ -666,14 +667,25 @@ function explodeFireballAt(proj, impactPos) {
   const stats = proj.stats || getScaledSpellStats("fireball", 1);
   spawnFireballExplosionVFX(impactPos, stats.radius);
 
+  if (refs.activeDungeon && refs.activeDungeon.webPatches) {
+    for (let w = 0; w < refs.activeDungeon.webPatches.length; w++) {
+      const wp = refs.activeDungeon.webPatches[w];
+      if (wp.suppressedTimer <= 0 && Math.hypot(wp.x - impactPos.x, wp.z - impactPos.z) <= stats.radius + wp.radius) {
+        wp.suppressedTimer = 14.0;
+        if (wp.mesh) wp.mesh.visible = false;
+      }
+    }
+  }
+
   if (!proj.isRemoteVisual) {
     // Damage all nearby living enemies in blast radius
+    const fbDmg = Math.round(stats.damage * getOathDamageMult());
     for (let i = 0; i < refs.enemies.length; i++) {
       const en = refs.enemies[i];
       if (en.state === "DEAD") continue;
       const d = Math.hypot(en.group.position.x - impactPos.x, en.group.position.z - impactPos.z);
       if (d <= stats.radius + en.radius) {
-        damageEnemy(en, stats.damage, true, impactPos, false);
+        damageEnemy(en, fbDmg, true, impactPos, false);
       }
     }
     if (refs.mp && refs.mp.isActive() && refs.mp.onSpellImpact) {
@@ -688,7 +700,7 @@ export function updateMagic(dt) {
     if (gameState.manaRegenTimer > 0) {
       gameState.manaRegenTimer = Math.max(0, gameState.manaRegenTimer - dt);
     } else if (gameState.mana < CONFIG.maxMana) {
-      gameState.mana = Math.min(CONFIG.maxMana, gameState.mana + CONFIG.manaRegenRate * dt);
+      gameState.mana = Math.min(CONFIG.maxMana, gameState.mana + CONFIG.manaRegenRate * getOathRegenMult() * dt);
     }
   }
 

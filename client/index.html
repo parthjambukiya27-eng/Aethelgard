@@ -112,6 +112,19 @@
       </div>
 
       <div id="state-badge">IDLE</div>
+      <div class="stat-row" id="oath-row">
+        <div class="stat-label">
+          <span id="oath-rank-label">OATH LV.1</span>
+          <span id="oath-xp-value">0 / 100 XP</span>
+        </div>
+        <div class="bar-track" id="oath-track">
+          <div id="oath-xp-fill" class="bar-fill oath-fill" style="width: 0%;"></div>
+        </div>
+      </div>
+      <div class="oath-ally-row">
+        <span id="oath-ally-status">Echoes: 0/1 • Embers: 1</span>
+        <button id="summon-echo-btn" type="button" class="hud-mini-btn echo-btn">Summon Echo [Y]</button>
+      </div>
       <div id="survival-night-badge" class="hidden">NIGHT FURY: ENEMIES +45% DMG</div>
       <button id="hud-camp-btn" type="button" class="hud-mini-btn hidden">Craft &amp; Camp [K]</button>
     </div>
@@ -149,6 +162,7 @@
       <li>Hold <kbd>Tab</kbd> — Open Weapon Wheel (Axe, Hammer &amp; All Weapons)</li>
       <li><kbd>5</kbd>-<kbd>0</kbd> / <kbd>Z</kbd> — Select / Cycle Magic Spells</li>
       <li><kbd>X</kbd> — Cast Selected Spell (Fire / Ice / Bolt / Heal / Shield / Dash)</li>
+      <li><kbd>Y</kbd> — Summon / Recall Oath-Bound Echo Allies</li>
       <li><kbd>Left-Click</kbd> / <kbd>J</kbd> — Light / Bow Shot / Spear Thrust / Dual Combo</li>
       <li><kbd>E</kbd> / <kbd>Shift+Click</kbd> — Heavy / Spear Sweep / Dual Spin</li>
       <li><kbd>Right-Click</kbd> / <kbd>F</kbd> — Block (Sword), Aim (Bow), Throw (Spear), Spin (Dual)</li>
@@ -321,6 +335,10 @@
         <div class="inv-section">
           <h3>QUESTS (<span id="inv-quest-summary">0 / 5</span>)</h3>
           <div id="inv-quests-list" class="inv-list"></div>
+
+          <h3 class="mt-gap">OATH RANK &amp; ECHO ARMY</h3>
+          <div id="inv-oath-summary" class="oath-inv-meta">Oath Lv.1 • Command Cap: 1</div>
+          <div id="inv-echoes-list" class="inv-list"></div>
         </div>
       </div>
 
@@ -549,8 +567,22 @@
       <div id="dc-rewards-list" class="dungeon-rewards-box"></div>
       <div class="inv-footer">
         <button id="dc-stay-btn" type="button" class="dlg-btn">Explore Vault</button>
+        <button id="dc-veiled-btn" type="button" class="dlg-btn veiled hidden">Enter Veiled Threshold</button>
         <button id="dc-exit-btn" type="button" class="dlg-btn primary">Return to World</button>
       </div>
+    </div>
+  </div>
+
+  <div id="leaderboard-overlay" class="hidden">
+    <div class="inv-card dungeon-card">
+      <div class="inv-header">
+        <div>
+          <h2>ENDLESS TRIAL LEADERBOARD</h2>
+          <span id="lb-run-summary">Top Aethelgard Endless Trial Warriors</span>
+        </div>
+        <button id="lb-close-btn" type="button" class="dlg-btn">Close [Esc]</button>
+      </div>
+      <div id="lb-entries-list" class="inv-list ft-list"></div>
     </div>
   </div>
 

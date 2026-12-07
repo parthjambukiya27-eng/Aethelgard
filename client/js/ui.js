@@ -13,7 +13,8 @@ import { getNearestVillager, tryTalkToNearestVillager, closeDialogue, handleDial
 import { isWeaponUnlocked, isSpellUnlocked, advanceCutscene, closeCutscene, advanceItemTutorial, closeItemTutorial, toggleSurvivalModal, eatSurvivalRation, completeOnboardingStep } from "./modes.js";
 import { VALID_WEAPON_IDS, VALID_SPELL_IDS, WEAPON_CATALOG, SPELL_CATALOG } from "./catalog.js";
 import { toggleFastTravelModal } from "./wildlife.js";
-import { handleDungeonInteract, closeDungeonGateModal, closeDungeonClearModal } from "./dungeons.js";
+import { handleDungeonInteract, closeDungeonGateModal, closeDungeonClearModal, closeLeaderboardModal } from "./dungeons.js";
+import { summonOrRecallEchoWarband, getOathXpForNextRank, getOathCommandCap, ensureOathState } from "./oath.js";
 
 export const hudRefs = {
   healthFill: document.getElementById("health-fill"),
@@ -86,6 +87,13 @@ export const hudRefs = {
   invSpellUpgradesList: document.getElementById("inv-spell-upgrades-list"),
   invQuestsList: document.getElementById("inv-quests-list"),
   invQuestSummary: document.getElementById("inv-quest-summary"),
+  invOathSummary: document.getElementById("inv-oath-summary"),
+  invEchoesList: document.getElementById("inv-echoes-list"),
+  oathRankLabel: document.getElementById("oath-rank-label"),
+  oathXpValue: document.getElementById("oath-xp-value"),
+  oathXpFill: document.getElementById("oath-xp-fill"),
+  oathAllyStatus: document.getElementById("oath-ally-status"),
+  summonEchoBtn: document.getElementById("summon-echo-btn"),
   invCloseBtn: document.getElementById("inv-close-btn"),
   saveGameBtn: document.getElementById("save-game-btn"),
   loadGameBtn: document.getElementById("load-game-btn"),
@@ -500,6 +508,20 @@ export function updateMinimap() {
       ctx.fill();
     }
   }
+  if (!gameState.inDungeon && refs.veiledGate) {
+    const vg = refs.veiledGate;
+    const pt = worldToMap(vg.pos.x, vg.pos.z);
+    if (Math.hypot(pt.x - cx, pt.y - cy) <= radius) {
+      ctx.fillStyle = "#ff4a6e";
+      ctx.beginPath();
+      ctx.moveTo(pt.x, pt.y - 5.2);
+      ctx.lineTo(pt.x + 5.2, pt.y);
+      ctx.lineTo(pt.x, pt.y + 5.2);
+      ctx.lineTo(pt.x - 5.2, pt.y);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
 
   // Nearby live enemies
   for (let i = 0; i < refs.enemies.length; i++) {
@@ -762,6 +784,22 @@ export function updateHUD() {
     hudRefs.stateBadge.textContent = gameState.actionLabel;
   }
 
+  const oath = ensureOathState();
+  const nextXp = getOathXpForNextRank(oath.rank);
+  const oathPct = oath.rank >= 20 ? 100 : Math.max(0, Math.min(100, (oath.xp / Math.max(1, nextXp)) * 100));
+  if (hudRefs.oathRankLabel) hudRefs.oathRankLabel.textContent = "OATH LV." + oath.rank;
+  if (hudRefs.oathXpValue) hudRefs.oathXpValue.textContent = oath.rank >= 20 ? "MAX" : (oath.xp + " / " + nextXp + " XP");
+  if (hudRefs.oathXpFill) hudRefs.oathXpFill.style.width = oathPct.toFixed(1) + "%";
+  const activeCount = (refs.oathAllies || []).length;
+  const maxCmd = getOathCommandCap(oath.rank);
+  if (hudRefs.oathAllyStatus) {
+    hudRefs.oathAllyStatus.textContent = "Echoes: " + activeCount + "/" + maxCmd + " • Embers: " + oath.embers;
+  }
+  if (hudRefs.summonEchoBtn) {
+    hudRefs.summonEchoBtn.classList.toggle("active", activeCount > 0);
+    hudRefs.summonEchoBtn.textContent = activeCount > 0 ? "Recall Echoes [Y]" : "Summon Echo [Y]";
+  }
+
   if (hudRefs.damageFlash) {
     hudRefs.damageFlash.classList.toggle("active", gameState.damageFlashTimer > 0);
   }
@@ -845,9 +883,47 @@ export function updateHUD() {
       const phase = bPct <= 30 ? 3 : (bPct <= 65 ? 2 : 1);
       if (hudRefs.bossNameLabel) hudRefs.bossNameLabel.textContent = bossEn.name.toUpperCase();
       if (hudRefs.bossPhaseBadge) {
-        hudRefs.bossPhaseBadge.textContent = phase === 3
-          ? "PHASE III — SOVEREIGN'S WRATH"
-          : (phase === 2 ? "PHASE II — MOLTEN FURY" : "PHASE I — IRON GUARD");
+        if (bossEn.type === "spider_boss") {
+          hudRefs.bossPhaseBadge.textContent = phase === 3
+            ? "PHASE III — ASH COCOON FRENZY"
+            : (phase === 2 ? "PHASE II — HATCHING BROOD" : "PHASE I — SILK & STEEL");
+        } else if (bossEn.type === "crypt_boss") {
+          hudRefs.bossPhaseBadge.textContent = phase === 3
+            ? "PHASE III — TOMB WRATH"
+            : (phase === 2 ? "PHASE II — OSSUARY FURY" : "PHASE I — BONE WARDEN");
+        } else if (bossEn.type === "flood_boss") {
+          hudRefs.bossPhaseBadge.textContent = phase === 3
+            ? "PHASE III — LEVIATHAN DELUGE"
+            : (phase === 2 ? "PHASE II — TIDAL SURGE" : "PHASE I — EBB & SMASH");
+        } else if (bossEn.type === "forge_boss") {
+          hudRefs.bossPhaseBadge.textContent = phase === 3
+            ? "PHASE III — CRUCIBLE MELTDOWN"
+            : (phase === 2 ? "PHASE II — SLAG OVERFLOW" : "PHASE I — KILN GUARD");
+        } else if (bossEn.type === "ice_boss") {
+          hudRefs.bossPhaseBadge.textContent = phase === 3
+            ? "PHASE III — ABSOLUTE ZERO"
+            : (phase === 2 ? "PHASE II — WHITEOUT GALE" : "PHASE I — GLACIER WALL");
+        } else if (bossEn.type === "sky_boss") {
+          hudRefs.bossPhaseBadge.textContent = phase === 3
+            ? "PHASE III — SOLAR TEMPEST"
+            : (phase === 2 ? "PHASE II — GALE ASCENT" : "PHASE I — SKY ARCHON");
+        } else if (bossEn.type === "mirror_boss") {
+          hudRefs.bossPhaseBadge.textContent = phase === 3
+            ? "PHASE III — SHATTERED PRISM"
+            : (phase === 2 ? "PHASE II — REFRACTED EDGE" : "PHASE I — SILVER GLASS");
+        } else if (bossEn.type === "shadow_boss") {
+          hudRefs.bossPhaseBadge.textContent = phase === 3
+            ? "PHASE III — TOTAL ECLIPSE"
+            : (phase === 2 ? "PHASE II — TWILIGHT MIMIC" : "PHASE I — VEIL OF ASH");
+        } else if (bossEn.type === "astral_boss") {
+          hudRefs.bossPhaseBadge.textContent = phase === 3
+            ? "PHASE III — SHATTERED CONCORD"
+            : (phase === 2 ? "PHASE II — ECHOING HARMONICS" : "PHASE I — CHIME & CRESCENT");
+        } else {
+          hudRefs.bossPhaseBadge.textContent = phase === 3
+            ? "PHASE III — SOVEREIGN'S WRATH"
+            : (phase === 2 ? "PHASE II — MOLTEN FURY" : "PHASE I — IRON GUARD");
+        }
       }
       hudRefs.bossHud.classList.toggle("phase-2", phase === 2);
       hudRefs.bossHud.classList.toggle("phase-3", phase === 3);
@@ -943,6 +1019,13 @@ export function setupInputAndCamera() {
   if (restartBtn) {
     restartBtn.addEventListener("click", function () {
       restartGame();
+    });
+  }
+  if (hudRefs.summonEchoBtn) {
+    hudRefs.summonEchoBtn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      SoundFX.unlock();
+      summonOrRecallEchoWarband();
     });
   }
 
@@ -1209,6 +1292,7 @@ export function setupInputAndCamera() {
     if (code === "Escape") {
       if (gameState.dungeonGateOpen) closeDungeonGateModal();
       else if (gameState.dungeonClearOpen) closeDungeonClearModal();
+      else if (gameState.leaderboardOpen) closeLeaderboardModal();
       else if (gameState.settingsOpen) toggleSettingsModal(false);
       else if (gameState.weaponWheelOpen) closeWeaponWheel(null);
       else if (gameState.fastTravelOpen) toggleFastTravelModal(false);
@@ -1316,6 +1400,8 @@ export function setupInputAndCamera() {
       cycleActiveSpell(1);
     } else if (code === "KeyX") {
       tryCastSpell();
+    } else if (code === "KeyY") {
+      summonOrRecallEchoWarband();
     } else if (code === "Space") {
       e.preventDefault();
       tryJump();

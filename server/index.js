@@ -16,6 +16,7 @@ import { connectToDatabase, getDatabaseStatus } from "./db.js";
 import authRouter, { SESSION_COOKIE_NAME } from "./routes/auth.js";
 import saveRouter from "./routes/save.js";
 import friendsRouter from "./routes/friends.js";
+import leaderboardRouter from "./routes/leaderboard.js";
 import { createMultiplayerController } from "./multiplayer/rooms.js";
 import { attachPresenceIO } from "./presence.js";
 import { GAME_CATALOG } from "../client/js/catalog.js";
@@ -159,6 +160,7 @@ app.get("/friends", (req, res) => {
 app.use("/api/auth", authRouter);
 app.use("/api/save", saveRouter);
 app.use("/api/friends", friendsRouter);
+app.use("/api/leaderboard", leaderboardRouter);
 
 app.get("/api/catalog", (_req, res) => {
   res.json({ ok: true, catalog: GAME_CATALOG });

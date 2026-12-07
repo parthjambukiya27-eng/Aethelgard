@@ -12,7 +12,8 @@ import { createWildlifePool, updateWildlife, updateWaystones, setupFastTravelUI,
 import { createCharacter, updateArrows, updateThrownSpear, updateCamera, updatePlayer, updateWeaponVisualGlow, setActiveWeapon, tryJump, tryDodgeRoll, handlePrimaryAttack, handleSecondaryAttack, tryThrowSpear, toggleTargetLockOn, damagePlayer } from "./player.js";
 import { updateMagic, cycleActiveSpell, tryCastSpell } from "./magic.js";
 import { initAmbientMotes, updateAmbientMotes, updateEffects } from "./effects.js";
-import { createEnemies, updateEnemies } from "./enemies.js";
+import { createEnemies, updateEnemies, damageEnemy } from "./enemies.js";
+import { registerOathHooks, updateOathAllies } from "./oath.js";
 import { createHorse, createCamel, createElephant, createChariot, createBird, createFuelCrystals, updateHorse, updateCamelIdle, updateElephantIdle, updateChariotIdle, updateBirdIdle, updateFuelCrystals, getChariotDriverPosition, getBirdSeatPosition, getCamelSeatPosition, getElephantSeatPosition, tryMountOrDismount, whistleForHorse } from "./mounts.js";
 import { createCollectables, createVillagers, updateCollectables, updateVillagers, updateMainStory, updateAutoSaveAndCheckpoints, setupPhase9UIButtons, setupPhase10Menus, loadGraphicsAndAudioPrefs, setupPhase11Settings, applyGraphicsSettings, startNewMode, togglePauseMenu, toggleSettingsModal, toggleInventoryModal, saveGameToCloud, getNearestVillager, tryTalkToNearestVillager, handleDialoguePrimaryOrClose, closeDialogue } from "./worldLife.js";
 import { hudRefs, initCompass, initMinimapBackground, setupInputAndCamera, updateHUD, navigateVisibleMenu } from "./ui.js";
@@ -20,7 +21,7 @@ import { initAccountBar } from "./authClient.js";
 import { updateSurvivalMode, setupModeOverlaysUI, updateOnboardingTutorial, completeOnboardingStep, isWeaponUnlocked, advanceCutscene, closeCutscene, advanceItemTutorial, closeItemTutorial, toggleSurvivalModal } from "./modes.js";
 import { initMultiplayer, updateMultiplayer, registerMultiplayerHooks } from "./multiplayer.js";
 import { initGamepad, pollGamepad, registerGamepadHooks } from "./gamepad.js";
-import { createDungeonGates, setupDungeonUI, registerDungeonHooks, updateDungeons, handleDungeonInteract, closeDungeonGateModal, closeDungeonClearModal } from "./dungeons.js";
+import { createDungeonGates, setupDungeonUI, registerDungeonHooks, updateDungeons, handleDungeonInteract, closeDungeonGateModal, closeDungeonClearModal, closeLeaderboardModal } from "./dungeons.js";
 
 setupErrorDisplay();
 
@@ -114,6 +115,7 @@ function animate() {
     updateWaystones();
   }
   updateEnemies(dt);
+  updateOathAllies(dt);
   updateDungeons(dt);
   updateMultiplayer(dt);
   updateMainStory();
@@ -190,6 +192,9 @@ function init() {
       onSaveAtEntrance: saveGameToCloud,
       onDamagePlayer: damagePlayer
     });
+    registerOathHooks({
+      onDamageEnemy: damageEnemy
+    });
     initAccountBar();
     registerMultiplayerHooks({
       onStartSurvivalRoom: function () { startNewMode("survival"); }
@@ -237,6 +242,7 @@ function init() {
       onCancelUI: function () {
         if (gameState.dungeonGateOpen) closeDungeonGateModal();
         else if (gameState.dungeonClearOpen) closeDungeonClearModal();
+        else if (gameState.leaderboardOpen) closeLeaderboardModal();
         else if (gameState.settingsOpen) toggleSettingsModal(false);
         else if (gameState.fastTravelOpen) toggleFastTravelModal(false);
         else if (gameState.survivalModalOpen) toggleSurvivalModal(false);

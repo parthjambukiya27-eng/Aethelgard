@@ -7,7 +7,8 @@ import { gameState, keys, inputState, camState, refs } from "./state.js";
 import { SoundFX } from "./audio.js";
 import { getTerrainHeight, getNearbyColliders, resolveEntityCollisions, updateDayNight, updateWorldStreaming, updateSunShadow, isNightTime } from "./world.js";
 import { spawnDustPuff, spawnImpactSparks, spawnSlashArc, spawnParryBurst, spawnFloatingDamage, showCombatToast, triggerCameraShake, triggerHitStop, triggerDirectionalHit, clearFloatingDamages } from "./effects.js";
-import { damageEnemy, resetAllEnemies } from "./enemies.js";
+import { damageEnemy, resetAllEnemies, clearWebGlobs } from "./enemies.js";
+import { getOathDamageMult, getOathRegenMult, clearOathAllies } from "./oath.js";
 import { resetHorse, resetCamel, resetElephant, resetChariot, resetBird, resetFuelCrystals, updateHorseMovementMounted, updateCamelMounted, updateElephantMounted, tryElephantStomp, updateChariotDriving, updateBirdFlight, getBirdSeatPosition, getChariotDriverPosition, getCamelSeatPosition, getElephantSeatPosition } from "./mounts.js";
 import { resetCollectables, closeDialogue, toggleInventoryModal } from "./worldLife.js";
 import { clearMagicEffects } from "./magic.js";
@@ -910,6 +911,10 @@ export function tryDodgeRoll() {
   gameState.attackType = null;
   gameState.attackTimer = 0;
   gameState.isBlocking = false;
+  if (gameState.webSlowTimer > 0) {
+    gameState.webSlowTimer = 0;
+    showCombatToast("Broke Free from Webs!", 0.9);
+  }
 
   gameState.stamina -= CONFIG.rollStaminaCost;
   gameState.staminaRegenTimer = CONFIG.staminaRegenDelay;
@@ -1006,6 +1011,7 @@ export function isModalOpen() {
     gameState.settingsOpen ||
     gameState.dungeonGateOpen ||
     gameState.dungeonClearOpen ||
+    gameState.leaderboardOpen ||
     gameState.weaponWheelOpen ||
     (refs.mp && refs.mp.isChatFocused && refs.mp.isChatFocused()) ||
     gameState.screenMode !== "playing"
@@ -1483,7 +1489,7 @@ export function updateArrows(dt) {
         const closestHead = closestPointOnSegment(prevPos, ar.pos, headCenter);
         const headDist = closestHead.distanceTo(headCenter);
 
-        const bowDmg = Math.round(CONFIG.bowBaseDamage * getWeaponUpgradeMults("bow").dmgMult);
+        const bowDmg = Math.round(CONFIG.bowBaseDamage * getWeaponUpgradeMults("bow").dmgMult * getOathDamageMult());
         if (headDist <= en.headRadius * 1.35) {
           const dmg = Math.round(bowDmg * CONFIG.bowHeadshotMult);
           damageEnemy(en, dmg, true, ar.originPos, true);
@@ -1645,6 +1651,9 @@ export function restartGame() {
   gameState.hitDirSourcePos = null;
   gameState.toastTimer = 0;
   gameState.camShakeTimer = 0;
+  gameState.webSlowTimer = 0;
+  clearWebGlobs();
+  clearOathAllies();
   clearFloatingDamages();
   gameState.actionLabel = "IDLE";
 
@@ -1912,14 +1921,15 @@ export function checkPlayerMeleeHit() {
     const toEnemy = new THREE.Vector3(ePos.x - hitCenter.x, 0, ePos.z - hitCenter.z);
     const dist = toEnemy.length();
 
-    if (dist > reach || Math.abs(pPos.y - ePos.y) > maxVertDiff) continue;
+    const vertLimit = en.isFlyingEnemy ? Math.max(maxVertDiff, 3.6) : maxVertDiff;
+    if (dist > reach || Math.abs(pPos.y - ePos.y) > vertLimit) continue;
 
     const dir = dist > 0.001 ? toEnemy.clone().divideScalar(dist) : playerForward;
     const dot = playerForward.dot(dir);
 
     if (isSeismicSlam || dot >= spec.arcDot || dist < 1.45) {
       gameState.attackHitIds.push(i);
-      damageEnemy(en, spec.damage, spec.isHeavy, pPos, false);
+      damageEnemy(en, Math.round(spec.damage * getOathDamageMult()), spec.isHeavy, pPos, false);
       if (isSunder) {
         spawnImpactSparks(new THREE.Vector3(ePos.x, ePos.y + 1.2, ePos.z), 0xff5a36, 12);
       }
@@ -1963,6 +1973,9 @@ export function updatePlayer(dt) {
 
   if (gameState.damageFlashTimer > 0) {
     gameState.damageFlashTimer = Math.max(0, gameState.damageFlashTimer - dt);
+  }
+  if (gameState.webSlowTimer > 0) {
+    gameState.webSlowTimer = Math.max(0, gameState.webSlowTimer - dt);
   }
   if (gameState.bowCooldown > 0) {
     gameState.bowCooldown = Math.max(0, gameState.bowCooldown - dt);
@@ -2211,7 +2224,7 @@ export function updatePlayer(dt) {
     if (gameState.staminaRegenTimer > 0) {
       gameState.staminaRegenTimer = Math.max(0, gameState.staminaRegenTimer - dt);
     } else if (!isCharging && !gameState.attackType && gameState.stamina < CONFIG.maxStamina) {
-      const regenRate = gameState.isBlocking ? CONFIG.staminaRegenRate * 0.35 : CONFIG.staminaRegenRate;
+      const regenRate = (gameState.isBlocking ? CONFIG.staminaRegenRate * 0.35 : CONFIG.staminaRegenRate) * getOathRegenMult();
       gameState.stamina = Math.min(CONFIG.maxStamina, gameState.stamina + regenRate * dt);
     }
 
@@ -2286,7 +2299,7 @@ export function updatePlayer(dt) {
     if (gameState.staminaRegenTimer > 0) {
       gameState.staminaRegenTimer = Math.max(0, gameState.staminaRegenTimer - dt);
     } else if (!isCharging && !gameState.attackType && gameState.stamina < CONFIG.maxStamina) {
-      const regenRate = gameState.isBlocking ? CONFIG.staminaRegenRate * 0.35 : CONFIG.staminaRegenRate;
+      const regenRate = (gameState.isBlocking ? CONFIG.staminaRegenRate * 0.35 : CONFIG.staminaRegenRate) * getOathRegenMult();
       gameState.stamina = Math.min(CONFIG.maxStamina, gameState.stamina + regenRate * dt);
     }
 
@@ -2375,7 +2388,7 @@ export function updatePlayer(dt) {
     if (gameState.staminaRegenTimer > 0) {
       gameState.staminaRegenTimer = Math.max(0, gameState.staminaRegenTimer - dt);
     } else if (!(wantsRun && moveDir) && !gameState.attackType && gameState.stamina < CONFIG.maxStamina) {
-      const regenRate = gameState.isBlocking ? CONFIG.staminaRegenRate * 0.35 : CONFIG.staminaRegenRate;
+      const regenRate = (gameState.isBlocking ? CONFIG.staminaRegenRate * 0.35 : CONFIG.staminaRegenRate) * getOathRegenMult();
       gameState.stamina = Math.min(CONFIG.maxStamina, gameState.stamina + regenRate * dt);
     }
 
@@ -2473,7 +2486,7 @@ export function updatePlayer(dt) {
     if (gameState.staminaRegenTimer > 0) {
       gameState.staminaRegenTimer = Math.max(0, gameState.staminaRegenTimer - dt);
     } else if (!gameState.isGalloping && !gameState.attackType && gameState.stamina < CONFIG.maxStamina) {
-      const regenRate = gameState.isBlocking ? CONFIG.staminaRegenRate * 0.35 : CONFIG.staminaRegenRate;
+      const regenRate = (gameState.isBlocking ? CONFIG.staminaRegenRate * 0.35 : CONFIG.staminaRegenRate) * getOathRegenMult();
       gameState.stamina = Math.min(CONFIG.maxStamina, gameState.stamina + regenRate * dt);
     }
 
@@ -2573,12 +2586,28 @@ export function updatePlayer(dt) {
     } else {
       currentSpeed = CONFIG.walkSpeed;
     }
-    if (gameState.frozenSlowTimer > 0) {
-      currentSpeed *= 0.45;
+    if (gameState.frozenSlowTimer > 0 || gameState.webSlowTimer > 0) {
+      currentSpeed *= 0.46;
+    }
+    if (gameState.swimActive) {
+      currentSpeed *= 0.62;
     }
 
-    pos.x += moveDir.x * currentSpeed * dt;
-    pos.z += moveDir.z * currentSpeed * dt;
+    if (gameState.onIceFloor && refs.playerParts) {
+      const targetVx = moveDir.x * currentSpeed;
+      const targetVz = moveDir.z * currentSpeed;
+      refs.playerParts.iceVelX = (refs.playerParts.iceVelX || 0) + (targetVx - (refs.playerParts.iceVelX || 0)) * Math.min(1, dt * 2.2);
+      refs.playerParts.iceVelZ = (refs.playerParts.iceVelZ || 0) + (targetVz - (refs.playerParts.iceVelZ || 0)) * Math.min(1, dt * 2.2);
+      pos.x += refs.playerParts.iceVelX * dt;
+      pos.z += refs.playerParts.iceVelZ * dt;
+    } else {
+      if (refs.playerParts) {
+        refs.playerParts.iceVelX = moveDir.x * currentSpeed * 0.5;
+        refs.playerParts.iceVelZ = moveDir.z * currentSpeed * 0.5;
+      }
+      pos.x += moveDir.x * currentSpeed * dt;
+      pos.z += moveDir.z * currentSpeed * dt;
+    }
 
     const targetYaw = gameState.isAiming
       ? Math.atan2(-Math.sin(camState.yaw), -Math.cos(camState.yaw))
@@ -2592,8 +2621,21 @@ export function updatePlayer(dt) {
     if (gameState.isCrystalSight) gameState.actionLabel = "CRYSTAL SIGHT";
     else if (gameState.isAiming) gameState.actionLabel = gameState.weapon === "spear" ? "AIMING SPEAR" : "AIMING BOW";
     else if (gameState.isBlocking) gameState.actionLabel = "BLOCKING";
+    else if (gameState.swimActive) gameState.actionLabel = "SWIMMING";
+    else if (gameState.webSlowTimer > 0) gameState.actionLabel = "WEB-BOUND";
+    else if (gameState.onIceFloor) gameState.actionLabel = "SLIDING (ICE)";
     else gameState.actionLabel = isSprinting ? "RUNNING" : "WALKING";
   } else {
+    if (gameState.onIceFloor && refs.playerParts && (Math.abs(refs.playerParts.iceVelX || 0) > 0.1 || Math.abs(refs.playerParts.iceVelZ || 0) > 0.1)) {
+      const friction = Math.max(0, 1 - dt * 1.15);
+      refs.playerParts.iceVelX *= friction;
+      refs.playerParts.iceVelZ *= friction;
+      pos.x += refs.playerParts.iceVelX * dt;
+      pos.z += refs.playerParts.iceVelZ * dt;
+    } else if (refs.playerParts) {
+      refs.playerParts.iceVelX = 0;
+      refs.playerParts.iceVelZ = 0;
+    }
     if (gameState.isAiming) {
       const aimYaw = Math.atan2(-Math.sin(camState.yaw), -Math.cos(camState.yaw));
       let diff = aimYaw - refs.playerGroup.rotation.y;
@@ -2639,7 +2681,7 @@ export function updatePlayer(dt) {
   if (gameState.staminaRegenTimer > 0) {
     gameState.staminaRegenTimer = Math.max(0, gameState.staminaRegenTimer - dt);
   } else if (!isSprinting && !gameState.isRolling && !gameState.attackType && gameState.stamina < CONFIG.maxStamina) {
-    const regenRate = gameState.isBlocking ? CONFIG.staminaRegenRate * 0.35 : CONFIG.staminaRegenRate;
+    const regenRate = (gameState.isBlocking ? CONFIG.staminaRegenRate * 0.35 : CONFIG.staminaRegenRate) * getOathRegenMult();
     gameState.stamina = Math.min(CONFIG.maxStamina, gameState.stamina + regenRate * dt);
   }
 
