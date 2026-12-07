@@ -3,7 +3,7 @@
 // ============================================================================
 import { CONFIG } from "./config.js";
 import { getCatalogEntry } from "./catalog.js";
-import { gameState, keys, refs } from "./state.js";
+import { gameState, keys, inputState, refs } from "./state.js";
 import { SoundFX } from "./audio.js";
 import { getTerrainHeight, getRegionWeights, getNearbyColliders, resolveEntityCollisions } from "./world.js";
 import { spawnDustPuff, spawnImpactSparks, spawnSlashArc, showCombatToast, triggerCameraShake } from "./effects.js";
@@ -932,6 +932,8 @@ export function updateChariotDriving(dt, wantsCharge) {
   if (keys["KeyS"] || keys["ArrowDown"]) throttle -= 1;
   if (keys["KeyA"] || keys["ArrowLeft"]) steer += 1;
   if (keys["KeyD"] || keys["ArrowRight"]) steer -= 1;
+  throttle = Math.max(-1, Math.min(1, throttle + (inputState.padMoveY || 0)));
+  steer = Math.max(-1, Math.min(1, steer - (inputState.padMoveX || 0)));
 
   let canCharge = false;
   if (throttle > 0 && wantsCharge && !gameState.isAiming && gameState.stamina > 0.5) {
@@ -1379,11 +1381,12 @@ export function updateBirdFlight(dt, wantsBoost) {
   const bPos = refs.birdGroup.position;
   const prevY = bPos.y;
 
-  const steer = (keys["KeyA"] || keys["ArrowLeft"] ? 1 : 0) - (keys["KeyD"] || keys["ArrowRight"] ? 1 : 0);
-  const wantsClimb = Boolean(keys["Space"]);
-  const wantsDescend = Boolean(keys["KeyC"]);
-  const wantsFast = Boolean(keys["KeyW"] || keys["ArrowUp"] || wantsBoost);
-  const wantsSlow = Boolean(keys["KeyS"] || keys["ArrowDown"]);
+  const padSteer = -(inputState.padMoveX || 0);
+  const steer = Math.max(-1, Math.min(1, ((keys["KeyA"] || keys["ArrowLeft"] ? 1 : 0) - (keys["KeyD"] || keys["ArrowRight"] ? 1 : 0)) + padSteer));
+  const wantsClimb = Boolean(keys["Space"] || inputState.padJumpHold);
+  const wantsDescend = Boolean(keys["KeyC"] || inputState.padDescendHold);
+  const wantsFast = Boolean(keys["KeyW"] || keys["ArrowUp"] || (inputState.padMoveY || 0) > 0.35 || wantsBoost);
+  const wantsSlow = Boolean(keys["KeyS"] || keys["ArrowDown"] || (inputState.padMoveY || 0) < -0.35);
 
   // Update fuel core brightness
   if (refs.birdParts.fuelCore) {
@@ -2177,6 +2180,8 @@ export function updateElephantMounted(dt, wantsCharge) {
   if (keys["KeyS"] || keys["ArrowDown"]) throttle -= 1;
   if (keys["KeyA"] || keys["ArrowLeft"]) steer += 1;
   if (keys["KeyD"] || keys["ArrowRight"]) steer -= 1;
+  throttle = Math.max(-1, Math.min(1, throttle + (inputState.padMoveY || 0)));
+  steer = Math.max(-1, Math.min(1, steer - (inputState.padMoveX || 0)));
 
   let charging = false;
   if (throttle > 0 && wantsCharge && !gameState.isAiming && !gameState.isBlocking && gameState.stamina > 0.5) {

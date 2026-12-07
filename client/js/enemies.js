@@ -5,7 +5,7 @@ import { CONFIG } from "./config.js";
 import { gameState, refs, addCollectedMaterial } from "./state.js";
 import { SoundFX } from "./audio.js";
 import { getTerrainHeight, resolveEntityCollisions, isNightTime } from "./world.js";
-import { spawnImpactSparks, showCombatToast, triggerCameraShake } from "./effects.js";
+import { spawnImpactSparks, showCombatToast, triggerCameraShake, spawnFloatingDamage, triggerHitStop } from "./effects.js";
 import { spawnArrowProjectile, damagePlayer } from "./player.js";
 import { openEndingScreen, triggerCheckpointSave } from "./worldLife.js";
 import { getNightEnemyMultipliers, recordStoryEnemyDefeat } from "./modes.js";
@@ -249,7 +249,10 @@ export function createGuardianEnemy(customPatrol, customName, variant) {
     loseRange: isBoss ? 42.0 : CONFIG.enemyLoseRange,
     bossSlamCooldown: 4.5,
     bossBoltCooldown: 3.5,
+    bossChargeCooldown: 6.0,
+    bossPhase: 1,
     isSlamWindup: false,
+    isChargeWindup: false,
     state: "PATROL",
     stateTimer: 0,
     patrolPoints: customPatrol || [
@@ -464,8 +467,11 @@ export function resetSingleEnemy(en) {
   en.attackDidHit = false;
   en.alertTimer = 0;
   en.isSlamWindup = false;
+  en.isChargeWindup = false;
   en.bossSlamCooldown = 4.5;
   en.bossBoltCooldown = 3.5;
+  en.bossChargeCooldown = 6.0;
+  en.bossPhase = 1;
   if (en.parts.slamRing) {
     en.parts.slamRing.visible = false;
     en.parts.slamRing.material.opacity = 0;
@@ -523,8 +529,43 @@ export function damageEnemy(en, amount, isHeavy, attackerPos, isHeadshot) {
   );
   triggerCameraShake(isHeadshot || isHeavy ? 0.2 : 0.1, isHeavy ? 0.16 : 0.1);
 
+  const dmgPos = new THREE.Vector3(ePos.x, ePos.y + en.headOffsetY * (isHeadshot ? 1.15 : 0.9), ePos.z);
+  const dmgKind = isHeadshot ? "headshot" : (isHeavy ? "heavy" : "normal");
+  spawnFloatingDamage(dmgPos, (isHeadshot ? "HEADSHOT! -" : "-") + amount, dmgKind);
+
+  if (isHeadshot) {
+    triggerHitStop(0.052);
+  } else if (en.health <= 0) {
+    triggerHitStop(0.048);
+  } else if (isHeavy) {
+    triggerHitStop(0.04);
+  }
+
   if (isHeadshot && en.health > 0) {
     showCombatToast("HEADSHOT! -" + amount, 1.0);
+  }
+
+  if (en.isBoss && en.health > 0) {
+    const nextPhase = getBossPhase(en);
+    if (nextPhase > (en.bossPhase || 1)) {
+      en.bossPhase = nextPhase;
+      SoundFX.bossSlam();
+      triggerCameraShake(0.28, 0.26);
+      spawnImpactSparks(
+        new THREE.Vector3(ePos.x, ePos.y + 1.5, ePos.z),
+        nextPhase === 3 ? 0xff2e2e : 0xff7b2e,
+        34
+      );
+      showCombatToast(
+        nextPhase === 3
+          ? "MALAKOR: PHASE III — SOVEREIGN'S WRATH!"
+          : "MALAKOR: PHASE II — MOLTEN FURY!",
+        2.4
+      );
+      en.bossBoltCooldown = 0.7;
+      en.bossSlamCooldown = 1.2;
+      en.bossChargeCooldown = 1.8;
+    }
   }
 
   if (en.health <= 0) {
@@ -578,12 +619,13 @@ export function damageEnemy(en, amount, isHeavy, attackerPos, isHeadshot) {
   if (en.state === "PATROL") {
     en.state = "CHASE";
     en.alertTimer = 1.2;
+    alertNearbyAllies(en, 14);
   }
 
   // Headshots, heavy hits, or reaching stagger threshold stagger enemy
   en.lightHitsTaken = (isHeavy || isHeadshot) ? 0 : en.lightHitsTaken + 1;
   const threshold = en.staggerThreshold || 2;
-  if ((isHeadshot || isHeavy || en.lightHitsTaken >= threshold) && !en.isSlamWindup) {
+  if ((isHeadshot || isHeavy || en.lightHitsTaken >= threshold) && !en.isSlamWindup && !en.isChargeWindup) {
     en.lightHitsTaken = 0;
     en.state = "STAGGER";
     en.stateTimer = en.isBoss ? 0.22 : 0.32;
@@ -602,7 +644,95 @@ export function turnToward(obj, targetX, targetZ, rate, dt) {
   obj.rotation.y += diff * Math.min(1, dt * rate);
 }
 
-export function fireEnemyBallisticArrow(en) {
+let _prevPlayerPos = null;
+let _playerVelX = 0;
+let _playerVelZ = 0;
+
+export function alertNearbyAllies(sourceEn, radius) {
+  if (!sourceEn || !sourceEn.group || !refs.enemies) return;
+  const r = radius || 14;
+  const sx = sourceEn.group.position.x;
+  const sz = sourceEn.group.position.z;
+  for (let i = 0; i < refs.enemies.length; i++) {
+    const ally = refs.enemies[i];
+    if (!ally || ally === sourceEn || ally.state !== "PATROL" || ally.isBoss || !ally.group) continue;
+    const dist = Math.hypot(ally.group.position.x - sx, ally.group.position.z - sz);
+    if (dist <= r) {
+      ally.state = "CHASE";
+      ally.alertTimer = 0.9;
+      ally.loseTargetTimer = 0;
+    }
+  }
+}
+
+export function predictLeadTarget(spawnPos, targetPos, velX, velZ, projSpeed) {
+  const dx = targetPos.x - spawnPos.x;
+  const dz = targetPos.z - spawnPos.z;
+  const horizDist = Math.hypot(dx, dz);
+  const flightTime = Math.max(0.12, horizDist / Math.max(1, projSpeed));
+  const leadSec = Math.min(0.85, flightTime * 0.6);
+  return {
+    x: targetPos.x + (velX || 0) * leadSec,
+    y: targetPos.y,
+    z: targetPos.z + (velZ || 0) * leadSec,
+    flightTime: flightTime
+  };
+}
+
+export function computeEnemySteerDir(en, idx, enemies, pPos) {
+  const ePos = en.group.position;
+  const dx = pPos.x - ePos.x;
+  const dz = pPos.z - ePos.z;
+  const dist = Math.hypot(dx, dz) || 1;
+  let dirX = dx / dist;
+  let dirZ = dz / dist;
+
+  if (!en._strafeSign) en._strafeSign = (idx % 2 === 0) ? 1 : -1;
+  const tanX = -dirZ * en._strafeSign;
+  const tanZ = dirX * en._strafeSign;
+
+  // Role flanking: stalkers weave diagonally toward flanks while closing in
+  if (en.type === "stalker" && dist > 2.6 && dist < 13) {
+    dirX += tanX * 0.55;
+    dirZ += tanZ * 0.55;
+  }
+
+  // Soft separation from nearby living enemies so packs fan out cleanly
+  if (enemies && enemies.length > 1) {
+    for (let j = 0; j < enemies.length; j++) {
+      if (j === idx) continue;
+      const other = enemies[j];
+      if (!other || other.state === "DEAD" || !other.group) continue;
+      const ox = ePos.x - other.group.position.x;
+      const oz = ePos.z - other.group.position.z;
+      const od = Math.hypot(ox, oz);
+      if (od > 0.01 && od < 2.4) {
+        const push = ((2.4 - od) / 2.4) * 0.95;
+        dirX += (ox / od) * push;
+        dirZ += (oz / od) * push;
+      }
+    }
+  }
+
+  // Obstacle slide nudge if recently blocked
+  if ((en._sideStepTimer || 0) > 0) {
+    dirX += tanX * 0.9;
+    dirZ += tanZ * 0.9;
+  }
+
+  const len = Math.hypot(dirX, dirZ) || 1;
+  return { x: dirX / len, z: dirZ / len, tanX: tanX, tanZ: tanZ };
+}
+
+export function getBossPhase(en) {
+  if (!en || !en.isBoss || !en.maxHealth) return 1;
+  const ratio = en.health / en.maxHealth;
+  if (ratio <= 0.30) return 3;
+  if (ratio <= 0.65) return 2;
+  return 1;
+}
+
+export function fireEnemyBallisticArrow(en, yawOffset) {
   const ePos = en.group.position;
   const pPos = refs.playerGroup.position;
 
@@ -612,23 +742,40 @@ export function fireEnemyBallisticArrow(en) {
     ePos.y + 1.45,
     ePos.z + forward.z * 0.55
   );
-  const targetPos = new THREE.Vector3(pPos.x, pPos.y + 1.08, pPos.z);
+  const rawTarget = { x: pPos.x, y: pPos.y + 1.08, z: pPos.z };
+  const lead = en.isBoss
+    ? { x: rawTarget.x + _playerVelX * 0.35, y: rawTarget.y, z: rawTarget.z + _playerVelZ * 0.35 }
+    : predictLeadTarget(spawnPos, rawTarget, _playerVelX, _playerVelZ, CONFIG.archerArrowSpeed);
+  const targetPos = new THREE.Vector3(lead.x, lead.y, lead.z);
 
   const toTarget = new THREE.Vector3().subVectors(targetPos, spawnPos);
   const horizDist = Math.hypot(toTarget.x, toTarget.z);
   const flightTime = Math.max(0.12, horizDist / CONFIG.archerArrowSpeed);
 
-  const vx = toTarget.x / flightTime;
-  const vz = toTarget.z / flightTime;
+  let vx = toTarget.x / flightTime;
+  let vz = toTarget.z / flightTime;
+  if (yawOffset) {
+    const c = Math.cos(yawOffset);
+    const s = Math.sin(yawOffset);
+    const rx = vx * c - vz * s;
+    const rz = vx * s + vz * c;
+    vx = rx;
+    vz = rz;
+  }
   const vy = (toTarget.y + 0.5 * CONFIG.arrowGravity * flightTime * flightTime) / flightTime;
 
   spawnArrowProjectile(spawnPos, new THREE.Vector3(vx, vy, vz), false);
 }
 
-export function updateSingleEnemy(en, dt) {
+export function updateSingleEnemy(en, dt, enemyIndex) {
   const ePos = en.group.position;
+  const prevX = ePos.x;
   const prevY = ePos.y;
+  const prevZ = ePos.z;
   const pPos = refs.playerGroup.position;
+  if (en._sideStepTimer > 0) en._sideStepTimer = Math.max(0, en._sideStepTimer - dt);
+  if (en._aiDashCooldown > 0) en._aiDashCooldown = Math.max(0, en._aiDashCooldown - dt);
+  if (en._aiDashTimer > 0) en._aiDashTimer = Math.max(0, en._aiDashTimer - dt);
 
   if (en.hitFlashTimer > 0) {
     en.hitFlashTimer -= dt;
@@ -651,8 +798,10 @@ export function updateSingleEnemy(en, dt) {
 
   if (en.state === "DEAD") {
     en.stateTimer += dt;
-    const collapse = Math.min(1, en.stateTimer / 0.55);
+    const rawCollapse = Math.min(1, en.stateTimer / 0.55);
+    const collapse = 1 - Math.pow(1 - rawCollapse, 3);
     en.parts.bodyPivot.rotation.x = -collapse * (Math.PI / 2);
+    en.parts.bodyPivot.rotation.z = 0;
     en.parts.bodyPivot.position.y = -collapse * 0.4;
     if (en.stateTimer > 2.8) {
       en.group.visible = false;
@@ -682,24 +831,32 @@ export function updateSingleEnemy(en, dt) {
 
   if (en.type !== "archer") {
     // --- MELEE ENEMIES (GUARDIAN, BRUTE, STALKER & BOSS) ---
+    const bossPhase = en.isBoss ? getBossPhase(en) : 1;
     const patSpeed = en.patrolSpeed || CONFIG.enemyPatrolSpeed;
-    const chSpeed = (en.chaseSpeed || CONFIG.enemyChaseSpeed) * night.speedMult;
+    const chSpeed = (en.chaseSpeed || CONFIG.enemyChaseSpeed) * night.speedMult * (bossPhase === 3 ? 1.22 : (bossPhase === 2 ? 1.12 : 1.0));
     const atkRange = en.attackRange || CONFIG.enemyAttackRange;
     const stkRange = en.strikeRange || CONFIG.enemyAttackStrikeRange;
     const atkDmg = Math.round((en.attackDamage || CONFIG.enemyAttackDamage) * night.damageMult);
-    const wDur = (en.windupDuration || 0.56) * night.windupMult;
-    const rDur = en.recoverDuration || 0.72;
+    const wDur = (en.windupDuration || 0.56) * night.windupMult * (bossPhase === 3 ? 0.85 : 1.0);
+    const rDur = (en.isSlamWindup || en.isChargeWindup) ? 1.12 : (en.recoverDuration || 0.72);
     const nRange = (en.noticeRange || CONFIG.enemyNoticeRange) * night.noticeMult;
     const lRange = (en.loseRange || CONFIG.enemyLoseRange) * night.noticeMult;
 
     if (en.isBoss && en.state === "CHASE") {
       en.bossSlamCooldown = Math.max(0, (en.bossSlamCooldown || 0) - dt);
       en.bossBoltCooldown = Math.max(0, (en.bossBoltCooldown || 0) - dt);
-      // Boss throws dark bolt if player hovers far/high out of melee reach
+      en.bossChargeCooldown = Math.max(0, (en.bossChargeCooldown || 0) - dt);
+      // Boss throws dark bolt (or 3-bolt fan in Phase 3) if player kites out of melee reach
       if (en.bossBoltCooldown <= 0 && (distToPlayer > 7.5 || Math.abs(pPos.y - ePos.y) > 3.2) && distToPlayer < 36) {
-        en.bossBoltCooldown = 3.6;
-        fireEnemyBallisticArrow(en);
-        spawnImpactSparks(new THREE.Vector3(ePos.x, ePos.y + 2.2, ePos.z), 0xff4422, 10);
+        en.bossBoltCooldown = bossPhase === 3 ? 3.1 : 3.6;
+        if (bossPhase >= 3) {
+          fireEnemyBallisticArrow(en, -0.22);
+          fireEnemyBallisticArrow(en, 0);
+          fireEnemyBallisticArrow(en, 0.22);
+        } else {
+          fireEnemyBallisticArrow(en, 0);
+        }
+        spawnImpactSparks(new THREE.Vector3(ePos.x, ePos.y + 2.2, ePos.z), bossPhase === 3 ? 0xff2a2a : 0xff4422, bossPhase === 3 ? 16 : 10);
       }
     }
 
@@ -722,6 +879,7 @@ export function updateSingleEnemy(en, dt) {
           en.state = "CHASE";
           en.alertTimer = 1.3;
           en.loseTargetTimer = 0;
+          alertNearbyAllies(en, 14);
         }
       }
 
@@ -762,32 +920,69 @@ export function updateSingleEnemy(en, dt) {
           en.loseTargetTimer = 0;
         }
 
-        if (en.isBoss && en.health <= en.maxHealth * 0.75 && en.bossSlamCooldown <= 0 && distToPlayer <= 6.2) {
+        let allySwingingNear = false;
+        if (!en.isBoss && en.type === "guardian" && distToPlayer <= atkRange + 1.8) {
+          for (let j = 0; j < refs.enemies.length; j++) {
+            const other = refs.enemies[j];
+            if (!other || other === en || other.state === "DEAD" || other.isBoss) continue;
+            if ((other.state === "ATTACK_WINDUP" || other.state === "ATTACK_STRIKE") && other.group.position.distanceTo(pPos) <= 4.0) {
+              allySwingingNear = true;
+              break;
+            }
+          }
+        }
+
+        if (en.isBoss && bossPhase >= 2 && en.bossSlamCooldown <= 0 && distToPlayer <= 6.4) {
           en.isSlamWindup = true;
-          en.bossSlamCooldown = 5.5;
+          en.isChargeWindup = false;
+          en.bossSlamCooldown = bossPhase === 3 ? 4.4 : 5.5;
           en.state = "ATTACK_WINDUP";
           en.stateTimer = 0.85;
           en.attackDidHit = false;
-        } else if (distToPlayer <= atkRange) {
+        } else if (en.isBoss && bossPhase >= 2 && en.bossChargeCooldown <= 0 && distToPlayer >= 6.5 && distToPlayer <= 18.0 && Math.abs(pPos.y - ePos.y) < 3.0) {
+          en.isChargeWindup = true;
           en.isSlamWindup = false;
+          en.bossChargeCooldown = bossPhase === 3 ? 5.2 : 6.5;
+          en.state = "ATTACK_WINDUP";
+          en.stateTimer = 0.62;
+          en.attackDidHit = false;
+        } else if (distToPlayer <= atkRange && !allySwingingNear) {
+          en.isSlamWindup = false;
+          en.isChargeWindup = false;
           en.state = "ATTACK_WINDUP";
           en.stateTimer = wDur;
           en.attackDidHit = false;
         } else if (en.state === "CHASE" && distToPlayer > 0.1) {
-          moveSpeed = chSpeed;
-          ePos.x += (dx / distToPlayer) * moveSpeed * dt;
-          ePos.z += (dz / distToPlayer) * moveSpeed * dt;
+          const steer = computeEnemySteerDir(en, enemyIndex || 0, refs.enemies, pPos);
+          if (en.type === "stalker" && distToPlayer > 4.2 && distToPlayer < 11.0 && (en._aiDashCooldown || 0) <= 0) {
+            en._aiDashTimer = 0.3;
+            en._aiDashCooldown = 4.2;
+          }
+          if (allySwingingNear) {
+            moveSpeed = chSpeed * 0.68;
+            ePos.x += steer.tanX * moveSpeed * dt;
+            ePos.z += steer.tanZ * moveSpeed * dt;
+          } else {
+            moveSpeed = chSpeed * ((en._aiDashTimer || 0) > 0 ? 1.75 : 1.0);
+            ePos.x += steer.x * moveSpeed * dt;
+            ePos.z += steer.z * moveSpeed * dt;
+          }
         }
       }
     } else if (en.state === "ATTACK_WINDUP") {
-      turnToward(en.group, pPos.x, pPos.z, 10, dt);
+      const windupTurnRate = en.type === "brute" ? 5.5 : 10;
+      turnToward(en.group, pPos.x, pPos.z, windupTurnRate, dt);
       en.stateTimer -= dt;
-      const dur = en.isSlamWindup ? 0.85 : wDur;
+      const dur = en.isSlamWindup ? 0.85 : (en.isChargeWindup ? 0.62 : wDur);
       const p = 1 - Math.max(0, en.stateTimer) / dur;
-      en.parts.rightArm.rotation.x = -2.25 * p;
-      if (en.type === "stalker" || en.isSlamWindup) en.parts.leftArm.rotation.x = -2.1 * p;
+      en.parts.rightArm.rotation.x = (en.isChargeWindup ? -2.45 : -2.25) * p;
+      if (en.type === "stalker" || en.isSlamWindup || en.isChargeWindup) {
+        en.parts.leftArm.rotation.x = (en.isChargeWindup ? -1.85 : -2.1) * p;
+      }
       en.parts.bodyPivot.rotation.x = -0.15 * p;
-      en.parts.telegraphMesh.material.emissive.setHex(en.isSlamWindup ? 0xff4518 : 0xb83808);
+      en.parts.telegraphMesh.material.emissive.setHex(
+        en.isChargeWindup ? 0xffaa1d : (en.isSlamWindup ? 0xff4518 : 0xb83808)
+      );
 
       if (en.parts.slamRing) {
         if (en.isSlamWindup) {
@@ -801,25 +996,48 @@ export function updateSingleEnemy(en, dt) {
 
       if (en.stateTimer <= 0) {
         en.state = "ATTACK_STRIKE";
-        en.stateTimer = 0.18;
+        en._strikeDuration = en.isChargeWindup ? 0.34 : 0.18;
+        en.stateTimer = en._strikeDuration;
       }
     } else if (en.state === "ATTACK_STRIKE") {
       en.stateTimer -= dt;
-      const p = 1 - Math.max(0, en.stateTimer) / 0.18;
+      const sDur = en._strikeDuration || 0.18;
+      const p = 1 - Math.max(0, en.stateTimer) / sDur;
       en.parts.rightArm.rotation.x = -2.25 + 2.85 * p;
-      if (en.type === "stalker" || en.isSlamWindup) en.parts.leftArm.rotation.x = -2.1 + 2.6 * p;
+      if (en.type === "stalker" || en.isSlamWindup || en.isChargeWindup) {
+        en.parts.leftArm.rotation.x = -2.1 + 2.6 * p;
+      }
       en.parts.bodyPivot.rotation.x = -0.15 + 0.35 * p;
+      if (en.isChargeWindup) {
+        ePos.x += Math.sin(en.group.rotation.y) * 15.5 * dt;
+        ePos.z += Math.cos(en.group.rotation.y) * 15.5 * dt;
+        if (Math.random() < 0.45) {
+          spawnImpactSparks(new THREE.Vector3(ePos.x, ePos.y + 0.5, ePos.z), 0xff9b28, 3);
+        }
+      } else if (!en.isSlamWindup && en.type === "brute" && p < 0.6) {
+        ePos.x += Math.sin(en.group.rotation.y) * 2.4 * dt;
+        ePos.z += Math.cos(en.group.rotation.y) * 2.4 * dt;
+      }
 
-      if (!en.attackDidHit && p >= 0.45) {
-        en.attackDidHit = true;
-        if (en.isSlamWindup) {
+      if (!en.attackDidHit && (en.isChargeWindup ? distToPlayer <= 3.8 : p >= 0.45)) {
+        if (en.isChargeWindup) {
+          if (Math.abs(pPos.y - ePos.y) < 2.5) {
+            en.attackDidHit = true;
+            SoundFX.bossSlam();
+            triggerCameraShake(0.28, 0.24);
+            spawnImpactSparks(ePos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xff8c2b, 22);
+            damagePlayer(40, ePos, "boss");
+          }
+        } else if (en.isSlamWindup) {
+          en.attackDidHit = true;
           SoundFX.bossSlam();
-          spawnImpactSparks(ePos.clone().add(new THREE.Vector3(0, 0.4, 0)), 0xff6b2b, 28);
+          spawnImpactSparks(ePos.clone().add(new THREE.Vector3(0, 0.4, 0)), 0xff6b2b, bossPhase === 3 ? 40 : 28);
           triggerCameraShake(0.28, 0.24);
-          if (distToPlayer <= 5.8 && Math.abs(pPos.y - ePos.y) < 2.6) {
-            damagePlayer(42, ePos, "slam");
+          if (distToPlayer <= (bossPhase === 3 ? 6.4 : 5.8) && Math.abs(pPos.y - ePos.y) < 2.6) {
+            damagePlayer(bossPhase === 3 ? 46 : 42, ePos, "slam");
           }
         } else {
+          en.attackDidHit = true;
           const forward = new THREE.Vector3(Math.sin(en.group.rotation.y), 0, Math.cos(en.group.rotation.y));
           const toPlayer = distToPlayer > 0.001
             ? new THREE.Vector3(dx / distToPlayer, 0, dz / distToPlayer)
@@ -832,6 +1050,7 @@ export function updateSingleEnemy(en, dt) {
 
       if (en.stateTimer <= 0) {
         en.isSlamWindup = false;
+        en.isChargeWindup = false;
         if (en.parts.slamRing) en.parts.slamRing.visible = false;
         en.state = "ATTACK_RECOVER";
         en.stateTimer = rDur;
@@ -865,6 +1084,7 @@ export function updateSingleEnemy(en, dt) {
         en.state = "CHASE";
         en.alertTimer = 1.3;
         en.loseTargetTimer = 0;
+        alertNearbyAllies(en, 14);
       }
 
       if (en.state === "PATROL") {
@@ -939,6 +1159,15 @@ export function updateSingleEnemy(en, dt) {
       en.stateTimer -= dt;
       en.parts.leftArm.rotation.set(-0.35, 0, 0);
       en.parts.rightArm.rotation.set(-0.2, 0, 0);
+      if (distToPlayer > 0.1) {
+        if (!en._strafeSign) en._strafeSign = ((enemyIndex || 0) % 2 === 0) ? 1 : -1;
+        const strafeSpeed = CONFIG.archerMoveSpeed * 0.58;
+        const tanX = (-dz / distToPlayer) * en._strafeSign;
+        const tanZ = (dx / distToPlayer) * en._strafeSign;
+        moveSpeed = strafeSpeed;
+        ePos.x += tanX * strafeSpeed * dt;
+        ePos.z += tanZ * strafeSpeed * dt;
+      }
       if (en.stateTimer <= 0) {
         en.state = gameState.isDead ? "PATROL" : "CHASE";
       }
@@ -956,7 +1185,16 @@ export function updateSingleEnemy(en, dt) {
     en.parts.velocity.y = 0;
   }
 
-  // Limb animation during patrol/chase
+  // If chasing enemy got blocked by an obstacle wall, trigger brief lateral sidestep
+  if (en.state === "CHASE" && moveSpeed > 0.5 && dt > 0.001) {
+    const movedXZ = Math.hypot(ePos.x - prevX, ePos.z - prevZ);
+    if (movedXZ < moveSpeed * dt * 0.25 && (en._sideStepTimer || 0) <= 0) {
+      en._strafeSign = -(en._strafeSign || 1);
+      en._sideStepTimer = 0.48;
+    }
+  }
+
+  // Limb & torso stride animation during patrol/chase
   if (moveSpeed > 0.2) {
     en.animTime += dt * (moveSpeed * 1.9);
     const swing = Math.sin(en.animTime) * 0.55;
@@ -965,20 +1203,41 @@ export function updateSingleEnemy(en, dt) {
     if (en.state === "PATROL" || en.state === "CHASE") {
       en.parts.leftArm.rotation.set(-swing * 0.55, 0, 0);
       en.parts.rightArm.rotation.set(swing * 0.5 - 0.15, 0, 0);
+      en.parts.bodyPivot.position.y = Math.abs(Math.sin(en.animTime)) * 0.032;
+      en.parts.bodyPivot.rotation.z = Math.sin(en.animTime) * 0.048;
+      const targetHunch = en.state === "CHASE" ? 0.09 : 0;
+      en.parts.bodyPivot.rotation.x += (targetHunch - en.parts.bodyPivot.rotation.x) * Math.min(1, dt * 10);
     }
   } else if (en.state === "PATROL" || en.state === "CHASE") {
     en.animTime += dt * 2.2;
+    const damp = Math.max(0, 1 - dt * 10);
     en.parts.bodyPivot.position.y = Math.sin(en.animTime) * 0.02;
-    en.parts.leftLeg.rotation.x *= 0.85;
-    en.parts.rightLeg.rotation.x *= 0.85;
-    en.parts.leftArm.rotation.x *= 0.85;
-    en.parts.rightArm.rotation.x *= 0.85;
+    en.parts.bodyPivot.rotation.z *= damp;
+    en.parts.bodyPivot.rotation.x *= damp;
+    en.parts.leftLeg.rotation.x *= damp;
+    en.parts.rightLeg.rotation.x *= damp;
+    en.parts.leftArm.rotation.x *= damp;
+    en.parts.rightArm.rotation.x *= damp;
   }
 }
 
 export function updateEnemies(dt) {
   const px = refs.playerGroup.position.x;
   const pz = refs.playerGroup.position.z;
+  if (_prevPlayerPos && dt > 0.0005) {
+    const pdx = px - _prevPlayerPos.x;
+    const pdz = pz - _prevPlayerPos.z;
+    if (Math.hypot(pdx, pdz) < 12) {
+      const rawVx = Math.max(-22, Math.min(22, pdx / dt));
+      const rawVz = Math.max(-22, Math.min(22, pdz / dt));
+      _playerVelX += (rawVx - _playerVelX) * Math.min(1, dt * 12);
+      _playerVelZ += (rawVz - _playerVelZ) * Math.min(1, dt * 12);
+    } else {
+      _playerVelX = 0;
+      _playerVelZ = 0;
+    }
+  }
+  _prevPlayerPos = { x: px, z: pz };
   const activeSq = CONFIG.enemyActiveRadius * CONFIG.enemyActiveRadius;
 
   for (let i = 0; i < refs.enemies.length; i++) {
@@ -996,7 +1255,7 @@ export function updateEnemies(dt) {
     if (en.state !== "DEAD" || en.stateTimer <= 2.8) {
       if (!en.group.visible) en.group.visible = true;
     }
-    updateSingleEnemy(en, dt);
+    updateSingleEnemy(en, dt, i);
   }
 }
 

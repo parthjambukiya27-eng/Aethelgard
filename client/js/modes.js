@@ -1010,6 +1010,163 @@ export function renderSurvivalModal() {
   }
 }
 
+export function getOnboardingSteps() {
+  return ONBOARDING_STEPS;
+}
+
+export const ONBOARDING_STEPS = [
+  {
+    key: "move",
+    title: "Move & Sprint",
+    desc: "Hold [W][A][S][D] or Arrows to move across the Courtyard (hold [Shift] to sprint)."
+  },
+  {
+    key: "camera",
+    title: "Camera & Lock-On",
+    desc: "Click screen to look around, Scroll to zoom, and press [Middle-Click] or [Q] to lock onto enemies."
+  },
+  {
+    key: "attack",
+    title: "Sword Combat",
+    desc: "Press [Left-Click] or [J] for Light Slash, or [E] / [Shift+Click] for Heavy Cleave."
+  },
+  {
+    key: "defend",
+    title: "Block & Dodge Roll",
+    desc: "Hold [Right-Click] to raise your Shield Block, or press [C] to Dodge Roll through hits."
+  },
+  {
+    key: "explore",
+    title: "Quests & Journal",
+    desc: "Press [T] near glowing NPCs (Hunter Lyra ahead) or open Journal & Upgrades with [I]."
+  }
+];
+
+function renderOnboardingTutorial() {
+  if (typeof document === "undefined") return;
+  const el = document.getElementById("onboarding-tutorial");
+  if (!el) return;
+  const ob = gameState.onboarding;
+  const hide = !ob || !ob.active || gameState.screenMode !== "playing" || gameState.isDead ||
+    gameState.cutsceneOpen || gameState.tutorialOpen || gameState.inventoryOpen ||
+    gameState.survivalModalOpen || gameState.fastTravelOpen || gameState.settingsOpen ||
+    Boolean(gameState.activeDialogueNpc);
+  el.classList.toggle("hidden", hide);
+  if (hide) return;
+
+  const idx = Math.max(0, Math.min(ONBOARDING_STEPS.length - 1, ob.step || 0));
+  const cur = ONBOARDING_STEPS[idx];
+  const badge = document.getElementById("onb-step-badge");
+  const title = document.getElementById("onb-title");
+  const desc = document.getElementById("onb-desc");
+  const dots = document.getElementById("onb-progress-dots");
+
+  if (badge) badge.textContent = "TRAINING " + (idx + 1) + " / " + ONBOARDING_STEPS.length;
+  if (title) title.textContent = cur.title;
+  if (desc) desc.textContent = cur.desc;
+  if (dots) {
+    dots.textContent = "";
+    for (let i = 0; i < ONBOARDING_STEPS.length; i++) {
+      const dot = document.createElement("span");
+      const done = Boolean(ob.doneKeys && ob.doneKeys[ONBOARDING_STEPS[i].key]);
+      dot.className = "onb-dot" + (done ? " done" : (i === idx ? " active" : ""));
+      dots.appendChild(dot);
+    }
+  }
+}
+
+export function startOnboardingTutorial(forceReplay) {
+  let alreadyDone = false;
+  if (!forceReplay) {
+    try {
+      alreadyDone = typeof localStorage !== "undefined" && localStorage.getItem("aethelgard_onboarded_v1") === "1";
+    } catch (_) {}
+  }
+  if (alreadyDone) return false;
+
+  const pPos = refs.playerGroup ? refs.playerGroup.position : { x: 0, z: 0 };
+  gameState.onboarding = {
+    active: true,
+    completed: false,
+    step: 0,
+    doneKeys: {},
+    startX: pPos.x || 0,
+    startZ: pPos.z || 0,
+    startYaw: null
+  };
+  renderOnboardingTutorial();
+  return true;
+}
+
+export function skipOnboardingTutorial() {
+  if (!gameState.onboarding) return;
+  gameState.onboarding.active = false;
+  gameState.onboarding.completed = true;
+  try {
+    if (typeof localStorage !== "undefined") localStorage.setItem("aethelgard_onboarded_v1", "1");
+  } catch (_) {}
+  renderOnboardingTutorial();
+  showCombatToast("Tutorial skipped — replay anytime in Settings.", 1.6);
+}
+
+export function completeOnboardingStep(stepKey) {
+  const ob = gameState.onboarding;
+  if (!ob || !ob.active) return false;
+  if (!ob.doneKeys) ob.doneKeys = {};
+  if (ob.doneKeys[stepKey]) return false;
+
+  const prevStep = ob.step || 0;
+  ob.doneKeys[stepKey] = true;
+  while (ob.step < ONBOARDING_STEPS.length && ob.doneKeys[ONBOARDING_STEPS[ob.step].key]) {
+    ob.step += 1;
+  }
+
+  if (ob.step >= ONBOARDING_STEPS.length) {
+    ob.active = false;
+    ob.completed = true;
+    gameState.gold = (gameState.gold || 0) + 25;
+    try {
+      if (typeof localStorage !== "undefined") localStorage.setItem("aethelgard_onboarded_v1", "1");
+    } catch (_) {}
+    SoundFX.questComplete();
+    showCombatToast("Basics Training Complete! (+25 Gold)", 2.2);
+    renderOnboardingTutorial();
+    return true;
+  }
+
+  if (ob.step > prevStep) {
+    SoundFX.pickup(false);
+    if (refs.playerGroup) {
+      ob.startX = refs.playerGroup.position.x;
+      ob.startZ = refs.playerGroup.position.z;
+    }
+  }
+  renderOnboardingTutorial();
+  return ob.step > prevStep;
+}
+
+export function updateOnboardingTutorial(camYaw, lockedEnemyIdx) {
+  const ob = gameState.onboarding;
+  if (!ob || !ob.active) return;
+
+  if (ob.startYaw === null && typeof camYaw === "number") {
+    ob.startYaw = camYaw;
+  }
+  if (refs.playerGroup) {
+    const dist = Math.hypot(refs.playerGroup.position.x - (ob.startX || 0), refs.playerGroup.position.z - (ob.startZ || 0));
+    if (dist >= 2.2) {
+      completeOnboardingStep("move");
+    }
+  }
+  if ((typeof lockedEnemyIdx === "number" && lockedEnemyIdx >= 0) || (typeof camYaw === "number" && ob.startYaw !== null && Math.abs(camYaw - ob.startYaw) >= 0.35)) {
+    completeOnboardingStep("camera");
+  }
+  if (gameState.isBlocking) {
+    completeOnboardingStep("defend");
+  }
+  renderOnboardingTutorial();
+}
+
 export function setupModeOverlaysUI() {
   const csNext = document.getElementById("cutscene-next-btn");
   const csSkip = document.getElementById("cutscene-skip-btn");
@@ -1020,6 +1177,14 @@ export function setupModeOverlaysUI() {
   const tutEquip = document.getElementById("tut-equip-btn");
   if (tutNext) tutNext.addEventListener("click", advanceItemTutorial);
   if (tutEquip) tutEquip.addEventListener("click", equipCurrentTutorialItem);
+
+  const onbSkip = document.getElementById("onb-skip-btn");
+  if (onbSkip) {
+    onbSkip.addEventListener("click", function () {
+      SoundFX.uiClick();
+      skipOnboardingTutorial();
+    });
+  }
 
   const survClose = document.getElementById("surv-close-btn");
   const survEat = document.getElementById("surv-eat-btn");

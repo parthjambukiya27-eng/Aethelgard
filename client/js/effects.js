@@ -3,6 +3,7 @@
 // ============================================================================
 import { GRAPHICS_PRESETS } from "./config.js";
 import { gameState, refs } from "./state.js";
+import { pulseControllerHaptics } from "./gamepad.js";
 
 export function getParticleScale() {
   const preset = GRAPHICS_PRESETS[gameState.graphicsQuality] || GRAPHICS_PRESETS.medium;
@@ -255,14 +256,120 @@ export function updateEffects(dt) {
       sl.mesh.material.dispose();
       refs.slashEffects.splice(i, 1);
     } else {
-      sl.mesh.scale.setScalar(1 + t * 0.25);
+      sl.mesh.scale.setScalar(1 + t * (sl.expandRate || 0.25));
       sl.mesh.material.opacity = 0.85 * (1 - t);
+    }
+  }
+
+  if (gameState.hitDirTimer > 0) {
+    gameState.hitDirTimer = Math.max(0, gameState.hitDirTimer - dt);
+    if (gameState.hitDirTimer === 0) gameState.hitDirSourcePos = null;
+  }
+
+  if (refs.floatingDamages && refs.floatingDamages.length > 0 && refs.camera && typeof THREE !== "undefined") {
+    const proj = _dmgProjVec || (_dmgProjVec = new THREE.Vector3());
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    for (let i = refs.floatingDamages.length - 1; i >= 0; i--) {
+      const d = refs.floatingDamages[i];
+      d.life += dt;
+      const t = d.life / d.maxLife;
+      if (t >= 1) {
+        if (d.el && d.el.parentNode) d.el.parentNode.removeChild(d.el);
+        refs.floatingDamages.splice(i, 1);
+        continue;
+      }
+      d.y += d.vy * dt;
+      d.vy = Math.max(0.25, d.vy - dt * 1.15);
+      proj.set(d.x, d.y, d.z).project(refs.camera);
+      if (proj.z > 1) {
+        d.el.style.opacity = "0";
+        continue;
+      }
+      const sx = (proj.x * 0.5 + 0.5) * w;
+      const sy = (-proj.y * 0.5 + 0.5) * h;
+      const popScale = t < 0.14 ? (1.35 - (t / 0.14) * 0.35) : 1.0;
+      const alpha = t > 0.5 ? Math.max(0, 1 - (t - 0.5) / 0.5) : 1;
+      d.el.style.transform = "translate(-50%, -50%) translate(" + sx.toFixed(1) + "px, " + sy.toFixed(1) + "px) scale(" + popScale.toFixed(3) + ")";
+      d.el.style.opacity = alpha.toFixed(3);
     }
   }
 }
 
+let _dmgProjVec = null;
+
+export function triggerHitStop(duration) {
+  if (gameState.screenMode !== "playing" || gameState.isDead) return;
+  const clamped = Math.min(0.06, Math.max(0, duration || 0.04));
+  if (clamped > 0) {
+    gameState.hitStopTimer = Math.max(gameState.hitStopTimer || 0, clamped);
+    pulseControllerHaptics(Math.round(clamped * 1800), 0.35, 0.75);
+  }
+}
+
+export function triggerDirectionalHit(attackerPos) {
+  if (!attackerPos) return;
+  gameState.hitDirTimer = 0.65;
+  gameState.hitDirSourcePos = { x: attackerPos.x, z: attackerPos.z };
+}
+
+export function spawnParryBurst(pos) {
+  if (!pos || typeof THREE === "undefined" || !refs.scene) return;
+  spawnImpactSparks(pos, 0x7aeaff, 16);
+  spawnImpactSparks(pos, 0xffffff, 8);
+  const ringGeo = new THREE.RingGeometry(0.18, 0.42, 20);
+  const ringMat = new THREE.MeshBasicMaterial({
+    color: 0x8ef2ff,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.95
+  });
+  const ring = new THREE.Mesh(ringGeo, ringMat);
+  ring.position.copy(pos);
+  if (refs.camera) ring.lookAt(refs.camera.position);
+  refs.scene.add(ring);
+  refs.slashEffects.push({ mesh: ring, life: 0, maxLife: 0.18, expandRate: 2.6 });
+}
+
+export function spawnFloatingDamage(worldPos, label, kind) {
+  if (gameState.settings && gameState.settings.showDamageNumbers === false) return;
+  if (typeof document === "undefined" || !worldPos) return;
+  const layer = document.getElementById("floating-damage-layer");
+  if (!layer) return;
+
+  if (!refs.floatingDamages) refs.floatingDamages = [];
+  if (refs.floatingDamages.length >= 18) {
+    const oldest = refs.floatingDamages.shift();
+    if (oldest && oldest.el && oldest.el.parentNode) oldest.el.parentNode.removeChild(oldest.el);
+  }
+
+  const el = document.createElement("div");
+  el.className = "floating-dmg-num dmg-" + (kind || "normal");
+  el.textContent = label;
+  layer.appendChild(el);
+
+  refs.floatingDamages.push({
+    el: el,
+    x: worldPos.x + (Math.random() - 0.5) * 0.45,
+    y: worldPos.y + 0.15,
+    z: worldPos.z + (Math.random() - 0.5) * 0.45,
+    vy: kind === "headshot" ? 1.55 : 1.15,
+    life: 0,
+    maxLife: kind === "headshot" ? 1.05 : 0.82
+  });
+}
+
+export function clearFloatingDamages() {
+  if (!refs.floatingDamages) return;
+  for (let i = 0; i < refs.floatingDamages.length; i++) {
+    const d = refs.floatingDamages[i];
+    if (d && d.el && d.el.parentNode) d.el.parentNode.removeChild(d.el);
+  }
+  refs.floatingDamages = [];
+}
 
 export function triggerCameraShake(strength, duration) {
+  if (gameState.settings && gameState.settings.cameraShake === false) return;
   gameState.camShakeStrength = Math.max(gameState.camShakeStrength, strength);
   gameState.camShakeTimer = Math.max(gameState.camShakeTimer, duration);
 }

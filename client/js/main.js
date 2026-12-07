@@ -2,20 +2,24 @@
 // MAIN ENTRY POINT & GAME LOOP (/client/js/main.js)
 // ============================================================================
 import { setupErrorDisplay } from "./errors.js";
+import { VALID_WEAPON_IDS } from "./catalog.js";
 import { gameState, camState, refs } from "./state.js";
-import { createSceneAndRenderer, createSkyAndLighting, createTerrain, createObstacles, updateDayNight, updateWorldStreaming, separateCharacters, updateSunShadow } from "./world.js";
+import { createSceneAndRenderer, createSkyAndLighting, createTerrain, createObstacles, updateDayNight, updateWorldStreaming, separateCharacters, updateSunShadow, getRegionAt, isNightTime } from "./world.js";
+import { SoundFX, MusicEngine } from "./audio.js";
+import { showCombatToast } from "./effects.js";
 import { createExpandedWorld } from "./worldExtras.js";
-import { createWildlifePool, updateWildlife, updateWaystones, setupFastTravelUI } from "./wildlife.js";
-import { createCharacter, updateArrows, updateThrownSpear, updateCamera, updatePlayer, updateWeaponVisualGlow } from "./player.js";
-import { updateMagic } from "./magic.js";
+import { createWildlifePool, updateWildlife, updateWaystones, setupFastTravelUI, toggleFastTravelModal } from "./wildlife.js";
+import { createCharacter, updateArrows, updateThrownSpear, updateCamera, updatePlayer, updateWeaponVisualGlow, setActiveWeapon, tryJump, tryDodgeRoll, handlePrimaryAttack, handleSecondaryAttack, tryThrowSpear, toggleTargetLockOn } from "./player.js";
+import { updateMagic, cycleActiveSpell, tryCastSpell } from "./magic.js";
 import { initAmbientMotes, updateAmbientMotes, updateEffects } from "./effects.js";
 import { createEnemies, updateEnemies } from "./enemies.js";
-import { createHorse, createCamel, createElephant, createChariot, createBird, createFuelCrystals, updateHorse, updateCamelIdle, updateElephantIdle, updateChariotIdle, updateBirdIdle, updateFuelCrystals, getChariotDriverPosition, getBirdSeatPosition, getCamelSeatPosition, getElephantSeatPosition } from "./mounts.js";
-import { createCollectables, createVillagers, updateCollectables, updateVillagers, updateMainStory, updateAutoSaveAndCheckpoints, setupPhase9UIButtons, setupPhase10Menus, loadGraphicsAndAudioPrefs, setupPhase11Settings, applyGraphicsSettings, startNewMode } from "./worldLife.js";
-import { hudRefs, initCompass, initMinimapBackground, setupInputAndCamera, updateHUD } from "./ui.js";
+import { createHorse, createCamel, createElephant, createChariot, createBird, createFuelCrystals, updateHorse, updateCamelIdle, updateElephantIdle, updateChariotIdle, updateBirdIdle, updateFuelCrystals, getChariotDriverPosition, getBirdSeatPosition, getCamelSeatPosition, getElephantSeatPosition, tryMountOrDismount, whistleForHorse } from "./mounts.js";
+import { createCollectables, createVillagers, updateCollectables, updateVillagers, updateMainStory, updateAutoSaveAndCheckpoints, setupPhase9UIButtons, setupPhase10Menus, loadGraphicsAndAudioPrefs, setupPhase11Settings, applyGraphicsSettings, startNewMode, togglePauseMenu, toggleSettingsModal, toggleInventoryModal, getNearestVillager, tryTalkToNearestVillager, handleDialoguePrimaryOrClose, closeDialogue } from "./worldLife.js";
+import { hudRefs, initCompass, initMinimapBackground, setupInputAndCamera, updateHUD, navigateVisibleMenu } from "./ui.js";
 import { initAccountBar } from "./authClient.js";
-import { updateSurvivalMode, setupModeOverlaysUI } from "./modes.js";
+import { updateSurvivalMode, setupModeOverlaysUI, updateOnboardingTutorial, completeOnboardingStep, isWeaponUnlocked, advanceCutscene, closeCutscene, advanceItemTutorial, closeItemTutorial, toggleSurvivalModal } from "./modes.js";
 import { initMultiplayer, updateMultiplayer, registerMultiplayerHooks } from "./multiplayer.js";
+import { initGamepad, pollGamepad, registerGamepadHooks } from "./gamepad.js";
 
 setupErrorDisplay();
 
@@ -23,13 +27,18 @@ let _fpsFrames = 0;
 let _fpsAccum = 0;
 
 function updateFpsDisplay(rawDt) {
+  const el = hudRefs.fpsCounter;
+  if (gameState.settings && gameState.settings.showFpsCounter === false) {
+    if (el) el.classList.add("hidden");
+    return;
+  }
   _fpsFrames++;
   _fpsAccum += rawDt;
   if (_fpsAccum >= 0.4) {
     const fps = Math.round(_fpsFrames / _fpsAccum);
     const chunkCount = Object.keys(refs.loadedChunkMap || {}).length;
-    const el = hudRefs.fpsCounter;
     if (el) {
+      el.classList.remove("hidden");
       el.textContent = fps + " FPS • " + chunkCount + " Chunks";
       el.classList.toggle("fps-warn", fps >= 30 && fps < 50);
       el.classList.toggle("fps-low", fps < 30);
@@ -39,11 +48,22 @@ function updateFpsDisplay(rawDt) {
   }
 }
 
+function tickAdaptiveMusic(dt) {
+  const pPos = refs.playerGroup ? refs.playerGroup.position : null;
+  const reg = pPos ? getRegionAt(pPos.x, pPos.z) : null;
+  MusicEngine.update(dt, {
+    regionId: reg ? reg.id : "",
+    isNight: isNightTime()
+  });
+}
+
 function animate() {
   requestAnimationFrame(animate);
   const rawDt = Math.max(0.0001, refs.clock.getDelta());
   const dt = Math.min(0.05, rawDt);
   updateFpsDisplay(rawDt);
+  pollGamepad(rawDt);
+  tickAdaptiveMusic(dt);
 
   if (gameState.screenMode === "start") {
     camState.yaw += dt * 0.14;
@@ -61,6 +81,16 @@ function animate() {
   if (gameState.screenMode === "paused" || gameState.screenMode === "ending") {
     updateMultiplayer(dt);
     refs.minimapTimer = 0;
+    updateHUD();
+    refs.renderer.render(refs.scene, refs.camera);
+    return;
+  }
+
+  if (gameState.hitStopTimer > 0) {
+    gameState.hitStopTimer = Math.max(0, gameState.hitStopTimer - dt);
+    updateMultiplayer(dt);
+    updateEffects(dt);
+    updateCamera(dt);
     updateHUD();
     refs.renderer.render(refs.scene, refs.camera);
     return;
@@ -108,6 +138,7 @@ function animate() {
   updateWorldStreaming(false);
   updateSunShadow();
   updateCamera(dt);
+  updateOnboardingTutorial(camState.yaw, camState.lockedEnemyIndex);
   updateHUD();
 
   refs.renderer.render(refs.scene, refs.camera);
@@ -153,6 +184,72 @@ function init() {
     registerMultiplayerHooks({
       onStartSurvivalRoom: function () { startNewMode("survival"); }
     });
+    registerGamepadHooks({
+      onPrimaryAttack: handlePrimaryAttack,
+      onSecondaryAttack: handleSecondaryAttack,
+      onThrowSpear: tryThrowSpear,
+      onJump: tryJump,
+      onDodgeRoll: tryDodgeRoll,
+      onMountOrInteract: function () {
+        const nearNpc = getNearestVillager();
+        if (nearNpc) {
+          tryTalkToNearestVillager();
+          completeOnboardingStep("explore");
+        } else {
+          tryMountOrDismount();
+        }
+      },
+      onCastSpell: tryCastSpell,
+      onCycleWeapon: function (dir) {
+        const unlocked = VALID_WEAPON_IDS.filter(function (id) { return isWeaponUnlocked(id); });
+        if (unlocked.length <= 1) return;
+        const idx = unlocked.indexOf(gameState.weapon);
+        const nextIdx = idx === -1 ? 0 : (idx + (dir >= 0 ? 1 : -1) + unlocked.length) % unlocked.length;
+        setActiveWeapon(unlocked[nextIdx]);
+      },
+      onCycleSpell: cycleActiveSpell,
+      onWhistle: whistleForHorse,
+      onToggleLockOn: toggleTargetLockOn,
+      onTogglePause: function () {
+        if (gameState.screenMode === "playing" && !gameState.isDead) togglePauseMenu(true);
+        else if (gameState.screenMode === "paused") togglePauseMenu(false);
+      },
+      onToggleMinimap: function () {
+        gameState.minimapWorldMode = !gameState.minimapWorldMode;
+      },
+      onToggleJournal: function () {
+        if (gameState.survivalModalOpen) toggleSurvivalModal(false);
+        if (gameState.fastTravelOpen) toggleFastTravelModal(false);
+        toggleInventoryModal();
+        completeOnboardingStep("explore");
+      },
+      onCancelUI: function () {
+        if (gameState.settingsOpen) toggleSettingsModal(false);
+        else if (gameState.fastTravelOpen) toggleFastTravelModal(false);
+        else if (gameState.survivalModalOpen) toggleSurvivalModal(false);
+        else if (gameState.inventoryOpen) toggleInventoryModal(false);
+        else if (gameState.activeDialogueNpc) closeDialogue();
+        else if (gameState.tutorialOpen) closeItemTutorial();
+        else if (gameState.cutsceneOpen) closeCutscene();
+        else if (gameState.screenMode === "paused") togglePauseMenu(false);
+      },
+      onConfirmUI: function () {
+        if (gameState.cutsceneOpen) advanceCutscene();
+        else if (gameState.tutorialOpen) advanceItemTutorial();
+        else if (gameState.activeDialogueNpc) handleDialoguePrimaryOrClose();
+        else if (typeof document !== "undefined" && document.activeElement && document.activeElement.tagName === "BUTTON") {
+          document.activeElement.click();
+        } else if (gameState.screenMode === "start") {
+          startNewMode("story");
+        } else if (gameState.screenMode === "paused") {
+          togglePauseMenu(false);
+        }
+      },
+      onNavigateUI: navigateVisibleMenu,
+      onShowToast: showCombatToast,
+      onPlayClick: function () { SoundFX.uiClick(); }
+    });
+    initGamepad();
     initMultiplayer();
     applyGraphicsSettings(gameState.graphicsQuality, true);
     updateWeaponVisualGlow();

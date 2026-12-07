@@ -6,13 +6,13 @@ import { getCatalogEntry } from "./catalog.js";
 import { gameState, keys, inputState, camState, refs } from "./state.js";
 import { SoundFX } from "./audio.js";
 import { getTerrainHeight, getNearbyColliders, resolveEntityCollisions, updateDayNight, updateWorldStreaming, updateSunShadow, isNightTime } from "./world.js";
-import { spawnDustPuff, spawnImpactSparks, spawnSlashArc, showCombatToast, triggerCameraShake } from "./effects.js";
+import { spawnDustPuff, spawnImpactSparks, spawnSlashArc, spawnParryBurst, spawnFloatingDamage, showCombatToast, triggerCameraShake, triggerHitStop, triggerDirectionalHit, clearFloatingDamages } from "./effects.js";
 import { damageEnemy, resetAllEnemies } from "./enemies.js";
 import { resetHorse, resetCamel, resetElephant, resetChariot, resetBird, resetFuelCrystals, updateHorseMovementMounted, updateCamelMounted, updateElephantMounted, tryElephantStomp, updateChariotDriving, updateBirdFlight, getBirdSeatPosition, getChariotDriverPosition, getCamelSeatPosition, getElephantSeatPosition } from "./mounts.js";
 import { resetCollectables, closeDialogue, toggleInventoryModal } from "./worldLife.js";
 import { clearMagicEffects } from "./magic.js";
 import { updateHUD } from "./ui.js";
-import { isWeaponUnlocked } from "./modes.js";
+import { isWeaponUnlocked, completeOnboardingStep } from "./modes.js";
 
 export function buildHeroVisual(cloakHex) {
   const group = new THREE.Group();
@@ -427,6 +427,7 @@ export function buildHeroVisual(cloakHex) {
     visual: visual,
     parts: {
       rollPivot: rollPivot,
+      headGroup: headGroup,
       leftArm: leftArm,
       rightArm: rightArm,
       leftLeg: leftLeg,
@@ -546,6 +547,104 @@ export function buildArrowMesh(isEnemyArrow) {
   return group;
 }
 
+function wrapCamAngle(a) {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
+export function computeLockOnYaw(dx, dz) {
+  return Math.atan2(-dx, -dz);
+}
+
+export function resolveCameraColliderDist(targetPos, baseDist, sinYaw, cosYaw, sinPitch, cosPitch, getGroundFn, getCollidersFn) {
+  let desiredDist = baseDist;
+  const steps = 16;
+  for (let i = 1; i <= steps; i++) {
+    const t = i / steps;
+    const testDist = baseDist * t;
+    const tx = targetPos.x + testDist * sinYaw * cosPitch;
+    const ty = targetPos.y + testDist * sinPitch;
+    const tz = targetPos.z + testDist * cosYaw * cosPitch;
+
+    const minGroundY = getGroundFn(tx, tz) + 0.45;
+    if (ty < minGroundY) {
+      desiredDist = Math.max(1.6, testDist * 0.9);
+      break;
+    }
+
+    let hitWall = false;
+    const camCols = getCollidersFn(tx, tz);
+    for (let c = 0; c < camCols.length; c++) {
+      const col = camCols[c];
+      if (col.type === "box" && ty >= col.bottomY && ty <= col.topY) {
+        if (tx >= col.minX - 0.28 && tx <= col.maxX + 0.28 &&
+            tz >= col.minZ - 0.28 && tz <= col.maxZ + 0.28) {
+          desiredDist = Math.max(1.6, testDist * 0.86);
+          hitWall = true;
+          break;
+        }
+      } else if (col.type === "cylinder") {
+        const minY = typeof col.bottomY === "number" ? col.bottomY : -999;
+        const maxY = typeof col.topY === "number" ? col.topY : 999;
+        if (ty >= minY && ty <= maxY && Math.hypot(tx - col.x, tz - col.z) <= (col.radius || 0.5) + 0.28) {
+          desiredDist = Math.max(1.6, testDist * 0.86);
+          hitWall = true;
+          break;
+        }
+      }
+    }
+    if (hitWall) break;
+  }
+  return desiredDist;
+}
+
+export function toggleTargetLockOn(forceOff) {
+  if (forceOff === true || camState.lockedEnemyIndex >= 0) {
+    camState.lockedEnemyIndex = -1;
+    return false;
+  }
+  if (!refs.playerGroup || !refs.enemies || refs.enemies.length === 0) return false;
+
+  const pPos = refs.playerGroup.position;
+  const fwdX = -Math.sin(camState.yaw);
+  const fwdZ = -Math.cos(camState.yaw);
+  let bestIdx = -1;
+  let bestScore = Infinity;
+  let fallbackIdx = -1;
+  let fallbackDist = 14;
+
+  for (let i = 0; i < refs.enemies.length; i++) {
+    const en = refs.enemies[i];
+    if (!en || en.state === "DEAD") continue;
+    const dx = en.group.position.x - pPos.x;
+    const dz = en.group.position.z - pPos.z;
+    const dist = Math.hypot(dx, dz);
+    if (dist > 32 || dist < 0.01) continue;
+    const dot = (dx / dist) * fwdX + (dz / dist) * fwdZ;
+    if (dot > 0.15) {
+      const score = dist * (1.35 - dot * 0.6);
+      if (score < bestScore) {
+        bestScore = score;
+        bestIdx = i;
+      }
+    }
+    if (dist < fallbackDist) {
+      fallbackDist = dist;
+      fallbackIdx = i;
+    }
+  }
+
+  const chosen = bestIdx !== -1 ? bestIdx : fallbackIdx;
+  if (chosen !== -1) {
+    camState.lockedEnemyIndex = chosen;
+    SoundFX.uiClick();
+    showCombatToast("Locked On: " + (refs.enemies[chosen].name || "Enemy"), 0.85);
+    return true;
+  }
+  return false;
+}
+
 export function updateCamera(dt) {
   const blendTarget = gameState.isAiming ? 1 : 0;
   gameState.aimBlend += (blendTarget - gameState.aimBlend) * Math.min(1, dt * 12);
@@ -570,15 +669,72 @@ export function updateCamera(dt) {
   const isCamelSprint = gameState.isOnCamel && refs.camelState && refs.camelState.speed > 11.5;
   const isElephantCharge = gameState.isOnElephant && refs.elephantState && refs.elephantState.speed > 8.2;
 
-  // Smooth FOV transition: Normal (60) -> Gallop/Flight (66) -> Over-Shoulder Aim (50) -> Crystal Sight (28)
-  let targetFov = CONFIG.normalFov;
+  // Smooth FOV transition: Normal (baseFov) -> Gallop/Flight (+6) -> Over-Shoulder Aim -> Crystal Sight
+  const baseFov = (gameState.settings && gameState.settings.fov) || CONFIG.normalFov;
+  let targetFov = baseFov;
   if (gameState.isCrystalSight) targetFov = CONFIG.crystalFov;
-  else if (gameState.isAiming) targetFov = CONFIG.aimFov;
-  else if ((gameState.isMounted && gameState.isGalloping) || isCamelSprint || isElephantCharge || isChargingChariot || isBoostingBird) targetFov = CONFIG.gallopFov;
+  else if (gameState.isAiming) targetFov = Math.min(CONFIG.aimFov, baseFov - 6);
+  else if ((gameState.isMounted && gameState.isGalloping) || isCamelSprint || isElephantCharge || isChargingChariot || isBoostingBird) targetFov = baseFov + 6;
 
   if (Math.abs(refs.camera.fov - targetFov) > 0.05) {
     refs.camera.fov += (targetFov - refs.camera.fov) * Math.min(1, dt * 10);
     refs.camera.updateProjectionMatrix();
+  }
+
+  // Smooth scroll-wheel zoom
+  const tgtScrollDist = typeof camState.targetDistance === "number" ? camState.targetDistance : camState.distance;
+  camState.distance += (tgtScrollDist - camState.distance) * Math.min(1, dt * 14);
+  if (camState.manualOrbitTimer > 0) {
+    camState.manualOrbitTimer = Math.max(0, camState.manualOrbitTimer - dt);
+  }
+
+  // Subtle physical landing dip
+  if (camState._wasGrounded === false && gameState.isGrounded && refs.playerParts && refs.playerParts.velocity.y <= 0) {
+    camState.landingDip = -0.2;
+  }
+  camState._wasGrounded = gameState.isGrounded;
+  camState.landingDip = (camState.landingDip || 0) + (0 - (camState.landingDip || 0)) * Math.min(1, dt * 12);
+
+  // Target lock-on framing or mount auto-follow
+  if (gameState.screenMode === "playing" && !gameState.isDead && camState.lockedEnemyIndex >= 0) {
+    const lockedEn = refs.enemies[camState.lockedEnemyIndex];
+    const pPos = refs.playerGroup.position;
+    if (!lockedEn || lockedEn.state === "DEAD" || lockedEn.group.position.distanceTo(pPos) > 36) {
+      camState.lockedEnemyIndex = -1;
+    } else {
+      const dx = lockedEn.group.position.x - pPos.x;
+      const dz = lockedEn.group.position.z - pPos.z;
+      const desiredYaw = computeLockOnYaw(dx, dz);
+      const steerRate = camState.isDragging ? 2.5 : 8.5;
+      camState.yaw += wrapCamAngle(desiredYaw - camState.yaw) * Math.min(1, dt * steerRate);
+      const dy = (lockedEn.group.position.y + (lockedEn.height || 1.8) * 0.5) - (pPos.y + 1.45);
+      const desiredPitch = Math.max(0.16, Math.min(0.68, 0.34 - dy * 0.035));
+      camState.pitch += (desiredPitch - camState.pitch) * Math.min(1, dt * 5.5);
+    }
+  } else if (gameState.screenMode === "playing" && !isModalOpen() && !gameState.isAiming && (camState.manualOrbitTimer || 0) <= 0) {
+    let activeVehicleGroup = null;
+    let isVehicleMoving = false;
+    if (gameState.isMounted && refs.horseGroup && refs.horseState && refs.horseState.speed > 2.5) {
+      activeVehicleGroup = refs.horseGroup;
+      isVehicleMoving = true;
+    } else if (gameState.isOnCamel && refs.camelGroup && refs.camelState && refs.camelState.speed > 2.0) {
+      activeVehicleGroup = refs.camelGroup;
+      isVehicleMoving = true;
+    } else if (gameState.isOnElephant && refs.elephantGroup && refs.elephantState && refs.elephantState.speed > 2.0) {
+      activeVehicleGroup = refs.elephantGroup;
+      isVehicleMoving = true;
+    } else if (gameState.isInChariot && refs.chariotGroup && refs.chariotState && Math.abs(refs.chariotState.speed) > 2.5) {
+      activeVehicleGroup = refs.chariotGroup;
+      isVehicleMoving = true;
+    } else if (gameState.isOnBird && refs.birdGroup && refs.birdState && refs.birdState.isFlying) {
+      activeVehicleGroup = refs.birdGroup;
+      isVehicleMoving = true;
+    }
+    if (isVehicleMoving && activeVehicleGroup) {
+      const rotY = activeVehicleGroup.rotation.y;
+      const followYaw = computeLockOnYaw(Math.sin(rotY), Math.cos(rotY));
+      camState.yaw += wrapCamAngle(followYaw - camState.yaw) * Math.min(1, dt * 2.1);
+    }
   }
 
   const rightX = Math.cos(camState.yaw);
@@ -592,11 +748,21 @@ export function updateCamera(dt) {
     CONFIG.chariotCameraHeightBoost * gameState.chariotBlend +
     CONFIG.birdCameraHeightBoost * gameState.birdBlend;
 
-  const target = new THREE.Vector3(
-    refs.playerGroup.position.x + rightX * shoulder,
-    refs.playerGroup.position.y + 1.45 + rideHeight * (1 - 0.65 * gameState.aimBlend) + 0.14 * gameState.aimBlend,
-    refs.playerGroup.position.z + rightZ * shoulder
-  );
+  const rawTargetX = refs.playerGroup.position.x + rightX * shoulder;
+  const rawTargetY = refs.playerGroup.position.y + 1.45 + rideHeight * (1 - 0.65 * gameState.aimBlend) + 0.14 * gameState.aimBlend + (camState.landingDip || 0);
+  const rawTargetZ = refs.playerGroup.position.z + rightZ * shoulder;
+
+  if (!camState.smoothTarget || Math.hypot(rawTargetX - camState.smoothTarget.x, rawTargetZ - camState.smoothTarget.z) > 10 || Math.abs(rawTargetY - camState.smoothTarget.y) > 8) {
+    camState.smoothTarget = new THREE.Vector3(rawTargetX, rawTargetY, rawTargetZ);
+    camState.currentDist = null;
+  } else {
+    const xzAlpha = Math.min(1, dt * 24);
+    const yAlpha = Math.min(1, dt * 15);
+    camState.smoothTarget.x += (rawTargetX - camState.smoothTarget.x) * xzAlpha;
+    camState.smoothTarget.y += (rawTargetY - camState.smoothTarget.y) * yAlpha;
+    camState.smoothTarget.z += (rawTargetZ - camState.smoothTarget.z) * xzAlpha;
+  }
+  const target = camState.smoothTarget;
 
   const cosPitch = Math.cos(camState.pitch);
   const sinPitch = Math.sin(camState.pitch);
@@ -612,38 +778,25 @@ export function updateCamera(dt) {
     CONFIG.birdCameraDistBoost * gameState.birdBlend;
   const aimRideDist = CONFIG.aimCameraDist + 0.85 * vehicleBlend;
   const baseDist = normalRideDist + (aimRideDist - normalRideDist) * gameState.aimBlend;
-  let desiredDist = baseDist;
 
-  // Ray-step from target to camera to avoid clipping inside hills or tall walls
-  const steps = 10;
-  for (let i = 1; i <= steps; i++) {
-    const t = i / steps;
-    const testDist = baseDist * t;
-    const tx = target.x + testDist * sinYaw * cosPitch;
-    const ty = target.y + testDist * sinPitch;
-    const tz = target.z + testDist * cosYaw * cosPitch;
+  const collidedDist = resolveCameraColliderDist(
+    target,
+    baseDist,
+    sinYaw,
+    cosYaw,
+    sinPitch,
+    cosPitch,
+    getTerrainHeight,
+    getNearbyColliders
+  );
 
-    const minGroundY = getTerrainHeight(tx, tz) + 0.45;
-    if (ty < minGroundY) {
-      desiredDist = Math.max(1.6, testDist * 0.9);
-      break;
-    }
-
-    let hitWall = false;
-    const camCols = getNearbyColliders(tx, tz);
-    for (let c = 0; c < camCols.length; c++) {
-      const col = camCols[c];
-      if (col.type === "box" && ty >= col.bottomY && ty <= col.topY) {
-        if (tx >= col.minX - 0.25 && tx <= col.maxX + 0.25 &&
-            tz >= col.minZ - 0.25 && tz <= col.maxZ + 0.25) {
-          desiredDist = Math.max(1.6, testDist * 0.85);
-          hitWall = true;
-          break;
-        }
-      }
-    }
-    if (hitWall) break;
+  if (typeof camState.currentDist !== "number") {
+    camState.currentDist = collidedDist;
+  } else {
+    const distRate = collidedDist < camState.currentDist ? 26 : 8;
+    camState.currentDist += (collidedDist - camState.currentDist) * Math.min(1, dt * distRate);
   }
+  const desiredDist = camState.currentDist;
 
   const camX = target.x + desiredDist * sinYaw * cosPitch;
   let camY = target.y + desiredDist * sinPitch;
@@ -675,8 +828,10 @@ export function getMoveInputVector() {
   if (keys["KeyS"] || keys["ArrowDown"]) forward -= 1;
   if (keys["KeyD"] || keys["ArrowRight"]) right += 1;
   if (keys["KeyA"] || keys["ArrowLeft"]) right -= 1;
+  forward = Math.max(-1, Math.min(1, forward + (inputState.padMoveY || 0)));
+  right = Math.max(-1, Math.min(1, right + (inputState.padMoveX || 0)));
 
-  if (forward === 0 && right === 0) return null;
+  if (Math.abs(forward) < 0.01 && Math.abs(right) < 0.01) return null;
 
   // Convert input into camera-relative world XZ direction
   const camForwardX = -Math.sin(camState.yaw);
@@ -771,6 +926,7 @@ export function tryDodgeRoll() {
   }
 
   spawnDustPuff(refs.playerGroup.position);
+  completeOnboardingStep("defend");
 }
 
 export function setActiveWeapon(weaponName) {
@@ -847,6 +1003,7 @@ export function isModalOpen() {
     gameState.tutorialOpen ||
     gameState.survivalModalOpen ||
     gameState.fastTravelOpen ||
+    gameState.settingsOpen ||
     gameState.weaponWheelOpen ||
     (refs.mp && refs.mp.isChatFocused && refs.mp.isChatFocused()) ||
     gameState.screenMode !== "playing"
@@ -934,6 +1091,7 @@ export function tryAttack(type) {
     SoundFX.swing(Boolean(spec.isHeavy));
   }
   if (refs.mp && refs.mp.notifyAttack) refs.mp.notifyAttack(type);
+  completeOnboardingStep("attack");
 
   // Aim toward movement input or camera look direction
   const inputDir = getMoveInputVector();
@@ -1477,8 +1635,12 @@ export function restartGame() {
   gameState.attackHitDone = false;
   gameState.isBlocking = false;
   gameState.damageFlashTimer = 0;
+  gameState.hitStopTimer = 0;
+  gameState.hitDirTimer = 0;
+  gameState.hitDirSourcePos = null;
   gameState.toastTimer = 0;
   gameState.camShakeTimer = 0;
+  clearFloatingDamages();
   gameState.actionLabel = "IDLE";
 
   refs.playerGroup.position.set(0, getTerrainHeight(0, 0), 0);
@@ -1542,7 +1704,13 @@ export function restartGame() {
   camState.yaw = 0;
   camState.pitch = 0.34;
   camState.distance = CONFIG.cameraDefaultDist;
-  refs.camera.fov = CONFIG.normalFov;
+  camState.targetDistance = CONFIG.cameraDefaultDist;
+  camState.currentDist = CONFIG.cameraDefaultDist;
+  camState.smoothTarget = null;
+  camState.lockedEnemyIndex = -1;
+  camState.landingDip = 0;
+  camState.manualOrbitTimer = 0;
+  refs.camera.fov = (gameState.settings && gameState.settings.fov) || CONFIG.normalFov;
   refs.camera.updateProjectionMatrix();
 
   const overlay = document.getElementById("gameover-overlay");
@@ -1583,6 +1751,13 @@ export function damagePlayer(amount, attackerPos, enemyKind) {
   // Invulnerability frames during dodge roll or wind dash
   if (gameState.isRolling || gameState.windDashTimer > 0) {
     showCombatToast(gameState.windDashTimer > 0 ? "WIND EVADED!" : "DODGED!", 0.85);
+    if (refs.playerGroup) {
+      spawnFloatingDamage(
+        new THREE.Vector3(refs.playerGroup.position.x, refs.playerGroup.position.y + 1.8, refs.playerGroup.position.z),
+        gameState.windDashTimer > 0 ? "EVADED!" : "DODGED!",
+        "dodge"
+      );
+    }
     return;
   }
 
@@ -1639,8 +1814,10 @@ export function damagePlayer(amount, attackerPos, enemyKind) {
       gameState.stamina -= CONFIG.blockStaminaCost;
       gameState.staminaRegenTimer = CONFIG.staminaRegenDelay;
       SoundFX.block();
-      spawnImpactSparks(shieldImpactPos, 0x6be8ff, 12);
+      spawnParryBurst(shieldImpactPos);
       triggerCameraShake(0.14, 0.16);
+      triggerHitStop(0.036);
+      spawnFloatingDamage(shieldImpactPos.clone().add(new THREE.Vector3(0, 0.35, 0)), "BLOCKED!", "block");
       showCombatToast("BLOCKED!", 0.85);
       // Small knockback
       playerPos.x -= toAttacker.x * 0.55;
@@ -1671,12 +1848,21 @@ export function damagePlayer(amount, attackerPos, enemyKind) {
   // Player takes health damage
   gameState.health = Math.max(0, gameState.health - amount);
   gameState.damageFlashTimer = 0.3;
+  triggerDirectionalHit(attackerPos);
   SoundFX.hurt();
   triggerCameraShake(0.24, 0.22);
+  if (enemyKind === "slam" || enemyKind === "boss") {
+    triggerHitStop(0.046);
+  }
   spawnImpactSparks(
     new THREE.Vector3(playerPos.x, playerPos.y + 1.1, playerPos.z),
     0xff4242,
     12
+  );
+  spawnFloatingDamage(
+    new THREE.Vector3(playerPos.x, playerPos.y + 1.75, playerPos.z),
+    "-" + amount,
+    "player"
   );
 
   // Knockback
@@ -1831,21 +2017,21 @@ export function updatePlayer(dt) {
   }
 
   const moveDir = getMoveInputVector();
-  const wantsRun = Boolean(keys["ShiftLeft"] || keys["ShiftRight"]);
+  const wantsRun = Boolean(keys["ShiftLeft"] || keys["ShiftRight"] || inputState.padSprint);
 
   if (gameState.weapon === "sword") {
-    const wantsBlock = Boolean(inputState.rightMouseDown || keys["KeyF"]);
+    const wantsBlock = Boolean(inputState.rightMouseDown || keys["KeyF"] || inputState.padAimBlock);
     gameState.isBlocking = wantsBlock && !gameState.isRolling && !gameState.attackType;
     gameState.isAiming = false;
     gameState.isCrystalSight = false;
   } else if (gameState.weapon === "bow") {
     gameState.isBlocking = false;
-    const wantsAim = Boolean(inputState.rightMouseDown || gameState.crystalToggle);
+    const wantsAim = Boolean(inputState.rightMouseDown || inputState.padAimBlock || gameState.crystalToggle);
     gameState.isAiming = wantsAim && !gameState.isRolling;
     gameState.isCrystalSight = gameState.isAiming && gameState.crystalToggle;
   } else if (gameState.weapon === "spear") {
     gameState.isBlocking = false;
-    gameState.isAiming = Boolean(inputState.rightMouseDown && gameState.hasSpear && !gameState.isRolling && !gameState.attackType);
+    gameState.isAiming = Boolean((inputState.rightMouseDown || inputState.padAimBlock) && gameState.hasSpear && !gameState.isRolling && !gameState.attackType);
     gameState.isCrystalSight = false;
   } else {
     gameState.isBlocking = false;
@@ -2465,8 +2651,32 @@ export function updatePlayer(dt) {
   animateCharacter(dt, currentSpeed, isSprinting);
 }
 
+export function easeOutCubic(t) {
+  const c = Math.max(0, Math.min(1, t));
+  const inv = 1 - c;
+  return 1 - inv * inv * inv;
+}
+
+export function easeInOutQuad(t) {
+  const c = Math.max(0, Math.min(1, t));
+  return c < 0.5 ? 2 * c * c : 1 - Math.pow(-2 * c + 2, 2) / 2;
+}
+
+function blendVal(cur, tgt, rate, dt) {
+  return cur + (tgt - cur) * Math.min(1, dt * rate);
+}
+
+function blendRot(obj, tx, ty, tz, rate, dt) {
+  if (!obj) return;
+  const a = Math.min(1, dt * rate);
+  obj.rotation.x += (tx - obj.rotation.x) * a;
+  obj.rotation.y += (ty - obj.rotation.y) * a;
+  obj.rotation.z += (tz - obj.rotation.z) * a;
+}
+
 export function animateCharacter(dt, speed, isSprinting) {
   const p = refs.playerParts;
+  const vy = p.velocity ? p.velocity.y : 0;
 
   if (gameState.isRolling) {
     const progress = 1 - Math.max(0, gameState.rollTimer) / CONFIG.rollDuration;
@@ -2477,47 +2687,61 @@ export function animateCharacter(dt, speed, isSprinting) {
     p.leftLeg.rotation.x = 0.8;
     p.rightLeg.rotation.x = 0.8;
     p.capePivot.rotation.x = 0.5;
-    refs.playerVisual.rotation.y = 0;
+    refs.playerVisual.rotation.set(0, 0, 0);
+    if (p.headGroup) p.headGroup.rotation.set(0.18, 0, 0);
     return;
   }
 
   p.rollPivot.rotation.x = 0;
   p.rollPivot.position.y = 0.9;
 
-  // Legs & cape locomotion
+  // Subtle head tracking with camera pitch + idle breath
+  if (p.headGroup) {
+    const lookPitch = Math.max(-0.28, Math.min(0.24, -camState.pitch * 0.25));
+    const idleNod = speed <= 0.2 && !gameState.attackType ? Math.sin(p.animTime) * 0.025 : 0;
+    p.headGroup.rotation.x = blendVal(p.headGroup.rotation.x, lookPitch + idleNod, 14, dt);
+  }
+
+  // Legs, torso lean & cape locomotion
   if (gameState.isOnBird) {
-    // Seated astride wooden bird saddle
     p.leftLeg.rotation.set(-0.55, 0, -0.32);
     p.rightLeg.rotation.set(-0.55, 0, 0.32);
-    refs.playerVisual.rotation.x = refs.birdState && refs.birdState.isFlying ? 0.12 : 0.02;
+    refs.playerVisual.rotation.x = blendVal(refs.playerVisual.rotation.x, refs.birdState && refs.birdState.isFlying ? 0.12 : 0.02, 12, dt);
     p.capePivot.rotation.x = (refs.birdState && refs.birdState.isFlying ? 0.65 : 0.14) + Math.sin(p.animTime * 2.2) * 0.08;
   } else if (gameState.isInChariot) {
-    // Standing firm in chariot basket
     p.leftLeg.rotation.set(0, 0, -0.08);
     p.rightLeg.rotation.set(0, 0, 0.08);
-    refs.playerVisual.rotation.x = 0.04;
+    refs.playerVisual.rotation.x = blendVal(refs.playerVisual.rotation.x, 0.04, 12, dt);
     p.capePivot.rotation.x = (speed > 13 ? 0.65 : (speed > 1 ? 0.28 : 0.08)) + Math.sin(p.animTime * 2) * 0.05;
   } else if (gameState.isOnElephant) {
     p.leftLeg.rotation.set(-0.48, 0, -0.44);
     p.rightLeg.rotation.set(-0.48, 0, 0.44);
-    refs.playerVisual.rotation.x = speed > 8.2 ? 0.08 : 0.02;
+    refs.playerVisual.rotation.x = blendVal(refs.playerVisual.rotation.x, speed > 8.2 ? 0.08 : 0.02, 12, dt);
     p.capePivot.rotation.x = (speed > 8.2 ? 0.45 : 0.14) + Math.sin(p.animTime * 2) * 0.05;
   } else if (gameState.isOnCamel) {
     p.leftLeg.rotation.set(-0.56, 0, -0.36);
     p.rightLeg.rotation.set(-0.56, 0, 0.36);
-    refs.playerVisual.rotation.x = speed > 11.5 ? 0.1 : 0.02;
+    refs.playerVisual.rotation.x = blendVal(refs.playerVisual.rotation.x, speed > 11.5 ? 0.1 : 0.02, 12, dt);
     p.capePivot.rotation.x = (speed > 11.5 ? 0.52 : 0.18) + Math.sin(p.animTime * 2) * 0.06;
   } else if (gameState.isMounted) {
-    // Riding astride saddle pose
     p.leftLeg.rotation.set(-0.62, 0, -0.34);
     p.rightLeg.rotation.set(-0.62, 0, 0.34);
-    refs.playerVisual.rotation.x = gameState.isGalloping ? 0.16 : 0.04;
+    refs.playerVisual.rotation.x = blendVal(refs.playerVisual.rotation.x, gameState.isGalloping ? 0.16 : 0.04, 12, dt);
     p.capePivot.rotation.x = (gameState.isGalloping ? 0.68 : 0.22) + Math.sin(p.animTime * 2) * 0.06;
   } else if (!gameState.isGrounded) {
-    p.leftLeg.rotation.set(0.35, 0, 0);
-    p.rightLeg.rotation.set(-0.25, 0, 0);
-    p.capePivot.rotation.x = 0.45;
-    refs.playerVisual.rotation.x = 0;
+    // Dynamic airborne jump vs falling poses
+    p.animTime += dt * 4.5;
+    if (vy > 1.0) {
+      blendRot(p.leftLeg, -0.78, 0, 0, 14, dt);
+      blendRot(p.rightLeg, 0.42, 0, 0, 14, dt);
+      refs.playerVisual.rotation.x = blendVal(refs.playerVisual.rotation.x, -0.06, 12, dt);
+      p.capePivot.rotation.x = blendVal(p.capePivot.rotation.x, 0.34, 10, dt);
+    } else {
+      blendRot(p.leftLeg, 0.34, 0, -0.06, 12, dt);
+      blendRot(p.rightLeg, -0.32, 0, 0.06, 12, dt);
+      refs.playerVisual.rotation.x = blendVal(refs.playerVisual.rotation.x, 0.06, 12, dt);
+      p.capePivot.rotation.x = blendVal(p.capePivot.rotation.x, 0.72 + Math.sin(p.animTime * 2.5) * 0.1, 10, dt);
+    }
   } else if (speed > 0.2) {
     const rate = isSprinting ? 13.5 : 8.5;
     const amp = isSprinting ? 0.82 : 0.52;
@@ -2526,7 +2750,8 @@ export function animateCharacter(dt, speed, isSprinting) {
     p.leftLeg.rotation.set(swing, 0, 0);
     p.rightLeg.rotation.set(-swing, 0, 0);
     p.rollPivot.position.y = 0.9 + Math.abs(Math.sin(p.animTime)) * (isSprinting ? 0.065 : 0.032);
-    refs.playerVisual.rotation.x = isSprinting ? 0.14 : 0.05;
+    refs.playerVisual.rotation.x = blendVal(refs.playerVisual.rotation.x, isSprinting ? 0.14 : 0.05, 12, dt);
+    refs.playerVisual.rotation.z = blendVal(refs.playerVisual.rotation.z, Math.sin(p.animTime) * (isSprinting ? 0.038 : 0.02), 14, dt);
     p.capePivot.rotation.x = (isSprinting ? 0.55 : 0.25) + Math.sin(p.animTime * 2) * 0.08;
   } else {
     p.animTime += dt * 2.2;
@@ -2536,26 +2761,30 @@ export function animateCharacter(dt, speed, isSprinting) {
     p.leftLeg.rotation.z *= 1 - settle;
     p.rightLeg.rotation.z *= 1 - settle;
     p.rollPivot.position.y = 0.9 + Math.sin(p.animTime) * 0.016;
-    refs.playerVisual.rotation.x *= 1 - settle;
+    const targetLeanX = gameState.isBlocking ? 0.08 : 0;
+    refs.playerVisual.rotation.x = blendVal(refs.playerVisual.rotation.x, targetLeanX, 12, dt);
+    refs.playerVisual.rotation.z = blendVal(refs.playerVisual.rotation.z, 0, 12, dt);
     p.capePivot.rotation.x = 0.08 + Math.sin(p.animTime) * 0.03;
   }
 
   // Bow mode arm poses
   if (gameState.weapon === "bow") {
-    refs.playerVisual.rotation.y = 0;
+    refs.playerVisual.rotation.y = blendVal(refs.playerVisual.rotation.y, 0, 16, dt);
     if (gameState.isAiming) {
-      p.leftArm.rotation.set(-1.45 - camState.pitch * 0.45, 0.15, 0);
-      p.rightArm.rotation.set(-1.35 - camState.pitch * 0.45, -0.55, 0.25);
+      blendRot(p.leftArm, -1.45 - camState.pitch * 0.45, 0.15, 0, 22, dt);
+      blendRot(p.rightArm, -1.35 - camState.pitch * 0.45, -0.55, 0.25, 22, dt);
     } else if (!gameState.isGrounded) {
-      p.leftArm.rotation.set(-0.65, 0, 0);
-      p.rightArm.rotation.set(-0.65, 0, 0);
+      const airSpread = vy > 1.0 ? 0.14 : 0.28;
+      blendRot(p.leftArm, vy > 1.0 ? -0.9 : -0.55, 0, -airSpread, 14, dt);
+      blendRot(p.rightArm, vy > 1.0 ? -0.9 : -0.55, 0, airSpread, 14, dt);
     } else if (speed > 0.2) {
       const amp = isSprinting ? 0.82 : 0.52;
       p.leftArm.rotation.set(-Math.sin(p.animTime) * amp * 0.5, 0, 0);
       p.rightArm.rotation.set(Math.sin(p.animTime) * amp * 0.65, 0, 0);
     } else {
-      p.leftArm.rotation.set(-0.25, 0.1, 0);
-      p.rightArm.rotation.set(-0.15, 0, 0.05);
+      const sway = Math.sin(p.animTime) * 0.03;
+      blendRot(p.leftArm, -0.25 + sway, 0.1, 0, 12, dt);
+      blendRot(p.rightArm, -0.15 - sway, 0, 0.05, 12, dt);
     }
     return;
   }
@@ -2566,56 +2795,58 @@ export function animateCharacter(dt, speed, isSprinting) {
       const t = 1 - Math.max(0, gameState.attackTimer) / gameState.attackDuration;
       p.leftArm.rotation.set(-0.65, 0.45, 0);
       if (t < 0.25) {
-        const k = t / 0.25;
+        const k = easeInOutQuad(t / 0.25);
         p.rightArm.rotation.set(0.35 * k, 0, 0.1);
         p.spearGroup.rotation.x = Math.PI * (0.22 + 0.24 * k);
-        refs.playerVisual.rotation.y = -0.18 * k;
+        refs.playerVisual.rotation.y = -0.2 * k;
       } else if (t < 0.6) {
-        const k = (t - 0.25) / 0.35;
+        const k = easeOutCubic((t - 0.25) / 0.35);
         p.rightArm.rotation.set(0.35 - 1.85 * k, 0, 0);
         p.spearGroup.rotation.x = Math.PI * 0.48;
-        refs.playerVisual.rotation.y = -0.18 + 0.25 * k;
+        refs.playerVisual.rotation.y = -0.2 + 0.28 * k;
       } else {
-        const k = (t - 0.6) / 0.4;
+        const k = easeInOutQuad((t - 0.6) / 0.4);
         p.rightArm.rotation.set(-1.5 * (1 - k), 0, 0);
         p.spearGroup.rotation.x = Math.PI * (0.48 - 0.26 * k);
-        refs.playerVisual.rotation.y = 0.07 * (1 - k);
+        refs.playerVisual.rotation.y = 0.08 * (1 - k);
       }
     } else if (gameState.attackType === "sweep") {
       const t = 1 - Math.max(0, gameState.attackTimer) / gameState.attackDuration;
       p.leftArm.rotation.set(-0.8, 0.4, 0);
       p.spearGroup.rotation.x = Math.PI * 0.5;
       if (t < 0.3) {
-        const k = t / 0.3;
+        const k = easeInOutQuad(t / 0.3);
         p.rightArm.rotation.set(-1.25 * k, -1.0 * k, -0.5 * k);
-        refs.playerVisual.rotation.y = -0.6 * k;
+        refs.playerVisual.rotation.y = -0.62 * k;
       } else if (t < 0.7) {
-        const k = (t - 0.3) / 0.4;
+        const k = easeOutCubic((t - 0.3) / 0.4);
         p.rightArm.rotation.set(-1.25, -1.0 + 2.3 * k, -0.5 + 0.9 * k);
-        refs.playerVisual.rotation.y = -0.6 + 1.3 * k;
+        refs.playerVisual.rotation.y = -0.62 + 1.32 * k;
       } else {
-        const k = (t - 0.7) / 0.3;
+        const k = easeInOutQuad((t - 0.7) / 0.3);
         p.rightArm.rotation.set(-1.25 * (1 - k), 1.3 * (1 - k), 0.4 * (1 - k));
         refs.playerVisual.rotation.y = 0.7 * (1 - k);
       }
     } else if (gameState.isAiming) {
-      refs.playerVisual.rotation.y = 0;
-      p.leftArm.rotation.set(-0.6, 0.2, 0);
-      p.rightArm.rotation.set(-2.2 - camState.pitch * 0.4, 0, 0.12);
+      refs.playerVisual.rotation.y = blendVal(refs.playerVisual.rotation.y, 0, 16, dt);
+      blendRot(p.leftArm, -0.6, 0.2, 0, 18, dt);
+      blendRot(p.rightArm, -2.2 - camState.pitch * 0.4, 0, 0.12, 18, dt);
       p.spearGroup.rotation.x = Math.PI * 0.42;
     } else {
-      refs.playerVisual.rotation.y = 0;
+      refs.playerVisual.rotation.y = blendVal(refs.playerVisual.rotation.y, 0, 16, dt);
       p.spearGroup.rotation.x = Math.PI * 0.22;
       if (!gameState.isGrounded) {
-        p.leftArm.rotation.set(-0.65, 0, 0);
-        p.rightArm.rotation.set(-0.65, 0, 0);
+        const airSpread = vy > 1.0 ? 0.14 : 0.28;
+        blendRot(p.leftArm, vy > 1.0 ? -0.9 : -0.55, 0, -airSpread, 14, dt);
+        blendRot(p.rightArm, vy > 1.0 ? -0.9 : -0.55, 0, airSpread, 14, dt);
       } else if (speed > 0.2) {
         const amp = isSprinting ? 0.82 : 0.52;
         p.leftArm.rotation.set(-Math.sin(p.animTime) * amp * 0.65, 0, 0);
         p.rightArm.rotation.set(Math.sin(p.animTime) * amp * 0.45 - 0.25, 0, 0.1);
       } else {
-        p.leftArm.rotation.set(0, 0, 0);
-        p.rightArm.rotation.set(-0.28, 0, 0.12);
+        const sway = Math.sin(p.animTime) * 0.03;
+        blendRot(p.leftArm, sway, 0, 0, 12, dt);
+        blendRot(p.rightArm, -0.28 - sway, 0, 0.12, 12, dt);
       }
     }
     return;
@@ -2630,7 +2861,7 @@ export function animateCharacter(dt, speed, isSprinting) {
       p.rightArm.rotation.set(-1.2, 0, 1.25);
     } else if (gameState.attackType === "combo") {
       const t = 1 - Math.max(0, gameState.attackTimer) / gameState.attackDuration;
-      const swingCurve = Math.sin(t * Math.PI);
+      const swingCurve = Math.sin(easeOutCubic(t) * Math.PI);
       if (gameState.comboStep === 0) {
         p.rightArm.rotation.set(-1.35 * swingCurve, 1.1 * swingCurve, 0.35 * swingCurve);
         p.leftArm.rotation.set(-0.35, 0, -0.2);
@@ -2645,17 +2876,19 @@ export function animateCharacter(dt, speed, isSprinting) {
         refs.playerVisual.rotation.y = 0;
       }
     } else {
-      refs.playerVisual.rotation.y = 0;
+      refs.playerVisual.rotation.y = blendVal(refs.playerVisual.rotation.y, 0, 16, dt);
       if (!gameState.isGrounded) {
-        p.leftArm.rotation.set(-0.65, 0, -0.2);
-        p.rightArm.rotation.set(-0.65, 0, 0.2);
+        const airSpread = vy > 1.0 ? 0.18 : 0.32;
+        blendRot(p.leftArm, vy > 1.0 ? -0.9 : -0.55, 0, -airSpread, 14, dt);
+        blendRot(p.rightArm, vy > 1.0 ? -0.9 : -0.55, 0, airSpread, 14, dt);
       } else if (speed > 0.2) {
         const amp = isSprinting ? 0.82 : 0.52;
         p.leftArm.rotation.set(-Math.sin(p.animTime) * amp * 0.75, 0, -0.15);
         p.rightArm.rotation.set(Math.sin(p.animTime) * amp * 0.75, 0, 0.15);
       } else {
-        p.leftArm.rotation.set(-0.22, 0, -0.18);
-        p.rightArm.rotation.set(-0.22, 0, 0.18);
+        const sway = Math.sin(p.animTime) * 0.03;
+        blendRot(p.leftArm, -0.22 + sway, 0, -0.18, 12, dt);
+        blendRot(p.rightArm, -0.22 - sway, 0, 0.18, 12, dt);
       }
     }
     return;
@@ -2668,15 +2901,15 @@ export function animateCharacter(dt, speed, isSprinting) {
       const t = 1 - Math.max(0, gameState.attackTimer) / gameState.attackDuration;
       p.leftArm.rotation.set(-0.35, 0.2, 0);
       if (t < 0.28) {
-        const k = t / 0.28;
+        const k = easeInOutQuad(t / 0.28);
         p.rightArm.rotation.set(-1.35 * k, -0.75 * k, -0.45 * k);
-        refs.playerVisual.rotation.y = -0.32 * k;
+        refs.playerVisual.rotation.y = -0.34 * k;
       } else if (t < 0.65) {
-        const k = (t - 0.28) / 0.37;
+        const k = easeOutCubic((t - 0.28) / 0.37);
         p.rightArm.rotation.set(-1.35 + 2.05 * k, -0.75 + 1.65 * k, -0.45 + 0.8 * k);
-        refs.playerVisual.rotation.y = -0.32 + 0.68 * k;
+        refs.playerVisual.rotation.y = -0.34 + 0.7 * k;
       } else {
-        const k = (t - 0.65) / 0.35;
+        const k = easeInOutQuad((t - 0.65) / 0.35);
         p.rightArm.rotation.set(0.7 * (1 - k), 0.9 * (1 - k), 0.35 * (1 - k));
         refs.playerVisual.rotation.y = 0.36 * (1 - k);
       }
@@ -2684,30 +2917,32 @@ export function animateCharacter(dt, speed, isSprinting) {
       const t = 1 - Math.max(0, gameState.attackTimer) / gameState.attackDuration;
       p.leftArm.rotation.set(-0.55, 0.35, 0);
       if (t < 0.44) {
-        const k = t / 0.44;
+        const k = easeInOutQuad(t / 0.44);
         p.rightArm.rotation.set(-2.55 * k, -0.35 * k, -0.3 * k);
-        refs.playerVisual.rotation.y = -0.42 * k;
+        refs.playerVisual.rotation.y = -0.44 * k;
       } else if (t < 0.72) {
-        const k = (t - 0.44) / 0.28;
+        const k = easeOutCubic((t - 0.44) / 0.28);
         p.rightArm.rotation.set(-2.55 + 3.15 * k, -0.35 + 0.75 * k, -0.3 + 0.4 * k);
-        refs.playerVisual.rotation.y = -0.42 + 0.78 * k;
+        refs.playerVisual.rotation.y = -0.44 + 0.8 * k;
       } else {
-        const k = (t - 0.72) / 0.28;
+        const k = easeInOutQuad((t - 0.72) / 0.28);
         p.rightArm.rotation.set(0.6 * (1 - k), 0.4 * (1 - k), 0.1 * (1 - k));
         refs.playerVisual.rotation.y = 0.36 * (1 - k);
       }
     } else {
-      refs.playerVisual.rotation.y = 0;
+      refs.playerVisual.rotation.y = blendVal(refs.playerVisual.rotation.y, 0, 16, dt);
       if (!gameState.isGrounded) {
-        p.leftArm.rotation.set(-0.65, 0, 0);
-        p.rightArm.rotation.set(-0.65, 0, 0);
+        const airSpread = vy > 1.0 ? 0.14 : 0.28;
+        blendRot(p.leftArm, vy > 1.0 ? -0.9 : -0.55, 0, -airSpread, 14, dt);
+        blendRot(p.rightArm, vy > 1.0 ? -0.9 : -0.55, 0, airSpread, 14, dt);
       } else if (speed > 0.2) {
         const amp = isSprinting ? 0.82 : 0.52;
         p.leftArm.rotation.set(-Math.sin(p.animTime) * amp * 0.65, 0, 0);
         p.rightArm.rotation.set(Math.sin(p.animTime) * amp * 0.45 - 0.22, 0, 0.16);
       } else {
-        p.leftArm.rotation.set(-0.12, 0, -0.1);
-        p.rightArm.rotation.set(-0.26, 0, 0.14);
+        const sway = Math.sin(p.animTime) * 0.03;
+        blendRot(p.leftArm, -0.12 + sway, 0, -0.1, 12, dt);
+        blendRot(p.rightArm, -0.26 - sway, 0, 0.14, 12, dt);
       }
     }
     return;
@@ -2719,113 +2954,114 @@ export function animateCharacter(dt, speed, isSprinting) {
     if (gameState.attackType === "crush") {
       const t = 1 - Math.max(0, gameState.attackTimer) / gameState.attackDuration;
       if (t < 0.36) {
-        const k = t / 0.36;
+        const k = easeInOutQuad(t / 0.36);
         p.rightArm.rotation.set(-1.4 * k, -0.95 * k, -0.45 * k);
         p.leftArm.rotation.set(-1.15 * k, -0.25 * k, 0);
-        refs.playerVisual.rotation.y = -0.45 * k;
+        refs.playerVisual.rotation.y = -0.46 * k;
       } else if (t < 0.7) {
-        const k = (t - 0.36) / 0.34;
+        const k = easeOutCubic((t - 0.36) / 0.34);
         p.rightArm.rotation.set(-1.4 + 1.9 * k, -0.95 + 1.9 * k, -0.45 + 0.85 * k);
         p.leftArm.rotation.set(-1.15 + 1.25 * k, -0.25 + 1.15 * k, 0);
-        refs.playerVisual.rotation.y = -0.45 + 0.9 * k;
+        refs.playerVisual.rotation.y = -0.46 + 0.92 * k;
       } else {
-        const k = (t - 0.7) / 0.3;
+        const k = easeInOutQuad((t - 0.7) / 0.3);
         p.rightArm.rotation.set(0.5 * (1 - k), 0.95 * (1 - k), 0.4 * (1 - k));
         p.leftArm.rotation.set(0.1 * (1 - k), 0.9 * (1 - k), 0);
-        refs.playerVisual.rotation.y = 0.45 * (1 - k);
+        refs.playerVisual.rotation.y = 0.46 * (1 - k);
       }
     } else if (gameState.attackType === "seismic_slam") {
       const t = 1 - Math.max(0, gameState.attackTimer) / gameState.attackDuration;
       if (t < 0.52) {
-        const k = t / 0.52;
+        const k = easeInOutQuad(t / 0.52);
         p.rightArm.rotation.set(-2.75 * k, 0.25 * k, 0);
         p.leftArm.rotation.set(-2.55 * k, -0.25 * k, 0);
         refs.playerVisual.rotation.x = -0.14 * k;
       } else if (t < 0.76) {
-        const k = (t - 0.52) / 0.24;
+        const k = easeOutCubic((t - 0.52) / 0.24);
         p.rightArm.rotation.set(-2.75 + 3.45 * k, 0.25 * (1 - k), 0);
         p.leftArm.rotation.set(-2.55 + 3.15 * k, -0.25 * (1 - k), 0);
         refs.playerVisual.rotation.x = -0.14 + 0.36 * k;
       } else {
-        const k = (t - 0.76) / 0.24;
+        const k = easeInOutQuad((t - 0.76) / 0.24);
         p.rightArm.rotation.set(0.7 * (1 - k), 0, 0);
         p.leftArm.rotation.set(0.6 * (1 - k), 0, 0);
         refs.playerVisual.rotation.x = 0.22 * (1 - k);
       }
     } else {
-      refs.playerVisual.rotation.y = 0;
+      refs.playerVisual.rotation.y = blendVal(refs.playerVisual.rotation.y, 0, 16, dt);
       if (!gameState.isGrounded) {
-        p.leftArm.rotation.set(-0.65, 0, 0);
-        p.rightArm.rotation.set(-0.65, 0, 0);
+        const airSpread = vy > 1.0 ? 0.14 : 0.28;
+        blendRot(p.leftArm, vy > 1.0 ? -0.9 : -0.55, 0, -airSpread, 14, dt);
+        blendRot(p.rightArm, vy > 1.0 ? -0.9 : -0.55, 0, airSpread, 14, dt);
       } else if (speed > 0.2) {
         const amp = isSprinting ? 0.82 : 0.52;
         p.leftArm.rotation.set(-0.55 - Math.sin(p.animTime) * amp * 0.25, 0.35, 0);
         p.rightArm.rotation.set(-0.55 + Math.sin(p.animTime) * amp * 0.25, -0.35, 0);
       } else {
-        p.leftArm.rotation.set(-0.55, 0.42, 0.1);
-        p.rightArm.rotation.set(-0.55, -0.38, -0.1);
+        const sway = Math.sin(p.animTime) * 0.025;
+        blendRot(p.leftArm, -0.55 + sway, 0.42, 0.1, 12, dt);
+        blendRot(p.rightArm, -0.55 - sway, -0.38, -0.1, 12, dt);
       }
     }
     return;
   }
 
-  // Left Arm (Shield) pose
+  // Left Arm (Shield) pose with smooth guard transition
   if (gameState.isBlocking) {
-    p.leftArm.rotation.x = -1.32;
-    p.leftArm.rotation.y = 0.88;
-    p.leftArm.rotation.z = 0.25;
+    blendRot(p.leftArm, -1.32, 0.88, 0.25, 22, dt);
   } else if (!gameState.isGrounded) {
-    p.leftArm.rotation.set(-0.65, 0, 0);
+    blendRot(p.leftArm, vy > 1.0 ? -0.9 : -0.55, 0, vy > 1.0 ? -0.14 : -0.28, 14, dt);
   } else if (speed > 0.2) {
     const amp = isSprinting ? 0.82 : 0.52;
     p.leftArm.rotation.set(-Math.sin(p.animTime) * amp * 0.7, 0, 0);
   } else {
-    p.leftArm.rotation.set(0, 0, 0);
+    blendRot(p.leftArm, Math.sin(p.animTime) * 0.03, 0, 0, 12, dt);
   }
 
-  // Right Arm (Sword) pose
+  // Right Arm (Sword) pose with eased anticipation + strike
   if (gameState.attackType === "light") {
     const t = 1 - Math.max(0, gameState.attackTimer) / gameState.attackDuration;
     if (t < 0.25) {
-      const k = t / 0.25;
-      p.rightArm.rotation.set(-1.15 * k, -0.6 * k, -0.35 * k);
-      refs.playerVisual.rotation.y = -0.25 * k;
+      const k = easeInOutQuad(t / 0.25);
+      p.rightArm.rotation.set(-1.18 * k, -0.62 * k, -0.35 * k);
+      refs.playerVisual.rotation.y = -0.26 * k;
     } else if (t < 0.6) {
-      const k = (t - 0.25) / 0.35;
-      p.rightArm.rotation.set(-1.15 + 1.85 * k, -0.6 + 1.45 * k, -0.35 + 0.65 * k);
-      refs.playerVisual.rotation.y = -0.25 + 0.55 * k;
+      const k = easeOutCubic((t - 0.25) / 0.35);
+      p.rightArm.rotation.set(-1.18 + 1.88 * k, -0.62 + 1.48 * k, -0.35 + 0.65 * k);
+      refs.playerVisual.rotation.y = -0.26 + 0.58 * k;
     } else {
-      const k = (t - 0.6) / 0.4;
-      p.rightArm.rotation.set(0.7 * (1 - k), 0.85 * (1 - k), 0.3 * (1 - k));
-      refs.playerVisual.rotation.y = 0.3 * (1 - k);
+      const k = easeInOutQuad((t - 0.6) / 0.4);
+      p.rightArm.rotation.set(0.7 * (1 - k), 0.86 * (1 - k), 0.3 * (1 - k));
+      refs.playerVisual.rotation.y = 0.32 * (1 - k);
     }
     p.swordPivot.rotation.x = Math.PI * 0.46;
   } else if (gameState.attackType === "heavy") {
     const t = 1 - Math.max(0, gameState.attackTimer) / gameState.attackDuration;
     if (t < 0.42) {
-      const k = t / 0.42;
-      p.rightArm.rotation.set(-2.35 * k, -0.25 * k, -0.2 * k);
-      refs.playerVisual.rotation.y = -0.35 * k;
+      const k = easeInOutQuad(t / 0.42);
+      p.rightArm.rotation.set(-2.38 * k, -0.25 * k, -0.2 * k);
+      refs.playerVisual.rotation.y = -0.38 * k;
     } else if (t < 0.68) {
-      const k = (t - 0.42) / 0.26;
-      p.rightArm.rotation.set(-2.35 + 2.85 * k, -0.25 + 0.65 * k, -0.2 + 0.3 * k);
-      refs.playerVisual.rotation.y = -0.35 + 0.65 * k;
+      const k = easeOutCubic((t - 0.42) / 0.26);
+      p.rightArm.rotation.set(-2.38 + 2.88 * k, -0.25 + 0.65 * k, -0.2 + 0.3 * k);
+      refs.playerVisual.rotation.y = -0.38 + 0.68 * k;
     } else {
-      const k = (t - 0.68) / 0.32;
+      const k = easeInOutQuad((t - 0.68) / 0.32);
       p.rightArm.rotation.set(0.5 * (1 - k), 0.4 * (1 - k), 0.1 * (1 - k));
       refs.playerVisual.rotation.y = 0.3 * (1 - k);
     }
     p.swordPivot.rotation.x = Math.PI * 0.48;
   } else {
-    refs.playerVisual.rotation.y = 0;
+    refs.playerVisual.rotation.y = blendVal(refs.playerVisual.rotation.y, 0, 16, dt);
     p.swordPivot.rotation.x = Math.PI * 0.42;
     if (!gameState.isGrounded) {
-      p.rightArm.rotation.set(-0.65, 0, 0);
+      blendRot(p.rightArm, vy > 1.0 ? -0.9 : -0.55, 0, vy > 1.0 ? 0.14 : 0.28, 14, dt);
     } else if (speed > 0.2) {
       const amp = isSprinting ? 0.82 : 0.52;
       p.rightArm.rotation.set(Math.sin(p.animTime) * amp * 0.75, 0, 0);
     } else {
-      p.rightArm.rotation.set(-0.18, 0, 0.08);
+      const sway = Math.sin(p.animTime) * 0.03;
+      blendRot(p.rightArm, -0.18 - sway, 0, 0.08, 12, dt);
     }
   }
 }

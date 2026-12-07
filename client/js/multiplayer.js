@@ -8,7 +8,7 @@ import { authSession } from "./authClient.js";
 import { getBackendBaseUrl } from "./apiConfig.js";
 import { SoundFX } from "./audio.js";
 import { getTerrainHeight, updateDayNight, resolveEntityCollisions } from "./world.js";
-import { spawnImpactSparks, spawnSlashArc, showCombatToast, triggerCameraShake } from "./effects.js";
+import { spawnImpactSparks, spawnSlashArc, spawnParryBurst, spawnFloatingDamage, showCombatToast, triggerCameraShake, triggerHitStop, triggerDirectionalHit } from "./effects.js";
 import { buildHeroVisual, spawnArrowProjectile, triggerGameOver } from "./player.js";
 import {
   spawnFireballProjectile,
@@ -824,13 +824,22 @@ function attachSocketListeners(socket) {
 
       if (data.dodged) {
         showCombatToast("DODGED!", 0.9);
+        if (refs.playerGroup) {
+          spawnFloatingDamage(
+            new THREE.Vector3(refs.playerGroup.position.x, refs.playerGroup.position.y + 1.8, refs.playerGroup.position.z),
+            "DODGED!",
+            "dodge"
+          );
+        }
         return;
       }
       if (data.blocked) {
         SoundFX.block();
         if (refs.playerGroup) {
           const fwd = new THREE.Vector3(Math.sin(refs.playerGroup.rotation.y), 0, Math.cos(refs.playerGroup.rotation.y));
-          spawnImpactSparks(refs.playerGroup.position.clone().add(new THREE.Vector3(fwd.x * 0.65, 1.15, fwd.z * 0.65)), 0x6be8ff, 12);
+          const parryPos = refs.playerGroup.position.clone().add(new THREE.Vector3(fwd.x * 0.65, 1.15, fwd.z * 0.65));
+          spawnParryBurst(parryPos);
+          spawnFloatingDamage(parryPos.clone().add(new THREE.Vector3(0, 0.35, 0)), "BLOCKED!", "block");
           const prevY = refs.playerGroup.position.y;
           refs.playerGroup.position.x += (data.knockX || 0) * 0.55;
           refs.playerGroup.position.z += (data.knockZ || 0) * 0.55;
@@ -839,6 +848,7 @@ function attachSocketListeners(socket) {
           }
         }
         triggerCameraShake(0.14, 0.16);
+        triggerHitStop(0.036);
         showCombatToast("BLOCKED!", 0.9);
         return;
       }
@@ -861,10 +871,23 @@ function attachSocketListeners(socket) {
       SoundFX.hurt();
       triggerCameraShake(0.24, 0.22);
       if (refs.playerGroup) {
+        const attackerActor = data.attackerId && data.attackerId !== "pve" ? mpState.remoteActors.get(data.attackerId) : null;
+        const hitOrigin = attackerActor && attackerActor.hero && attackerActor.hero.group
+          ? attackerActor.hero.group.position
+          : {
+            x: refs.playerGroup.position.x - (data.knockX || 0) * 3,
+            z: refs.playerGroup.position.z - (data.knockZ || 0) * 3
+          };
+        triggerDirectionalHit(hitOrigin);
         spawnImpactSparks(
           new THREE.Vector3(refs.playerGroup.position.x, refs.playerGroup.position.y + 1.1, refs.playerGroup.position.z),
           0xff4242,
           12
+        );
+        spawnFloatingDamage(
+          new THREE.Vector3(refs.playerGroup.position.x, refs.playerGroup.position.y + 1.75, refs.playerGroup.position.z),
+          "-" + data.damage,
+          "player"
         );
         const prevY = refs.playerGroup.position.y;
         refs.playerGroup.position.x += (data.knockX || 0) * 0.85;
@@ -892,14 +915,35 @@ function attachSocketListeners(socket) {
         );
       }
       if (data.attackerId === mpState.selfId) {
+        const hitBasePos = target.hero && target.hero.group
+          ? target.hero.group.position
+          : (refs.playerGroup ? refs.playerGroup.position : null);
         if (data.dodged) {
           showCombatToast(target.username + " dodged!", 0.85);
+          if (hitBasePos) {
+            spawnFloatingDamage(new THREE.Vector3(hitBasePos.x, hitBasePos.y + 1.85, hitBasePos.z), "DODGED!", "dodge");
+          }
         } else if (data.blocked) {
           SoundFX.block();
           showCombatToast(target.username + " blocked!", 0.85);
+          if (hitBasePos) {
+            spawnParryBurst(new THREE.Vector3(hitBasePos.x, hitBasePos.y + 1.25, hitBasePos.z));
+            spawnFloatingDamage(new THREE.Vector3(hitBasePos.x, hitBasePos.y + 1.85, hitBasePos.z), "BLOCKED!", "block");
+          }
         } else {
+          const isHeavyPvp = data.damage >= 35 || Boolean(data.isHeadshot);
           SoundFX.hit(data.damage >= 35, Boolean(data.isHeadshot));
           showCombatToast((data.isHeadshot ? "HEADSHOT " : "HIT ") + target.username + " (-" + data.damage + ")", 1.0);
+          if (hitBasePos) {
+            spawnFloatingDamage(
+              new THREE.Vector3(hitBasePos.x, hitBasePos.y + (data.isHeadshot ? 2.1 : 1.8), hitBasePos.z),
+              (data.isHeadshot ? "HEADSHOT! -" : "-") + data.damage,
+              data.isHeadshot ? "headshot" : (isHeavyPvp ? "heavy" : "normal")
+            );
+          }
+          if (isHeavyPvp) {
+            triggerHitStop(data.isHeadshot ? 0.05 : 0.038);
+          }
         }
       }
     }

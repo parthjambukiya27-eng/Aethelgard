@@ -14,7 +14,7 @@ export const refs = {
   chariotGroup: null, chariotParts: null, chariotState: null,
   birdGroup: null, birdParts: null, birdState: null,
   fuelCrystals: [], collectables: [], villagers: [], enemies: [],
-  arrowsInFlight: [], dustParticles: [], sparkParticles: [], slashEffects: [], ambientMotes: [],
+  arrowsInFlight: [], dustParticles: [], sparkParticles: [], slashEffects: [], ambientMotes: [], floatingDamages: [],
   spellProjectiles: [], spellEffects: [], playerShieldMesh: null,
   sharedDustGeo: null, sharedSparkGeo: null, sharedMoteGeo: null,
   minimapTimer: 0, colliderStamp: 0,
@@ -37,11 +37,28 @@ export const refs = {
 };
 
 export const keys = {};
-export const inputState = { rightMouseDown: false };
+export const inputState = {
+  rightMouseDown: false,
+  padConnected: false,
+  padName: "",
+  padMoveX: 0,
+  padMoveY: 0,
+  padAimBlock: false,
+  padSprint: false,
+  padJumpHold: false,
+  padDescendHold: false
+};
 export const camState = {
   yaw: 0,
   pitch: 0.34,
   distance: CONFIG.cameraDefaultDist,
+  targetDistance: CONFIG.cameraDefaultDist,
+  currentDist: CONFIG.cameraDefaultDist,
+  smoothTarget: null,
+  manualOrbitTimer: 0,
+  lockedEnemyIndex: -1,
+  landingDip: 0,
+  _wasGrounded: true,
   isDragging: false,
   lastMouseX: 0,
   lastMouseY: 0,
@@ -116,6 +133,9 @@ export const gameState = {
   isBlocking: false,
 
   damageFlashTimer: 0,
+  hitStopTimer: 0,
+  hitDirTimer: 0,
+  hitDirSourcePos: null,
   toastTimer: 0,
   camShakeTimer: 0,
   camShakeStrength: 0,
@@ -157,8 +177,18 @@ export const gameState = {
   bossDefeated: false,
   cutsceneOpen: false,
   tutorialOpen: false,
+  onboarding: {
+    active: false,
+    completed: false,
+    step: 0,
+    doneKeys: {},
+    startX: 0,
+    startZ: 0,
+    startYaw: 0
+  },
   survivalModalOpen: false,
   fastTravelOpen: false,
+  settingsOpen: false,
   weaponWheelOpen: false,
   fpsText: "60 FPS",
   storyProgress: {
@@ -185,7 +215,30 @@ export const gameState = {
     core: 0
   },
   graphicsQuality: "medium", // "low" | "medium" | "high"
-  soundEnabled: true
+  soundEnabled: true,
+  settings: {
+    sfxVolume: 1.0,
+    musicVolume: 0.7,
+    mouseSensitivity: 1.0,
+    invertY: false,
+    fov: 60,
+    cameraShake: true,
+    showDamageNumbers: true,
+    showFpsCounter: true
+  }
+};
+
+export const DEFAULT_SETTINGS = {
+  quality: "medium",
+  sound: true,
+  sfxVolume: 1.0,
+  musicVolume: 0.7,
+  mouseSensitivity: 1.0,
+  invertY: false,
+  fov: 60,
+  cameraShake: true,
+  showDamageNumbers: true,
+  showFpsCounter: true
 };
 
 export function addCollectedMaterial(type, amount) {

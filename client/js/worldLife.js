@@ -3,10 +3,10 @@
 // ============================================================================
 import { CONFIG, MATERIAL_INFO, WEAPON_STATS, WEAPON_UPGRADE_RECIPES, GRAPHICS_PRESETS } from "./config.js";
 import { SPELL_CATALOG, SPELL_UPGRADE_RECIPES, VALID_WEAPON_IDS, VALID_SPELL_IDS, getSpellUpgradeMults, getCatalogEntry } from "./catalog.js";
-import { gameState, refs, addCollectedMaterial, STORY_CHAPTERS, QUEST_DEFINITIONS, refreshDynamicStoryChapters } from "./state.js";
-import { SoundFX } from "./audio.js";
+import { gameState, refs, addCollectedMaterial, STORY_CHAPTERS, QUEST_DEFINITIONS, refreshDynamicStoryChapters, DEFAULT_SETTINGS } from "./state.js";
+import { SoundFX, MusicEngine } from "./audio.js";
 import { getTerrainHeight, getRegionAt, updateDayNight, advanceTimeOfDay, updateWorldStreaming, updateSunShadow, addCylinderCollider } from "./world.js";
-import { spawnImpactSparks, showCombatToast } from "./effects.js";
+import { spawnImpactSparks, showCombatToast, clearFloatingDamages } from "./effects.js";
 import { setActiveWeapon, restartGame, getWeaponUpgradeMults, updateWeaponVisualGlow } from "./player.js";
 import { setActiveSpell } from "./magic.js";
 import { turnToward } from "./enemies.js";
@@ -23,7 +23,8 @@ import {
   toggleSurvivalModal,
   syncLocalCatalogOwnership,
   isWeaponUnlocked,
-  isSpellUnlocked
+  isSpellUnlocked,
+  startOnboardingTutorial
 } from "./modes.js";
 import { toggleFastTravelModal } from "./wildlife.js";
 
@@ -1651,9 +1652,12 @@ export function startNewMode(mode) {
   if (hudRefs.endingOverlay) hudRefs.endingOverlay.classList.add("hidden");
 
   if (targetMode === "story") {
-    playCutscene(1);
+    playCutscene(1, function () {
+      startOnboardingTutorial(false);
+    });
   } else {
     showCombatToast("Survival Mode: Gather, Craft [K], Eat [U], & Survive Stronger Night Foes!", 3.2);
+    startOnboardingTutorial(false);
   }
 }
 
@@ -1677,13 +1681,69 @@ export function openStartMenu() {
   if (hudRefs.startOverlay) hudRefs.startOverlay.classList.remove("hidden");
 }
 
+let _leaveConfirmTimerId = null;
+let _leaveConfirmActive = false;
+
+export function resetLeaveConfirmation() {
+  _leaveConfirmActive = false;
+  if (_leaveConfirmTimerId) {
+    clearTimeout(_leaveConfirmTimerId);
+    _leaveConfirmTimerId = null;
+  }
+  const btn = typeof document !== "undefined" ? document.getElementById("pause-title-btn") : null;
+  if (btn) btn.textContent = "Switch Mode / Start Menu";
+}
+
+export function handlePauseLeaveClick() {
+  const btn = typeof document !== "undefined" ? document.getElementById("pause-title-btn") : null;
+  if (!_leaveConfirmActive) {
+    _leaveConfirmActive = true;
+    if (btn) btn.textContent = "Confirm Return to Menu? (Click Again)";
+    if (_leaveConfirmTimerId) clearTimeout(_leaveConfirmTimerId);
+    _leaveConfirmTimerId = setTimeout(function () {
+      resetLeaveConfirmation();
+    }, 3200);
+    return false;
+  }
+  resetLeaveConfirmation();
+  openStartMenu();
+  return true;
+}
+
+export function renderPauseQuickStats() {
+  const el = typeof document !== "undefined" ? document.getElementById("pause-quick-stats") : null;
+  if (!el) return;
+  const pPos = refs.playerGroup ? refs.playerGroup.position : null;
+  const reg = pPos ? getRegionAt(pPos.x, pPos.z) : null;
+  const items = [
+    { label: "HEALTH", val: Math.ceil(gameState.health) + " / " + CONFIG.maxHealth },
+    { label: "GOLD", val: String(gameState.gold || 0) },
+    { label: "DEFEATED", val: String(gameState.enemiesDefeated || 0) },
+    { label: "REGION", val: reg ? reg.name : "Courtyard" }
+  ];
+  el.textContent = "";
+  for (let i = 0; i < items.length; i++) {
+    const pill = document.createElement("div");
+    pill.className = "pause-stat-pill";
+    const lbl = document.createElement("span");
+    lbl.textContent = items[i].label;
+    const val = document.createElement("strong");
+    val.textContent = items[i].val;
+    pill.appendChild(lbl);
+    pill.appendChild(val);
+    el.appendChild(pill);
+  }
+}
+
 export function togglePauseMenu(forcePause) {
   const shouldPause = typeof forcePause === "boolean" ? forcePause : gameState.screenMode !== "paused";
+  resetLeaveConfirmation();
   if (shouldPause) {
     closeDialogue();
     toggleInventoryModal(false);
     toggleSurvivalModal(false);
     toggleFastTravelModal(false);
+    toggleSettingsModal(false);
     releasePointerLockForUI();
     gameState.screenMode = "paused";
     if (hudRefs.pauseStorySummary) {
@@ -1701,8 +1761,10 @@ export function togglePauseMenu(forcePause) {
       hudRefs.pauseCampBtn.classList.toggle("hidden", gameState.gameMode !== "survival");
     }
     updateSaveButtonsAvailability();
+    renderPauseQuickStats();
     if (hudRefs.pauseOverlay) hudRefs.pauseOverlay.classList.remove("hidden");
   } else {
+    toggleSettingsModal(false);
     gameState.screenMode = "playing";
     if (hudRefs.pauseOverlay) hudRefs.pauseOverlay.classList.add("hidden");
   }
@@ -1815,7 +1877,7 @@ export function setupPhase10Menus() {
     });
   }
   if (hudRefs.pauseTitleBtn) {
-    hudRefs.pauseTitleBtn.addEventListener("click", openStartMenu);
+    hudRefs.pauseTitleBtn.addEventListener("click", handlePauseLeaveClick);
   }
   if (hudRefs.endingExploreBtn) {
     hudRefs.endingExploreBtn.addEventListener("click", function () {
@@ -1867,14 +1929,129 @@ export function applyGraphicsSettings(qualityName, skipSave) {
   }
 
   if (!skipSave) {
-    try {
-      localStorage.setItem("aethelgard_graphics_v1", JSON.stringify({
-        quality: q,
-        sound: gameState.soundEnabled
-      }));
-    } catch (_) {}
+    saveUserPrefs();
     showCombatToast("Graphics set to " + q.toUpperCase(), 1.2);
   }
+}
+
+function clampSetting(val, min, max, fallback) {
+  const num = Number(val);
+  if (!Number.isFinite(num)) return fallback;
+  return Math.max(min, Math.min(max, num));
+}
+
+function ensureSettingsObj() {
+  if (!gameState.settings) {
+    gameState.settings = {
+      sfxVolume: DEFAULT_SETTINGS.sfxVolume,
+      musicVolume: DEFAULT_SETTINGS.musicVolume,
+      mouseSensitivity: DEFAULT_SETTINGS.mouseSensitivity,
+      invertY: DEFAULT_SETTINGS.invertY,
+      fov: DEFAULT_SETTINGS.fov,
+      cameraShake: DEFAULT_SETTINGS.cameraShake,
+      showDamageNumbers: DEFAULT_SETTINGS.showDamageNumbers,
+      showFpsCounter: DEFAULT_SETTINGS.showFpsCounter
+    };
+  }
+  return gameState.settings;
+}
+
+export function saveUserPrefs() {
+  const s = ensureSettingsObj();
+  try {
+    localStorage.setItem("aethelgard_graphics_v1", JSON.stringify({
+      quality: gameState.graphicsQuality,
+      sound: gameState.soundEnabled,
+      sfxVolume: s.sfxVolume,
+      musicVolume: s.musicVolume,
+      mouseSensitivity: s.mouseSensitivity,
+      invertY: s.invertY,
+      fov: s.fov,
+      cameraShake: s.cameraShake,
+      showDamageNumbers: s.showDamageNumbers,
+      showFpsCounter: s.showFpsCounter
+    }));
+  } catch (_) {}
+}
+
+export function applyLiveSettingsEffects() {
+  const s = ensureSettingsObj();
+  const fpsEl = typeof document !== "undefined" ? document.getElementById("fps-counter") : null;
+  if (fpsEl) fpsEl.classList.toggle("hidden", s.showFpsCounter === false);
+  if (s.showDamageNumbers === false) clearFloatingDamages();
+  if (s.cameraShake === false) {
+    gameState.camShakeTimer = 0;
+    gameState.camShakeStrength = 0;
+  }
+  updateSoundButtonsUI();
+  MusicEngine.syncVolume();
+}
+
+export function syncSettingsModalUI() {
+  if (typeof document === "undefined") return;
+  const s = ensureSettingsObj();
+  const fovSlider = document.getElementById("set-fov-slider");
+  const fovVal = document.getElementById("set-fov-val");
+  if (fovSlider) fovSlider.value = String(Math.round(s.fov));
+  if (fovVal) fovVal.textContent = Math.round(s.fov) + "°";
+
+  const showFpsEl = document.getElementById("set-show-fps");
+  if (showFpsEl) showFpsEl.checked = s.showFpsCounter !== false;
+
+  const soundEl = document.getElementById("set-sound-enabled");
+  if (soundEl) soundEl.checked = Boolean(gameState.soundEnabled);
+
+  const sfxSlider = document.getElementById("set-sfx-vol");
+  const sfxVal = document.getElementById("set-sfx-vol-val");
+  const sfxPct = Math.round(s.sfxVolume * 100);
+  if (sfxSlider) sfxSlider.value = String(sfxPct);
+  if (sfxVal) sfxVal.textContent = sfxPct + "%";
+
+  const musicSlider = document.getElementById("set-music-vol");
+  const musicVal = document.getElementById("set-music-vol-val");
+  const musicPct = Math.round(s.musicVolume * 100);
+  if (musicSlider) musicSlider.value = String(musicPct);
+  if (musicVal) musicVal.textContent = musicPct + "%";
+
+  const sensSlider = document.getElementById("set-sens-slider");
+  const sensVal = document.getElementById("set-sens-val");
+  if (sensSlider) sensSlider.value = s.mouseSensitivity.toFixed(1);
+  if (sensVal) sensVal.textContent = s.mouseSensitivity.toFixed(1) + "x";
+
+  const invertEl = document.getElementById("set-invert-y");
+  if (invertEl) invertEl.checked = Boolean(s.invertY);
+
+  const shakeEl = document.getElementById("set-cam-shake");
+  if (shakeEl) shakeEl.checked = s.cameraShake !== false;
+
+  const dmgEl = document.getElementById("set-dmg-nums");
+  if (dmgEl) dmgEl.checked = s.showDamageNumbers !== false;
+}
+
+export function toggleSettingsModal(forceOpen) {
+  const overlay = typeof document !== "undefined" ? document.getElementById("settings-overlay") : null;
+  const next = typeof forceOpen === "boolean" ? forceOpen : !gameState.settingsOpen;
+  gameState.settingsOpen = next;
+  if (overlay) overlay.classList.toggle("hidden", !next);
+  if (next) syncSettingsModalUI();
+}
+
+export function resetSettingsToDefaults() {
+  const s = ensureSettingsObj();
+  gameState.soundEnabled = DEFAULT_SETTINGS.sound;
+  s.sfxVolume = DEFAULT_SETTINGS.sfxVolume;
+  s.musicVolume = DEFAULT_SETTINGS.musicVolume;
+  s.mouseSensitivity = DEFAULT_SETTINGS.mouseSensitivity;
+  s.invertY = DEFAULT_SETTINGS.invertY;
+  s.fov = DEFAULT_SETTINGS.fov;
+  s.cameraShake = DEFAULT_SETTINGS.cameraShake;
+  s.showDamageNumbers = DEFAULT_SETTINGS.showDamageNumbers;
+  s.showFpsCounter = DEFAULT_SETTINGS.showFpsCounter;
+  applyGraphicsSettings(DEFAULT_SETTINGS.quality, true);
+  applyLiveSettingsEffects();
+  syncSettingsModalUI();
+  saveUserPrefs();
+  showCombatToast("Settings reset to defaults", 1.2);
 }
 
 export function updateSoundButtonsUI() {
@@ -1892,18 +2069,18 @@ export function toggleSoundEnabled() {
   gameState.soundEnabled = !gameState.soundEnabled;
   if (gameState.soundEnabled) SoundFX.uiClick();
   updateSoundButtonsUI();
-  try {
-    localStorage.setItem("aethelgard_graphics_v1", JSON.stringify({
-      quality: gameState.graphicsQuality,
-      sound: gameState.soundEnabled
-    }));
-  } catch (_) {}
+  syncSettingsModalUI();
+  saveUserPrefs();
 }
 
 export function loadGraphicsAndAudioPrefs() {
+  const s = ensureSettingsObj();
   try {
     const raw = localStorage.getItem("aethelgard_graphics_v1");
-    if (!raw) return;
+    if (!raw) {
+      applyLiveSettingsEffects();
+      return;
+    }
     const prefs = JSON.parse(raw);
     if (prefs && GRAPHICS_PRESETS[prefs.quality]) {
       gameState.graphicsQuality = prefs.quality;
@@ -1911,7 +2088,32 @@ export function loadGraphicsAndAudioPrefs() {
     if (prefs && typeof prefs.sound === "boolean") {
       gameState.soundEnabled = prefs.sound;
     }
+    if (prefs && typeof prefs.sfxVolume !== "undefined") {
+      s.sfxVolume = clampSetting(prefs.sfxVolume, 0, 1, DEFAULT_SETTINGS.sfxVolume);
+    }
+    if (prefs && typeof prefs.musicVolume !== "undefined") {
+      s.musicVolume = clampSetting(prefs.musicVolume, 0, 1, DEFAULT_SETTINGS.musicVolume);
+    }
+    if (prefs && typeof prefs.mouseSensitivity !== "undefined") {
+      s.mouseSensitivity = clampSetting(prefs.mouseSensitivity, 0.3, 2.5, DEFAULT_SETTINGS.mouseSensitivity);
+    }
+    if (prefs && typeof prefs.invertY === "boolean") {
+      s.invertY = prefs.invertY;
+    }
+    if (prefs && typeof prefs.fov !== "undefined") {
+      s.fov = Math.round(clampSetting(prefs.fov, 50, 85, DEFAULT_SETTINGS.fov));
+    }
+    if (prefs && typeof prefs.cameraShake === "boolean") {
+      s.cameraShake = prefs.cameraShake;
+    }
+    if (prefs && typeof prefs.showDamageNumbers === "boolean") {
+      s.showDamageNumbers = prefs.showDamageNumbers;
+    }
+    if (prefs && typeof prefs.showFpsCounter === "boolean") {
+      s.showFpsCounter = prefs.showFpsCounter;
+    }
   } catch (_) {}
+  applyLiveSettingsEffects();
 }
 
 export function setupPhase11Settings() {
@@ -1928,6 +2130,95 @@ export function setupPhase11Settings() {
   [s1, s2].forEach(function (btn) {
     if (btn) btn.addEventListener("click", toggleSoundEnabled);
   });
-  updateSoundButtonsUI();
+
+  const startSetBtn = document.getElementById("start-settings-btn");
+  const pauseSetBtn = document.getElementById("pause-settings-btn");
+  [startSetBtn, pauseSetBtn].forEach(function (btn) {
+    if (btn) {
+      btn.addEventListener("click", function () {
+        SoundFX.unlock();
+        SoundFX.uiClick();
+        toggleSettingsModal(true);
+      });
+    }
+  });
+
+  const settingsOverlay = document.getElementById("settings-overlay");
+  if (settingsOverlay) {
+    settingsOverlay.addEventListener("click", function (e) {
+      if (e.target === settingsOverlay) toggleSettingsModal(false);
+    });
+  }
+  const closeBtn = document.getElementById("settings-close-btn");
+  const doneBtn = document.getElementById("settings-done-btn");
+  [closeBtn, doneBtn].forEach(function (btn) {
+    if (btn) {
+      btn.addEventListener("click", function () {
+        SoundFX.uiClick();
+        toggleSettingsModal(false);
+      });
+    }
+  });
+  const resetBtn = document.getElementById("settings-reset-btn");
+  if (resetBtn) {
+    resetBtn.addEventListener("click", function () {
+      SoundFX.uiClick();
+      resetSettingsToDefaults();
+    });
+  }
+  const replayTutBtn = document.getElementById("settings-replay-tut-btn");
+  if (replayTutBtn) {
+    replayTutBtn.addEventListener("click", function () {
+      SoundFX.uiClick();
+      toggleSettingsModal(false);
+      if (gameState.screenMode === "paused") togglePauseMenu(false);
+      else if (gameState.screenMode === "start") startNewMode(gameState.gameMode || "story");
+      startOnboardingTutorial(true);
+    });
+  }
+
+  const s = ensureSettingsObj();
+  const bindSetting = function (id, evt, handler) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener(evt, function () {
+      handler(el);
+      applyLiveSettingsEffects();
+      syncSettingsModalUI();
+      saveUserPrefs();
+    });
+  };
+
+  bindSetting("set-sound-enabled", "change", function (el) {
+    gameState.soundEnabled = Boolean(el.checked);
+    if (gameState.soundEnabled) SoundFX.uiClick();
+  });
+  bindSetting("set-sfx-vol", "input", function (el) {
+    s.sfxVolume = clampSetting(Number(el.value) / 100, 0, 1, DEFAULT_SETTINGS.sfxVolume);
+  });
+  bindSetting("set-music-vol", "input", function (el) {
+    s.musicVolume = clampSetting(Number(el.value) / 100, 0, 1, DEFAULT_SETTINGS.musicVolume);
+  });
+  bindSetting("set-sens-slider", "input", function (el) {
+    s.mouseSensitivity = clampSetting(el.value, 0.3, 2.5, DEFAULT_SETTINGS.mouseSensitivity);
+  });
+  bindSetting("set-invert-y", "change", function (el) {
+    s.invertY = Boolean(el.checked);
+  });
+  bindSetting("set-fov-slider", "input", function (el) {
+    s.fov = Math.round(clampSetting(el.value, 50, 85, DEFAULT_SETTINGS.fov));
+  });
+  bindSetting("set-show-fps", "change", function (el) {
+    s.showFpsCounter = Boolean(el.checked);
+  });
+  bindSetting("set-cam-shake", "change", function (el) {
+    s.cameraShake = Boolean(el.checked);
+  });
+  bindSetting("set-dmg-nums", "change", function (el) {
+    s.showDamageNumbers = Boolean(el.checked);
+  });
+
+  applyLiveSettingsEffects();
+  syncSettingsModalUI();
 }
 

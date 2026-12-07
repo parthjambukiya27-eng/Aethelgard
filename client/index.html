@@ -139,6 +139,7 @@
         <button id="toggle-controls-btn" type="button" title="Toggle Controls (H)">Hide [H]</button>
       </div>
     </div>
+    <div id="gamepad-status-badge" class="gamepad-badge hidden">Controller Ready</div>
     <ul id="controls-list">
       <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or Arrows — Walk</li>
       <li>Hold <kbd>Shift</kbd> — Run (uses Stamina)</li>
@@ -203,6 +204,10 @@
        5. COMBAT & ENEMY HUD OVERLAYS (PHASE 2)
        ======================================================================= -->
   <div id="damage-flash"></div>
+  <div id="damage-direction-indicator" class="hidden">
+    <div class="damage-dir-arc"></div>
+  </div>
+  <div id="floating-damage-layer"></div>
 
   <div id="bow-reticle" class="hidden">
     <div class="reticle-dot"></div>
@@ -341,10 +346,24 @@
        ======================================================================= -->
   <div id="boss-hud" class="hidden">
     <div class="boss-title" id="boss-name-label">MALAKOR, IRON SOVEREIGN</div>
+    <div class="boss-phase-badge" id="boss-phase-badge">PHASE I — IRON GUARD</div>
     <div class="boss-bar-track">
       <div id="boss-health-fill" style="width: 100%;"></div>
+      <span class="boss-tick" style="left: 30%;"></span>
+      <span class="boss-tick" style="left: 65%;"></span>
     </div>
     <div class="boss-hp-text" id="boss-hp-text">480 / 480</div>
+  </div>
+
+  <!-- INTERACTIVE BASICS ONBOARDING BANNER (POLISH PASS) -->
+  <div id="onboarding-tutorial" class="hidden">
+    <div class="onb-header">
+      <span id="onb-step-badge">TRAINING 1 / 5</span>
+      <div id="onb-progress-dots" class="onb-dots"></div>
+      <button id="onb-skip-btn" type="button" class="onb-skip-btn">Skip</button>
+    </div>
+    <div id="onb-title" class="onb-title">Move &amp; Sprint</div>
+    <div id="onb-desc" class="onb-desc">Hold [W][A][S][D] to move across the Courtyard (hold [Shift] to sprint).</div>
   </div>
 
   <div id="start-overlay">
@@ -382,11 +401,13 @@
             <div class="mp-lobby-title">MULTIPLAYER ROOM (UP TO 4 PLAYERS)</div>
             <div id="mp-auth-required" class="mp-auth-note">Log in (/login) required to Host or Join a room.</div>
             <div id="mp-lobby-controls" class="mp-lobby-controls hidden">
-              <div class="mp-lobby-row">
+              <div class="mp-lobby-host-row">
                 <button id="mp-host-private-btn" type="button" class="dlg-btn primary">Host Private (Friends)</button>
                 <button id="mp-host-btn" type="button" class="dlg-btn">Host Code Room</button>
+              </div>
+              <div class="mp-lobby-join-row">
                 <input id="mp-join-code" type="text" maxlength="8" placeholder="ROOM CODE" />
-                <button id="mp-join-btn" type="button" class="dlg-btn">Join</button>
+                <button id="mp-join-btn" type="button" class="dlg-btn">Join Room</button>
               </div>
             </div>
             <div id="mp-lobby-status" class="mp-lobby-status"></div>
@@ -396,6 +417,7 @@
 
       <div class="menu-actions compact-actions">
         <button id="start-controls-btn" type="button" class="dlg-btn">Toggle Controls [H]</button>
+        <button id="start-settings-btn" type="button" class="dlg-btn">Settings</button>
       </div>
       <div class="gfx-bar">
         <span class="gfx-label">GRAPHICS:</span>
@@ -488,25 +510,29 @@
   </div>
 
   <div id="pause-overlay" class="hidden">
-    <div class="menu-card">
+    <div class="menu-card pause-menu-card">
       <h2>GAME PAUSED</h2>
       <p id="pause-story-summary" class="menu-subtitle"></p>
-      <div class="menu-actions">
-        <button id="pause-resume-btn" type="button" class="dlg-btn primary">Resume Adventure [B]</button>
+      <div id="pause-quick-stats" class="pause-quick-stats"></div>
+      <div class="menu-actions pause-actions-grid">
+        <button id="pause-resume-btn" type="button" class="dlg-btn primary span-2">Resume Adventure [B]</button>
         <button id="pause-journal-btn" type="button" class="dlg-btn">Journal &amp; Upgrades [I]</button>
         <button id="pause-camp-btn" type="button" class="dlg-btn hidden">Craft &amp; Build Camp [K]</button>
         <button id="pause-ft-btn" type="button" class="dlg-btn">Fast Travel [N]</button>
+        <button id="pause-settings-btn" type="button" class="dlg-btn">Settings</button>
         <button id="pause-save-btn" type="button" class="dlg-btn">Save Game [P]</button>
         <button id="pause-load-btn" type="button" class="dlg-btn">Load Saved Game [L]</button>
-        <button id="pause-title-btn" type="button" class="dlg-btn danger">Switch Mode / Start Menu</button>
+        <button id="pause-title-btn" type="button" class="dlg-btn danger span-2">Switch Mode / Start Menu</button>
       </div>
       <div id="pause-mp-section" class="mp-pause-section hidden">
         <div id="pause-mp-room-badge" class="mp-pause-status"></div>
-        <div class="mp-lobby-row">
+        <div class="mp-lobby-host-row">
           <button id="pause-mp-host-private-btn" type="button" class="dlg-btn primary">Host Private (Friends)</button>
           <button id="pause-mp-host-btn" type="button" class="dlg-btn">Host Code Room</button>
+        </div>
+        <div class="mp-lobby-join-row">
           <input id="pause-mp-join-code" type="text" maxlength="8" placeholder="ROOM CODE" />
-          <button id="pause-mp-join-btn" type="button" class="dlg-btn">Join</button>
+          <button id="pause-mp-join-btn" type="button" class="dlg-btn">Join Room</button>
           <button id="pause-mp-leave-btn" type="button" class="dlg-btn danger hidden">Leave Room</button>
         </div>
       </div>
@@ -518,6 +544,82 @@
         <button type="button" id="pause-sound-btn" class="gfx-btn active">Sound: ON</button>
       </div>
       <div id="pause-account-bar" class="account-bar"></div>
+    </div>
+  </div>
+
+  <!-- SETTINGS MODAL (GRAPHICS, AUDIO, CAMERA & COMBAT FEEDBACK) -->
+  <div id="settings-overlay" class="hidden">
+    <div class="inv-card settings-card">
+      <div class="inv-header">
+        <div>
+          <h2>SETTINGS</h2>
+          <span class="settings-subtitle">Changes apply immediately and save locally</span>
+        </div>
+        <button id="settings-close-btn" type="button" class="dlg-btn">Close [Esc]</button>
+      </div>
+      <div class="settings-grid">
+        <div class="inv-section">
+          <h3>GRAPHICS &amp; DISPLAY</h3>
+          <div class="settings-row">
+            <span class="settings-label">Quality Preset</span>
+            <div class="settings-btn-group">
+              <button type="button" class="gfx-btn" data-gfx="low">Low</button>
+              <button type="button" class="gfx-btn active" data-gfx="medium">Medium</button>
+              <button type="button" class="gfx-btn" data-gfx="high">High</button>
+            </div>
+          </div>
+          <label class="settings-row" for="set-fov-slider">
+            <span class="settings-label">Field of View: <strong id="set-fov-val">60°</strong></span>
+            <input id="set-fov-slider" type="range" min="50" max="85" step="1" value="60" />
+          </label>
+          <label class="settings-row checkbox-row" for="set-show-fps">
+            <span class="settings-label">Show FPS &amp; Chunk Counter</span>
+            <input id="set-show-fps" type="checkbox" checked />
+          </label>
+        </div>
+        <div class="inv-section">
+          <h3>AUDIO</h3>
+          <label class="settings-row checkbox-row" for="set-sound-enabled">
+            <span class="settings-label">Sound Enabled</span>
+            <input id="set-sound-enabled" type="checkbox" checked />
+          </label>
+          <label class="settings-row" for="set-sfx-vol">
+            <span class="settings-label">SFX Volume: <strong id="set-sfx-vol-val">100%</strong></span>
+            <input id="set-sfx-vol" type="range" min="0" max="100" step="5" value="100" />
+          </label>
+          <label class="settings-row" for="set-music-vol">
+            <span class="settings-label">Music Volume: <strong id="set-music-vol-val">70%</strong></span>
+            <input id="set-music-vol" type="range" min="0" max="100" step="5" value="70" />
+          </label>
+        </div>
+        <div class="inv-section">
+          <h3>CAMERA &amp; CONTROLS</h3>
+          <label class="settings-row" for="set-sens-slider">
+            <span class="settings-label">Mouse Sensitivity: <strong id="set-sens-val">1.0x</strong></span>
+            <input id="set-sens-slider" type="range" min="0.3" max="2.5" step="0.1" value="1.0" />
+          </label>
+          <label class="settings-row checkbox-row" for="set-invert-y">
+            <span class="settings-label">Invert Camera Y-Axis</span>
+            <input id="set-invert-y" type="checkbox" />
+          </label>
+        </div>
+        <div class="inv-section">
+          <h3>COMBAT FEEDBACK</h3>
+          <label class="settings-row checkbox-row" for="set-cam-shake">
+            <span class="settings-label">Camera Screen Shake</span>
+            <input id="set-cam-shake" type="checkbox" checked />
+          </label>
+          <label class="settings-row checkbox-row" for="set-dmg-nums">
+            <span class="settings-label">Floating Damage Numbers</span>
+            <input id="set-dmg-nums" type="checkbox" checked />
+          </label>
+        </div>
+      </div>
+      <div class="inv-footer">
+        <button id="settings-replay-tut-btn" type="button" class="dlg-btn">Replay Tutorial</button>
+        <button id="settings-reset-btn" type="button" class="dlg-btn">Reset Defaults</button>
+        <button id="settings-done-btn" type="button" class="dlg-btn primary">Done</button>
+      </div>
     </div>
   </div>
 

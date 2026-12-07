@@ -295,6 +295,49 @@
   - Added server-synced **Shared Party Quests** (`Borderland Defense`, `Fellowship Stockpile`, `Champions of the Wilds`) advancing together on party enemy kills & material pickups and granting shared gold/heal/mana/ration rewards.
   - Added proximity-checked **Revive Teammate (`[R]` / `party:revive`)** restoring downed allies in-place at `50 HP` / `35 Mana` with `1.5s` spawn grace, plus a **60-second Disconnect Reconnect Window** (`disconnectedPlayers`) preserving position, HP, cloak color, and invite access on drop.
 
+### Polish Pass — #1 Hit Feedback
+- **Micro Hit-Stop (`client/js/effects.js`, `client/js/main.js`, `client/js/enemies.js`, `client/js/player.js`, `client/js/multiplayer.js`)**: Added `35–52ms` `hitStopTimer` freeze frames on heavy strikes, headshots, enemy defeats, boss slams, and shield blocks while keeping multiplayer networking, camera shake, floating numbers, and particle bursts fluid.
+- **3D-Projected Floating Damage & Combat Callouts (`client/index.html`, `client/style.css`, `client/js/effects.js`)**: Added `#floating-damage-layer` rendering scale-popped, color-coded floating numbers (`normal`, `heavy`, `headshot`, `player`, `block`, `dodge`) across solo PvE, arrows/spells, and multiplayer PvP.
+- **Directional Damage Vignette & Parry Shockwaves (`client/index.html`, `client/style.css`, `client/js/effects.js`, `client/js/ui.js`)**: Added `#damage-direction-indicator` rotating relative to camera yaw toward incoming threats (`triggerDirectionalHit`) and `spawnParryBurst` adding a fast cyan shock ring + sparks on shield blocks.
+
+### Polish Pass — #2 Settings
+- **Dedicated Settings Modal (`client/index.html`, `client/style.css`, `client/js/worldLife.js`, `client/js/state.js`)**: Added `#settings-overlay` accessible from Start (`#start-settings-btn`), Pause (`#pause-settings-btn`), and dismissed with `Esc`, featuring Graphics presets (`Low`/`Medium`/`High`), **FOV** slider (`50°–85°`), **Show FPS Counter**, **Sound Enabled**, **SFX Volume** (`0–100%`), **Music Volume** (`0–100%`), **Mouse Sensitivity** (`0.3×–2.5×`), **Invert Y-Axis**, **Camera Screen Shake**, **Floating Damage Numbers**, and **Reset Defaults**.
+- **Live Gameplay & Persistence Integration (`client/js/audio.js`, `client/js/ui.js`, `client/js/player.js`, `client/js/effects.js`, `client/js/main.js`)**: Validated, clamped, and persisted preferences in `localStorage` (`aethelgard_graphics_v1`), scaling Web Audio gain dynamically, applying sensitivity/invert-Y/FOV live to camera orbit & projection, and gating screen shake, floating damage numbers, and the FPS counter.
+
+### Polish Pass — #3 Camera
+- **Spring-Damper Follow, Scroll Zoom & Landing Dip (`client/js/state.js`, `client/js/player.js`, `client/js/ui.js`)**: Smoothed camera pivot tracking (`camState.smoothTarget`, with automatic snap reset on teleports/fast travel > `10m`), interpolated mouse-wheel zoom (`camState.targetDistance`), and added a subtle physical landing dip when touching down from jumps.
+- **Box + Cylinder Collision & Asymmetric Recovery (`client/js/player.js`)**: Upgraded `resolveCameraColliderDist` to 16 ray steps handling terrain, `box` walls, and `cylinder` pillars/trees with fast pull-in (`26/s`) and smooth ease-out (`8/s`).
+- **Combat Target Lock-On & Mount Auto-Follow (`client/js/player.js`, `client/js/ui.js`, `client/style.css`)**: Added `toggleTargetLockOn` on **Middle-Click** (or `Q` with melee/spear weapons), framing locked enemies smoothly with a golden `.enemy-hud-item.locked` indicator, plus gentle mount/vehicle rear-framing that yields immediately to manual mouse movement.
+
+### Polish Pass — #4 Music
+- **Adaptive Procedural Music Engine (`client/js/audio.js`, `client/js/main.js`, `client/js/worldLife.js`)**: Added Web Audio `MusicEngine` and `resolveMusicTheme()` sharing `SoundFX`'s unlocked `AudioContext` through a smooth low-pass filter and gain bus (`musicVolume * 0.22`, auto-ducked to `45%` on Start/Pause menus).
+- **8 Dynamic Musical Themes**: Crossfades seamlessly between `menu`, `explore` (D Dorian lute/harp), `desert` (Hijaz + light frame drum), `snow` (crystalline shimmer), `night` (nocturnal pentatonic), `combat` (116 BPM war motif + drums), `boss` (132 BPM double-drum clash near Malakor), and `victory` (F Lydian resolution), controlled live by the `Music Volume` and `Sound Enabled` settings.
+
+### Polish Pass — #5 Animations
+- **Hero Rig, Airborne & Guard Blending (`client/js/player.js`)**: Exposed `headGroup` on `buildHeroVisual` parts for camera-pitch head tracking and idle breathing; added distinct rising vs. falling jump/cape poses, subtle sprint stride roll (`visual.rotation.z`), smooth `blendRot`/`blendVal` stance transitions (eliminating instant 1-frame snaps on shield block, bow aim, and attack recovery).
+- **Eased Attack Arcs & Enemy Stride Damping (`client/js/player.js`, `client/js/enemies.js`)**: Applied `easeInOutQuad` anticipation and `easeOutCubic` strike curves across Sword, Spear, Dual Swords, Axe, and War Hammer combos; upgraded enemy `PATROL`/`CHASE`/`DEAD` with frame-rate-independent damping, chase hunch, torso stride sway, and eased collapse.
+
+### Polish Pass — #6 Enemy AI
+- **Squad Alerts, Separation & Role Tactics (`client/js/enemies.js`)**: Added `alertNearbyAllies()` (`14m` radius pack wake-up on aggro or damage), soft enemy-to-enemy separation (`computeEnemySteerDir` within `2.4m`), tactical attack spacing (Guardians circle-strafe rather than simultaneous-frame stacking), **Shadow Stalker** diagonal flanking + lunge bursts (`1.75×`), **Obsidian Brute** cleave step-ins with slower windup tracking so dodges punish misses, and obstacle wall-sidestepping (`_sideStepTimer`).
+- **Predictive Archer Lead & Lateral Strafe (`client/js/enemies.js`)**: Added `predictLeadTarget()` estimating player XZ velocity to lead ballistic arrows (`<= 0.85s` lead) plus lateral strafing during `ATTACK_RECOVER` (`0.58×` move speed).
+
+### Polish Pass — #7 Boss Fights
+- **3-Phase Sovereign Progression (`client/js/enemies.js`)**: Added `getBossPhase()` (`Phase I: Iron Guard` `>65% HP`, `Phase II: Molten Fury` `<=65% HP`, `Phase III: Sovereign's Wrath` `<=30% HP`) with phase-transition shockwave bursts, scaled movement/windup cadence (`1.12×` / `1.22×`), and uninterrupted heavy windups.
+- **Boss Signature Moves & Punish Openings (`client/js/enemies.js`)**: Added **Sovereign Charging Smash** (amber `0.62s` telegraph -> `15.5 m/s` lunge dash), expanded **Volcanic Ground Slam** (`6.4m` radius in Phase 3), and **3-Bolt Fan Barrage** (`±0.22 rad` spread in Phase 3), followed by `1.12s` recovery openings for dodgers.
+- **Phase-Reactive Boss HUD (`client/index.html`, `client/style.css`, `client/js/ui.js`)**: Added `#boss-phase-badge`, glowing `30%`/`65%` phase threshold markers on `.boss-bar-track`, and dynamic `.phase-2`/`.phase-3` ember border accents.
+
+### Polish Pass — #8 Menus
+- **Pause Layout & Live Quick Stats (`client/index.html`, `client/style.css`, `client/js/worldLife.js`)**: Upgraded `#pause-overlay` with a 2-column `.pause-actions-grid`, live `#pause-quick-stats` pills (Health, Gold, Defeated, Region via `renderPauseQuickStats()`), and a two-click non-blocking leave confirmation guard (`handlePauseLeaveClick()`).
+- **Responsive Scrolling, Entrance Animation & Keyboard Nav (`client/style.css`, `client/js/ui.js`)**: Added `menuCardEnter` animations, `92vh` max-height scroll protection, hover elevation on mode cards, `:focus-visible` outlines, and `ArrowUp`/`ArrowDown` menu button cycling on Start and Pause screens.
+
+### Polish Pass — #9 Tutorial
+- **5-Step Interactive Basics Tutorial (`client/js/modes.js`, `client/js/state.js`, `client/index.html`, `client/style.css`)**: Added a non-blocking `#onboarding-tutorial` banner guiding new players through `Move & Sprint`, `Camera & Lock-On`, `Sword Combat`, `Block & Dodge Roll`, and `Quests & Journal`, with progress dots, smart out-of-order step tracking, `+25 Gold` completion bonus, and a `Skip` button (`aethelgard_onboarded_v1`).
+- **Live Gameplay Triggers & Replay (`client/js/main.js`, `client/js/player.js`, `client/js/ui.js`, `client/js/worldLife.js`)**: Automatically launches after Chapter 1 opening cutscene (or Survival start) for new players, hides cleanly while modals are open, and adds **Replay Tutorial** inside `#settings-overlay`.
+
+### Polish Pass — #10 Controller Support
+- **Web Gamepad API Module (`client/js/gamepad.js`, `client/js/state.js`, `client/js/main.js`)**: Added `initGamepad()`, `pollGamepad()`, `applyStickDeadzone()` (`0.16` quadratic deadzone), and `registerGamepadHooks()` supporting standard dual-stick movement, camera orbit (honoring sensitivity & Invert Y), edge-triggered combat (`RB`/`RT` attacks, `LT` block/aim/spear release, `A` jump/climb, `B` roll/descend, `X` interact/mount, `Y` spell, `LB` weapon cycle, `D-Pad` spells/journal/whistle, `L3` sprint toggle, `R3` lock-on, `Start` pause), and Start/Pause menu navigation.
+- **Mount Analog Steering, Rumble & Status Badge (`client/js/player.js`, `client/js/mounts.js`, `client/js/effects.js`, `client/index.html`, `client/style.css`)**: Merged controller analog sticks into foot movement, Horse, Camel, Elephant, Chariot, and Bird flight steering; wired `pulseControllerHaptics()` rumble into `triggerHitStop()`, and added `#gamepad-status-badge` inside `#controls-panel`.
+
 ## How to Run
 1. Install dependencies once: `npm install`
 2. Add your MongoDB Atlas connection string (`MONGODB_URI`) in `.env`
