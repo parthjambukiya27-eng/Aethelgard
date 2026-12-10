@@ -24,22 +24,22 @@ export const EXTENDED_DUNGEON_DEFS = [
     type: "flooded_temple",
     name: "Sunken Flooded Temple",
     rank: "C",
-    gatePos: { x: 158, z: 4 },
+    gatePos: { x: 228, z: 154 },
     timed: false,
     timeLimitSec: 0,
     description:
-      "Rank C drowned ziggurat overlooking Silverflow Riverbank west of Riverford. Swim pools, ride the Ferry Skiff across the canal, turn 3 Floodgate Valves [T] to drain the sanctum, and defeat Thalassor, Tide-Crown Automaton."
+      "Rank C drowned ziggurat in the southern marsh between Riverford and Sun Temple. Swim pools, ride the Ferry Skiff across the canal, turn 3 Floodgate Valves [T] to drain the sanctum, and defeat Thalassor, Tide-Crown Automaton."
   },
   {
     id: "fire_forge_b",
     type: "fire_forge",
     name: "Caldera Fire Forge",
     rank: "B",
-    gatePos: { x: 168, z: 134 },
+    gatePos: { x: 298, z: 248 },
     timed: false,
     timeLimitSec: 0,
     description:
-      "Rank B molten kiln hidden in the deep Scorched Desert dunes beyond the Grand Pyramid. Ride Moving Crucible Platforms above scorching lava against Cinder-Kettle Automatons and Ignis-Vael, Brass Kiln-Warden."
+      "Rank B molten kiln in the far southeast Scorched Dunes beyond Grand Sun Temple. Ride Moving Crucible Platforms above scorching lava against Cinder-Kettle Automatons and Ignis-Vael, Brass Kiln-Warden."
   },
   {
     id: "ice_fortress_b",
@@ -57,55 +57,55 @@ export const EXTENDED_DUNGEON_DEFS = [
     type: "sky_ruins",
     name: "Sunspire Sky Ruins",
     rank: "A",
-    gatePos: { x: 298, z: -228 },
+    gatePos: { x: 375, z: -295 },
     timed: false,
     timeLimitSec: 0,
     description:
-      "Rank A drifting archipelago off the Skywatch Temple cliffside. Leap across Floating Sky Platforms while battling hovering Aether-Plume Seraphons and Solarius, Sky-Archon."
+      "Rank A drifting archipelago off the far eastern cliff past Skywatch Temple. Leap across Floating Sky Platforms while battling hovering Aether-Plume Seraphons and Solarius, Sky-Archon."
   },
   {
     id: "mirror_maze_a",
     type: "mirror_maze",
     name: "Refracted Mirror Maze",
     rank: "A",
-    gatePos: { x: -222, z: -258 },
+    gatePos: { x: -342, z: -268 },
     timed: false,
     timeLimitSec: 0,
     description:
-      "Rank A silver-glass labyrinth on the Moonlight Temple ridge. Spot the Golden Prism clue to avoid looping Fake Mirror Rooms, enter the Hidden Exit, and face Refracted Arbiter Nyxar."
+      "Rank A silver-glass labyrinth on the far northwest ridge past Moonlight Temple. Spot the Golden Prism clue to avoid looping Fake Mirror Rooms, enter the Hidden Exit, and face Refracted Arbiter Nyxar."
   },
   {
     id: "shadow_realm_a",
     type: "shadow_realm",
     name: "Umbral Shadow Realm",
     rank: "A",
-    gatePos: { x: -238, z: 256 },
+    gatePos: { x: -368, z: 285 },
     timed: false,
     timeLimitSec: 0,
     description:
-      "Rank A pitch-dark void beyond Shadow Hollow Canyon. Light 3 Solar Braziers [T] to shatter Vesper-Mirage's Shadow Shroud while fighting copycat Umbral Husk-Bearers."
+      "Rank A pitch-dark void in the outer southwest beyond Highwatch & Shadow Hollow. Light 3 Solar Braziers [T] to shatter Vesper-Mirage's Shadow Shroud while fighting copycat Umbral Husk-Bearers."
   },
   {
     id: "boss_tower_s",
     type: "boss_tower",
     name: "Sovereign Boss Tower",
     rank: "S",
-    gatePos: { x: 0, z: -218 },
+    gatePos: { x: 0, z: -520 },
     timed: false,
     timeLimitSec: 0,
     description:
-      "Rank S ascending citadel looming north behind the Fortified City Keep. Conquer each floor to ascend higher; every 5th floor (5, 10, 15...) pits you against Voryn, the Astral Bell-Ringer."
+      "Rank S ascending citadel standing at the far northern edge beyond the Fortified City. Conquer each floor to ascend higher; every 5th floor (5, 10, 15...) pits you against Voryn, the Astral Bell-Ringer."
   },
   {
     id: "endless_trial_s",
     type: "endless_trial",
     name: "Aethelgard Endless Trial",
     rank: "S",
-    gatePos: { x: 0, z: 152 },
+    gatePos: { x: 0, z: 510 },
     timed: false,
     timeLimitSec: 0,
     description:
-      "Rank S survival arena on the Southern Trial Grounds. Battle endless escalating waves of Rift monsters and periodic bosses to set high scores on the Endless Trial Leaderboard."
+      "Rank S survival arena deep on the far Southern Frontier Plains. Battle endless escalating waves of Rift monsters and periodic bosses to set high scores on the Endless Trial Leaderboard."
   }
 ];
 

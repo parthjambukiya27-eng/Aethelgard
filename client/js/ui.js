@@ -5,15 +5,15 @@ import { CONFIG, MATERIAL_INFO, WORLD_REGIONS, WORLD_ROADS, WEAPON_STATS, COMPAS
 import { gameState, keys, inputState, camState, refs, STORY_CHAPTERS, QUEST_DEFINITIONS } from "./state.js";
 import { SoundFX } from "./audio.js";
 import { showCombatToast } from "./effects.js";
-import { getTerrainHeight, getRegionWeights, getRegionAt, getRiverInfo, advanceTimeOfDay, smoothstep, isNightTime } from "./world.js";
+import { getTerrainHeight, getRegionWeights, getRegionAt, getRiverInfo, advanceTimeOfDay, smoothstep, isNightTime, getWeatherLabel, isBadWeather } from "./world.js";
 import { setActiveWeapon, tryJump, tryDodgeRoll, handlePrimaryAttack, handleSecondaryAttack, tryAttack, tryThrowSpear, isModalOpen, restartGame, getWeaponStatsSummary, toggleTargetLockOn } from "./player.js";
 import { setActiveSpell, cycleActiveSpell, tryCastSpell, tryCastHiddenSpell, getSpellStatsSummary } from "./magic.js";
 import { whistleForHorse, tryMountOrDismount, getChariotDriverPosition } from "./mounts.js";
-import { getNearestVillager, tryTalkToNearestVillager, closeDialogue, handleDialoguePrimaryOrClose, toggleInventoryModal, toggleCollectionBook, saveGameToCloud, loadGameFromCloud, togglePauseMenu, toggleSettingsModal } from "./worldLife.js";
+import { getNearestVillager, tryTalkToNearestVillager, closeDialogue, handleDialoguePrimaryOrClose, toggleInventoryModal, toggleCollectionBook, toggleDungeonLogModal, saveGameToCloud, loadGameFromCloud, togglePauseMenu, toggleSettingsModal } from "./worldLife.js";
 import { isWeaponUnlocked, isSpellUnlocked, advanceCutscene, closeCutscene, advanceItemTutorial, closeItemTutorial, toggleSurvivalModal, eatSurvivalRation, completeOnboardingStep } from "./modes.js";
-import { VALID_WEAPON_IDS, VALID_SPELL_IDS, WEAPON_CATALOG, SPELL_CATALOG } from "./catalog.js";
+import { VALID_WEAPON_IDS, VALID_SPELL_IDS, WEAPON_CATALOG, SPELL_CATALOG, VEHICLE_CATALOG } from "./catalog.js";
 import { toggleFastTravelModal } from "./wildlife.js";
-import { handleDungeonInteract, closeDungeonGateModal, closeDungeonClearModal, closeLeaderboardModal } from "./dungeons.js";
+import { handleDungeonInteract, closeDungeonGateModal, closeDungeonClearModal, closeLeaderboardModal, ensureDungeonLog, DUNGEON_RANKS } from "./dungeons.js";
 import { summonOrRecallEchoWarband, setAllyCommandMode, getAllyCommandLabel, getPlayerLevel, getMaxActiveAllies, getOathXpForNextRank, ensureOathState } from "./oath.js";
 import { handleSecretsInteract, ensureDiscoveryState } from "./secrets.js";
 import { HIDDEN_WEAPONS, HIDDEN_SPELLS, VALID_HIDDEN_WEAPON_IDS, VALID_HIDDEN_SPELL_IDS } from "./hiddenRelics.js";
@@ -67,6 +67,7 @@ export const hudRefs = {
   compassTrack: document.getElementById("compass-track"),
   regionBadge: document.getElementById("region-badge"),
   timeBadge: document.getElementById("time-badge"),
+  weatherBadge: document.getElementById("weather-badge"),
   qtCount: document.getElementById("qt-count"),
   qtBody: document.getElementById("qt-body"),
   talkPrompt: document.getElementById("talk-prompt"),
@@ -215,8 +216,10 @@ export function updateCompass() {
   const px = refs.playerGroup.position.x;
   const pz = refs.playerGroup.position.z;
   const heading = Math.atan2(-Math.sin(camState.yaw), -Math.cos(camState.yaw));
-  const halfW = 160;
-  const pxPerRad = 175;
+  const stripEl = hudRefs.compassTrack.parentElement;
+  const stripW = (stripEl && stripEl.clientWidth) ? stripEl.clientWidth : 256;
+  const halfW = stripW * 0.5;
+  const pxPerRad = 155;
 
   for (let i = 0; i < refs.compassPips.length; i++) {
     const item = refs.compassPips[i];
@@ -224,13 +227,17 @@ export function updateCompass() {
     let skip = false;
 
     if (item.kind === "region") {
-      const dx = item.region.x - px;
-      const dz = item.region.z - pz;
-      const dist = Math.hypot(dx, dz);
-      if (dist < 14) {
+      if (gameState.inDungeon) {
         skip = true;
       } else {
-        targetAngle = Math.atan2(dx, -dz);
+        const dx = item.region.x - px;
+        const dz = item.region.z - pz;
+        const dist = Math.hypot(dx, dz);
+        if (dist < 14) {
+          skip = true;
+        } else {
+          targetAngle = Math.atan2(dx, -dz);
+        }
       }
     }
 
@@ -241,7 +248,7 @@ export function updateCompass() {
 
     const rel = wrapAnglePI(targetAngle - heading);
     const xPos = halfW + rel * pxPerRad;
-    if (xPos < 10 || xPos > 310) {
+    if (xPos < 8 || xPos > stripW - 8) {
       item.el.style.display = "none";
     } else {
       item.el.style.display = "block";
@@ -250,7 +257,9 @@ export function updateCompass() {
   }
 
   if (hudRefs.regionBadge) {
-    hudRefs.regionBadge.textContent = getRegionAt(px, pz);
+    hudRefs.regionBadge.textContent = (gameState.inDungeon && refs.activeDungeon && refs.activeDungeon.def)
+      ? refs.activeDungeon.def.name
+      : getRegionAt(px, pz);
   }
 }
 
@@ -377,8 +386,9 @@ export function updateMinimap() {
   const px = refs.playerGroup.position.x;
   const pz = refs.playerGroup.position.z;
   const worldSpan = CONFIG.worldHalfSize * 2;
-  const isWorld = gameState.minimapWorldMode;
-  const scale = isWorld ? (radius * 1.92) / worldSpan : radius / 120;
+  const isDungeon = Boolean(gameState.inDungeon && refs.activeDungeon);
+  const isWorld = !isDungeon && gameState.minimapWorldMode;
+  const scale = isDungeon ? (radius / 55) : (isWorld ? (radius * 1.92) / worldSpan : radius / 120);
 
   function worldToMap(wx, wz) {
     if (isWorld) {
@@ -393,142 +403,194 @@ export function updateMinimap() {
   ctx.arc(cx, cy, radius, 0, Math.PI * 2);
   ctx.clip();
 
-  ctx.fillStyle = "#1d2219";
+  ctx.fillStyle = isDungeon ? "#12161f" : "#1d2219";
   ctx.fillRect(0, 0, w, h);
 
-  if (refs.minimapBgCanvas) {
-    const topLeft = worldToMap(-CONFIG.worldHalfSize, -CONFIG.worldHalfSize);
-    const drawSpan = worldSpan * scale;
-    ctx.drawImage(refs.minimapBgCanvas, topLeft.x, topLeft.y, drawSpan, drawSpan);
-  }
-
-  // Playable valley border ring
-  const centerPt = worldToMap(0, 0);
-  ctx.strokeStyle = "rgba(255, 220, 145, 0.35)";
-  ctx.lineWidth = 1.2;
-  ctx.beginPath();
-  ctx.arc(centerPt.x, centerPt.y, CONFIG.playableRadius * scale, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // Region labels
-  ctx.font = "bold 8px Segoe UI, sans-serif";
-  ctx.textAlign = "center";
-  WORLD_REGIONS.forEach(function (reg) {
-    const pt = worldToMap(reg.x, reg.z);
-    if (Math.hypot(pt.x - cx, pt.y - cy) <= radius + 12) {
-      ctx.fillStyle = reg.color;
-      ctx.fillRect(pt.x - 2, pt.y - 2, 4, 4);
-      ctx.fillStyle = "rgba(15, 13, 10, 0.8)";
-      ctx.fillText(reg.short, pt.x + 1, pt.y - 4);
-      ctx.fillStyle = reg.color;
-      ctx.fillText(reg.short, pt.x, pt.y - 5);
+  if (!isDungeon) {
+    if (refs.minimapBgCanvas) {
+      const topLeft = worldToMap(-CONFIG.worldHalfSize, -CONFIG.worldHalfSize);
+      const drawSpan = worldSpan * scale;
+      ctx.drawImage(refs.minimapBgCanvas, topLeft.x, topLeft.y, drawSpan, drawSpan);
     }
-  });
 
-  // Active Fuel Crystals & Collectable Materials
-  for (let i = 0; i < refs.fuelCrystals.length; i++) {
-    const fc = refs.fuelCrystals[i];
-    if (!fc.active) continue;
-    const pt = worldToMap(fc.group.position.x, fc.group.position.z);
-    if (Math.hypot(pt.x - cx, pt.y - cy) > radius) continue;
-    ctx.fillStyle = "#6ef7ff";
-    ctx.fillRect(pt.x - 1.5, pt.y - 1.5, 3, 3);
-  }
-
-  for (let i = 0; i < refs.collectables.length; i++) {
-    const colItem = refs.collectables[i];
-    if (!colItem.active) continue;
-    const pt = worldToMap(colItem.group.position.x, colItem.group.position.z);
-    if (Math.hypot(pt.x - cx, pt.y - cy) > radius) continue;
-    ctx.fillStyle = MATERIAL_INFO[colItem.type].color;
-    ctx.fillRect(pt.x - 1.2, pt.y - 1.2, 2.4, 2.4);
-  }
-
-  // Fast Travel Waystone markers
-  if (refs.waystones) {
-    for (let i = 0; i < refs.waystones.length; i++) {
-      const ws = refs.waystones[i];
-      const pt = worldToMap(ws.x, ws.z);
-      if (Math.hypot(pt.x - cx, pt.y - cy) > radius) continue;
-      ctx.fillStyle = "#62f4ff";
-      ctx.save();
-      ctx.translate(pt.x, pt.y);
-      ctx.rotate(Math.PI / 4);
-      ctx.fillRect(-2.4, -2.4, 4.8, 4.8);
-      ctx.restore();
-    }
-  }
-
-  // Friendly Villagers
-  for (let i = 0; i < refs.villagers.length; i++) {
-    const v = refs.villagers[i];
-    const pt = worldToMap(v.group.position.x, v.group.position.z);
-    if (Math.hypot(pt.x - cx, pt.y - cy) > radius) continue;
-    ctx.fillStyle = "#7dff9b";
+    // Playable valley border ring
+    const centerPt = worldToMap(0, 0);
+    ctx.strokeStyle = "rgba(255, 220, 145, 0.35)";
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
-    ctx.arc(pt.x, pt.y, 2.8, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Mount markers (Horse, Chariot, Wooden Bird)
-  function drawMountDot(grp, color) {
-    if (!grp) return;
-    const pt = worldToMap(grp.position.x, grp.position.z);
-    if (Math.hypot(pt.x - cx, pt.y - cy) > radius) return;
-    ctx.fillStyle = color;
-    ctx.beginPath();
-    ctx.arc(pt.x, pt.y, 3.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.strokeStyle = "#111";
-    ctx.lineWidth = 1;
+    ctx.arc(centerPt.x, centerPt.y, CONFIG.playableRadius * scale, 0, Math.PI * 2);
     ctx.stroke();
-  }
-  drawMountDot(refs.horseGroup, "#f2c14e");
-  drawMountDot(refs.camelGroup, "#e6b868");
-  drawMountDot(refs.elephantGroup, "#8ca0b8");
-  drawMountDot(refs.chariotGroup, "#e88a38");
-  drawMountDot(refs.birdGroup, "#5ad9ff");
 
-  // Survival camp structures on minimap
-  if (gameState.gameMode === "survival" && gameState.survival && gameState.survival.campStructures) {
-    for (let i = 0; i < gameState.survival.campStructures.length; i++) {
-      const cs = gameState.survival.campStructures[i];
-      const pt = worldToMap(cs.x, cs.z);
+    // Region labels
+    ctx.font = "bold 8px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    WORLD_REGIONS.forEach(function (reg) {
+      const pt = worldToMap(reg.x, reg.z);
+      if (Math.hypot(pt.x - cx, pt.y - cy) <= radius + 12) {
+        ctx.fillStyle = reg.color;
+        ctx.fillRect(pt.x - 2, pt.y - 2, 4, 4);
+        ctx.fillStyle = "rgba(15, 13, 10, 0.8)";
+        ctx.fillText(reg.short, pt.x + 1, pt.y - 4);
+        ctx.fillStyle = reg.color;
+        ctx.fillText(reg.short, pt.x, pt.y - 5);
+      }
+    });
+
+    // Active Fuel Crystals & Collectable Materials
+    for (let i = 0; i < refs.fuelCrystals.length; i++) {
+      const fc = refs.fuelCrystals[i];
+      if (!fc.active) continue;
+      const pt = worldToMap(fc.group.position.x, fc.group.position.z);
       if (Math.hypot(pt.x - cx, pt.y - cy) > radius) continue;
-      ctx.fillStyle = cs.kind === "campfire" ? "#ff9233" : "#9af7a6";
-      ctx.fillRect(pt.x - 2.5, pt.y - 2.5, 5, 5);
+      ctx.fillStyle = "#6ef7ff";
+      ctx.fillRect(pt.x - 1.5, pt.y - 1.5, 3, 3);
+    }
+
+    for (let i = 0; i < refs.collectables.length; i++) {
+      const colItem = refs.collectables[i];
+      if (!colItem.active) continue;
+      const pt = worldToMap(colItem.group.position.x, colItem.group.position.z);
+      if (Math.hypot(pt.x - cx, pt.y - cy) > radius) continue;
+      ctx.fillStyle = MATERIAL_INFO[colItem.type].color;
+      ctx.fillRect(pt.x - 1.2, pt.y - 1.2, 2.4, 2.4);
+    }
+
+    // Fast Travel Waystone markers
+    if (refs.waystones) {
+      for (let i = 0; i < refs.waystones.length; i++) {
+        const ws = refs.waystones[i];
+        const pt = worldToMap(ws.x, ws.z);
+        if (Math.hypot(pt.x - cx, pt.y - cy) > radius) continue;
+        ctx.fillStyle = "#62f4ff";
+        ctx.save();
+        ctx.translate(pt.x, pt.y);
+        ctx.rotate(Math.PI / 4);
+        ctx.fillRect(-2.4, -2.4, 4.8, 4.8);
+        ctx.restore();
+      }
+    }
+
+    // Friendly Villagers
+    for (let i = 0; i < refs.villagers.length; i++) {
+      const v = refs.villagers[i];
+      const pt = worldToMap(v.group.position.x, v.group.position.z);
+      if (Math.hypot(pt.x - cx, pt.y - cy) > radius) continue;
+      ctx.fillStyle = "#7dff9b";
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Mount markers (Horse, Chariot, Wooden Bird)
+    function drawMountDot(grp, color) {
+      if (!grp) return;
+      const pt = worldToMap(grp.position.x, grp.position.z);
+      if (Math.hypot(pt.x - cx, pt.y - cy) > radius) return;
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(pt.x, pt.y, 3.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#111";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    }
+    drawMountDot(refs.horseGroup, "#f2c14e");
+    drawMountDot(refs.camelGroup, "#e6b868");
+    drawMountDot(refs.elephantGroup, "#8ca0b8");
+    drawMountDot(refs.chariotGroup, "#e88a38");
+    drawMountDot(refs.birdGroup, "#5ad9ff");
+
+    // Survival camp structures on minimap
+    if (gameState.gameMode === "survival" && gameState.survival && gameState.survival.campStructures) {
+      for (let i = 0; i < gameState.survival.campStructures.length; i++) {
+        const cs = gameState.survival.campStructures[i];
+        const pt = worldToMap(cs.x, cs.z);
+        if (Math.hypot(pt.x - cx, pt.y - cy) > radius) continue;
+        ctx.fillStyle = cs.kind === "campfire" ? "#ff9233" : "#9af7a6";
+        ctx.fillRect(pt.x - 2.5, pt.y - 2.5, 5, 5);
+      }
+    }
+  } else {
+    // Dungeon minimap: subtle grid, save crystal, and exit portal
+    ctx.strokeStyle = "rgba(120, 210, 195, 0.14)";
+    ctx.lineWidth = 1;
+    const stepPx = 16 * scale;
+    if (stepPx >= 6) {
+      for (let gx = (cx % stepPx) - radius; gx <= cx + radius; gx += stepPx) {
+        ctx.beginPath(); ctx.moveTo(gx, cy - radius); ctx.lineTo(gx, cy + radius); ctx.stroke();
+      }
+      for (let gy = (cy % stepPx) - radius; gy <= cy + radius; gy += stepPx) {
+        ctx.beginPath(); ctx.moveTo(cx - radius, gy); ctx.lineTo(cx + radius, gy); ctx.stroke();
+      }
+    }
+    if (refs.activeDungeon.savePos) {
+      const sp = worldToMap(refs.activeDungeon.savePos.x, refs.activeDungeon.savePos.z);
+      if (Math.hypot(sp.x - cx, sp.y - cy) <= radius) {
+        ctx.fillStyle = "#5ef7ea";
+        ctx.fillRect(sp.x - 2.8, sp.y - 2.8, 5.6, 5.6);
+      }
+    }
+    if (refs.activeDungeon.exitPos) {
+      const ep = worldToMap(refs.activeDungeon.exitPos.x, refs.activeDungeon.exitPos.z);
+      if (Math.hypot(ep.x - cx, ep.y - cy) <= radius) {
+        ctx.fillStyle = "#88ffaa";
+        ctx.beginPath();
+        ctx.arc(ep.x, ep.y, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   }
 
-  // Dungeon gates on minimap
+  // Dungeon gates & rank letters (E..S) on minimap
+  const dLog = ensureDungeonLog();
+  function drawMinimapGateBadge(ptX, ptY, fillHex, rankChar, isCleared, sz) {
+    ctx.fillStyle = fillHex;
+    ctx.strokeStyle = isCleared ? "#6eff9e" : "#12100d";
+    ctx.lineWidth = isCleared ? 1.8 : 1.2;
+    ctx.beginPath();
+    ctx.moveTo(ptX, ptY - sz);
+    ctx.lineTo(ptX + sz, ptY);
+    ctx.lineTo(ptX, ptY + sz);
+    ctx.lineTo(ptX - sz, ptY);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    if (rankChar) {
+      ctx.font = "bold 8px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.strokeStyle = "rgba(8, 8, 10, 0.92)";
+      ctx.lineWidth = 2.4;
+      ctx.strokeText(rankChar, ptX, ptY - sz - 5);
+      ctx.fillStyle = fillHex;
+      ctx.fillText(rankChar, ptX, ptY - sz - 5);
+    }
+  }
+
   if (!gameState.inDungeon && refs.dungeonGates) {
     for (let i = 0; i < refs.dungeonGates.length; i++) {
       const g = refs.dungeonGates[i];
       const pt = worldToMap(g.pos.x, g.pos.z);
       if (Math.hypot(pt.x - cx, pt.y - cy) > radius) continue;
-      ctx.fillStyle = g.rankSpec.badgeBg || "#7ce8a6";
-      ctx.beginPath();
-      ctx.moveTo(pt.x, pt.y - 4.5);
-      ctx.lineTo(pt.x + 4.5, pt.y);
-      ctx.lineTo(pt.x, pt.y + 4.5);
-      ctx.lineTo(pt.x - 4.5, pt.y);
-      ctx.closePath();
-      ctx.fill();
+      const isCleared = Boolean(dLog.clearedCounts && dLog.clearedCounts[g.def.id] > 0);
+      drawMinimapGateBadge(pt.x, pt.y, g.rankSpec.badgeBg || "#7ce8a6", g.rankSpec.rank, isCleared, 5.2);
     }
   }
   if (!gameState.inDungeon && refs.hiddenGates) {
     for (let i = 0; i < refs.hiddenGates.length; i++) {
       const hg = refs.hiddenGates[i];
+      if (!hg || !hg.isManifested) continue;
       const pt = worldToMap(hg.pos.x, hg.pos.z);
       if (Math.hypot(pt.x - cx, pt.y - cy) <= radius) {
-        ctx.fillStyle = "#ffd54f";
-        ctx.beginPath();
-        ctx.moveTo(pt.x, pt.y - 5.2);
-        ctx.lineTo(pt.x + 5.2, pt.y);
-        ctx.lineTo(pt.x, pt.y + 5.2);
-        ctx.lineTo(pt.x - 5.2, pt.y);
-        ctx.closePath();
-        ctx.fill();
+        const isCleared = Boolean(dLog.clearedCounts && dLog.clearedCounts[hg.def.id] > 0);
+        const rankCh = (hg.rankSpec && hg.rankSpec.rank) || "?";
+        const colHex = hg.def && hg.def.conditionType === "night"
+          ? "#aeb8ff"
+          : (hg.def && hg.def.conditionType === "weather"
+            ? "#70d6ff"
+            : (hg.def && hg.def.conditionType === "quest" ? "#7ce8a6" : "#ffd54f"));
+        drawMinimapGateBadge(pt.x, pt.y, colHex, rankCh, isCleared, 5.8);
       }
     }
   }
@@ -536,14 +598,8 @@ export function updateMinimap() {
     const vg = refs.veiledGate;
     const pt = worldToMap(vg.pos.x, vg.pos.z);
     if (Math.hypot(pt.x - cx, pt.y - cy) <= radius) {
-      ctx.fillStyle = "#ff4a6e";
-      ctx.beginPath();
-      ctx.moveTo(pt.x, pt.y - 5.2);
-      ctx.lineTo(pt.x + 5.2, pt.y);
-      ctx.lineTo(pt.x, pt.y + 5.2);
-      ctx.lineTo(pt.x - 5.2, pt.y);
-      ctx.closePath();
-      ctx.fill();
+      const vRank = (vg.rankSpec && vg.rankSpec.rank) || "V";
+      drawMinimapGateBadge(pt.x, pt.y, "#ff4a6e", vRank, false, 5.8);
     }
   }
 
@@ -584,7 +640,7 @@ export function updateMinimap() {
     hudRefs.minimapCoords.textContent = Math.round(px) + ", " + Math.round(-pz);
   }
   if (hudRefs.minimapMode) {
-    hudRefs.minimapMode.textContent = isWorld ? "WORLD [M]" : "LOCAL [M]";
+    hudRefs.minimapMode.textContent = isDungeon ? "DUNGEON" : (isWorld ? "WORLD [M]" : "LOCAL [M]");
   }
 }
 
@@ -742,8 +798,8 @@ export function updateHUD() {
     }
   }
 
-  if (hudRefs.mountPrompt && refs.horseGroup) {
-    if (gameState.isDead) {
+  if (hudRefs.mountPrompt) {
+    if (gameState.isDead || gameState.inDungeon || !refs.horseGroup) {
       hudRefs.mountPrompt.classList.add("hidden");
     } else if (gameState.isOnBird) {
       if (refs.birdState && refs.birdState.isFlying) {
@@ -765,6 +821,7 @@ export function updateHUD() {
       hudRefs.mountPrompt.textContent = "Mounted • [G] Dismount • [Shift] Gallop • [Space] Jump";
       hudRefs.mountPrompt.classList.remove("hidden");
     } else {
+      const py = refs.playerGroup.position.y;
       const horseDist = Math.hypot(
         refs.playerGroup.position.x - refs.horseGroup.position.x,
         refs.playerGroup.position.z - refs.horseGroup.position.z
@@ -788,11 +845,21 @@ export function updateHUD() {
       ) : Infinity;
 
       const nearbyPrompts = [];
-      if (birdDist <= 4.0) nearbyPrompts.push({ d: birdDist, msg: "Press [G] to Mount Flying Wooden Bird" });
-      if (chariotDist <= 4.0) nearbyPrompts.push({ d: chariotDist, msg: "Press [G] to Board Two-Horse Chariot" });
-      if (camelDist <= 4.0) nearbyPrompts.push({ d: camelDist, msg: "Press [G] to Mount Desert Camel" });
-      if (elephantDist <= 4.6) nearbyPrompts.push({ d: elephantDist, msg: "Press [G] to Mount War Elephant" });
-      if (horseDist <= 3.8) nearbyPrompts.push({ d: horseDist, msg: "Press [G] to Mount Horse" });
+      if (birdDist <= 4.0 && refs.birdGroup && Math.abs(py - refs.birdGroup.position.y) <= 2.8) {
+        nearbyPrompts.push({ d: birdDist, msg: "Press [G] to Mount Flying Wooden Bird" });
+      }
+      if (chariotDist <= 4.0 && refs.chariotGroup && Math.abs(py - refs.chariotGroup.position.y) <= 2.8) {
+        nearbyPrompts.push({ d: chariotDist, msg: "Press [G] to Board Two-Horse Chariot" });
+      }
+      if (camelDist <= 4.0 && refs.camelGroup && Math.abs(py - refs.camelGroup.position.y) <= 2.8) {
+        nearbyPrompts.push({ d: camelDist, msg: "Press [G] to Mount Desert Camel" });
+      }
+      if (elephantDist <= 4.6 && refs.elephantGroup && Math.abs(py - refs.elephantGroup.position.y) <= 3.2) {
+        nearbyPrompts.push({ d: elephantDist, msg: "Press [G] to Mount War Elephant" });
+      }
+      if (horseDist <= 3.8 && refs.horseGroup && Math.abs(py - refs.horseGroup.position.y) <= 2.6) {
+        nearbyPrompts.push({ d: horseDist, msg: "Press [G] to Mount Horse" });
+      }
       nearbyPrompts.sort(function (a, b) { return a.d - b.d; });
 
       if (nearbyPrompts.length > 0) {
@@ -870,6 +937,10 @@ export function updateHUD() {
     const phaseName = (hh >= 6 && hh < 18) ? "DAY" : ((hh >= 18 && hh < 20) ? "DUSK" : ((hh >= 5 && hh < 6) ? "DAWN" : "NIGHT"));
     hudRefs.timeBadge.textContent = phaseName + " " + pad(hh) + ":" + pad(mm);
     hudRefs.timeBadge.style.color = phaseName === "NIGHT" ? "#a6c8ff" : (phaseName === "DUSK" || phaseName === "DAWN" ? "#ffb980" : "#ffe7a3");
+  }
+  if (hudRefs.weatherBadge) {
+    hudRefs.weatherBadge.textContent = getWeatherLabel();
+    hudRefs.weatherBadge.classList.toggle("stormy", isBadWeather());
   }
 
   // Compact Quest Tracker
@@ -1039,23 +1110,181 @@ export function updateHUD() {
 }
 
 
+let _helpCategory = "all";
+
+export function getHelpEntriesData() {
+  const entries = [
+    { cat: "controls", title: "Move, Run & Jump", tag: "Keys", desc: "WASD / Arrows to move • Hold Shift to Sprint • Space to Jump • C to Dodge Roll." },
+    { cat: "controls", title: "Melee & Bow Combat", tag: "Combat", desc: "Left-Click or J for Primary Attack • E or Shift+Click for Heavy Attack • Right-Click or F to Block / Aim / Throw Spear • Q Lock-On / Crystal Sight." },
+    { cat: "controls", title: "Weapons & Magic Switching", tag: "Hotbar", desc: "1–4 Quick Weapons • Hold Tab for Weapon Wheel • 5–0 or Z to select Spells • X to Cast • R to Cast Hidden Relic Spell." },
+    { cat: "controls", title: "Spirit Allies & Commands", tag: "Allies", desc: "Y to Summon / Recall Allies • [ Follow • ] Attack (32m) • \\ Guard Spot (16m)." },
+    { cat: "controls", title: "Exploration & Menus", tag: "Menus", desc: "T Talk / Inspect / Enter Gate • I Journal & Warband • ; Dungeon Log • N Fast Travel • K Craft/Camp • U Ration • M Minimap Zoom • O Time +3h • P/L Save/Load • H Help • B Pause." },
+    { cat: "controls", title: "Vehicles & Co-op", tag: "World", desc: "G Mount / Dismount • V Whistle for Horse • Enter to Chat in Multiplayer • R near downed ally to Revive." }
+  ];
+
+  Object.values(WEAPON_CATALOG).forEach(function (w) {
+    entries.push({
+      cat: "weapons",
+      title: w.label + " [" + (w.hotkey || "Tab") + "]",
+      tag: "Weapon",
+      desc: (w.summary || "") + " — " + ((w.tutorial && w.tutorial.tip) || "")
+    });
+  });
+  entries.push({
+    cat: "weapons",
+    title: "10 Hidden Relic Weapons",
+    tag: "Secret",
+    desc: "Solstice Dawnblade, Rime-Cleaver Halberd, Helios Lance, Sirocco Twin-Fangs, Crescent Moonblade, Storm-Caller Cleaver, Tide-Caller Trident, Caldera World-Maul, Sovereign Rift-Fangs & Zephyr Star-Bow. Check Book on HUD for clues!"
+  });
+
+  Object.values(SPELL_CATALOG).forEach(function (s) {
+    entries.push({
+      cat: "spells",
+      title: s.label + " [" + (s.hotkey || "Z") + "]",
+      tag: "Spell",
+      desc: (s.summary || "") + " — " + ((s.tutorial && s.tutorial.tip) || "")
+    });
+  });
+  entries.push({
+    cat: "spells",
+    title: "8 Hidden Relic Spells [R]",
+    tag: "Secret",
+    desc: "Crimson Sepulcher Nova, Sunbeam Javelin, Shifting Sirocco, Starlight Barrage, Abyssal Maelstrom, Ashen Meteorfall, Aether Vortex & Astral Time-Ward."
+  });
+
+  Object.values(VEHICLE_CATALOG).forEach(function (v) {
+    entries.push({
+      cat: "vehicles",
+      title: v.label + " [G]",
+      tag: "Mount",
+      desc: (v.summary || "") + " — " + ((v.tutorial && v.tutorial.tip) || "")
+    });
+  });
+
+  Object.values(DUNGEON_RANKS).forEach(function (r) {
+    entries.push({
+      cat: "dungeons",
+      title: r.label,
+      tag: "Rank " + r.rank,
+      desc: "Rec Lv." + r.recommendedLevel + " • Foes: " + r.enemyCount + (r.hasBoss ? " + Boss" : "") + " (" + r.enemyHpMult + "x HP) • Reward: +" + r.rewards.gold + " Gold, +" + r.rewards.core + " Core. Easy gates sit near Villages; hard gates lie far out."
+    });
+  });
+
+  entries.push(
+    { cat: "tips", title: "Conditional Hidden Gates", tag: "Tip", desc: "Some gates appear ONLY after completing Quests (Moonfall Gate NE of City), at Night (Crescent Moonwell Rift), in Bad Weather Storms/Blizzards (Tempest Vault), or via Map Fragments." },
+    { cat: "tips", title: "Boss Spirit Binding", tag: "Tip", desc: "Defeating Dungeon Bosses gives a chance to bind their original Spirit Ally (with rising pity chance on resist). Active ally limit scales with Player Level (1–5 solo, 1 in Multiplayer)." },
+    { cat: "tips", title: "Enemy Territory & Leashing", tag: "Tip", desc: "World enemies stay peaceful until you enter their range and stop chasing once you leave their territory." },
+    { cat: "tips", title: "UI & Readability Settings", tag: "Tip", desc: "Open Pause [B] -> Settings to adjust Interface Size (80%–125%), Graphics, FOV, Volume, and Controls." }
+  );
+  return entries;
+}
+
+export function renderHelpDrawer() {
+  const listEl = typeof document !== "undefined" ? document.getElementById("help-entries") : null;
+  if (!listEl) return;
+  const searchEl = document.getElementById("help-search-input");
+  const query = searchEl && searchEl.value ? searchEl.value.trim().toLowerCase() : "";
+  const all = getHelpEntriesData();
+  const filtered = all.filter(function (item) {
+    if (_helpCategory !== "all" && item.cat !== _helpCategory) return false;
+    if (!query) return true;
+    return (item.title + " " + item.tag + " " + item.desc).toLowerCase().indexOf(query) !== -1;
+  });
+
+  listEl.innerHTML = "";
+  if (filtered.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "help-entry-card";
+    empty.innerHTML = '<div class="help-entry-desc">No matches for "' + query.replace(/</g, "&lt;") + '". Try searching: boss, horse, dungeon, spear, [Y].</div>';
+    listEl.appendChild(empty);
+    return;
+  }
+  filtered.forEach(function (item) {
+    const card = document.createElement("div");
+    card.className = "help-entry-card";
+    card.innerHTML =
+      '<div class="help-entry-title"><span>' + item.title + '</span><span class="help-entry-tag">' + item.tag + '</span></div>' +
+      '<div class="help-entry-desc">' + item.desc + '</div>';
+    listEl.appendChild(card);
+  });
+}
+
+export function toggleHelpDrawer(forceOpen) {
+  const drawer = typeof document !== "undefined" ? document.getElementById("help-drawer") : null;
+  const tabBtn = typeof document !== "undefined" ? document.getElementById("help-tab-btn") : null;
+  if (!drawer) return false;
+  const willOpen = typeof forceOpen === "boolean" ? forceOpen : drawer.classList.contains("closed");
+  drawer.classList.toggle("closed", !willOpen);
+  if (tabBtn) tabBtn.setAttribute("aria-expanded", willOpen ? "true" : "false");
+  if (willOpen) {
+    renderHelpDrawer();
+  }
+  return willOpen;
+}
+
 export function setupInputAndCamera() {
   const canvas = refs.renderer.domElement;
   const promptEl = document.getElementById("pointer-prompt");
-  const controlsList = document.getElementById("controls-list");
-  const toggleBtn = document.getElementById("toggle-controls-btn");
+  const helpTabBtn = document.getElementById("help-tab-btn");
+  const helpCloseBtn = document.getElementById("help-close-btn");
+  const helpSearchInput = document.getElementById("help-search-input");
+  const helpDrawer = document.getElementById("help-drawer");
+  const partyCollapseBtn = document.getElementById("party-collapse-btn");
+  const chatCollapseBtn = document.getElementById("chat-collapse-btn");
   const restartBtn = document.getElementById("restart-btn");
 
-  function toggleControlsPanel() {
-    if (!controlsList || !toggleBtn) return;
-    const collapsed = controlsList.classList.toggle("collapsed");
-    toggleBtn.textContent = collapsed ? "Show [H]" : "Hide [H]";
+  if (helpDrawer && !helpDrawer.classList.contains("closed")) {
+    helpDrawer.classList.add("closed");
   }
+  renderHelpDrawer();
 
-  if (toggleBtn) {
-    toggleBtn.addEventListener("click", function (e) {
+  if (helpTabBtn) {
+    helpTabBtn.addEventListener("click", function (e) {
       e.stopPropagation();
-      toggleControlsPanel();
+      SoundFX.uiClick();
+      toggleHelpDrawer();
+    });
+  }
+  if (helpCloseBtn) {
+    helpCloseBtn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      SoundFX.uiClick();
+      toggleHelpDrawer(false);
+    });
+  }
+  if (helpSearchInput) {
+    helpSearchInput.addEventListener("input", function () {
+      renderHelpDrawer();
+    });
+  }
+  const catBtns = document.querySelectorAll(".help-cat-btn[data-help-cat]");
+  for (let i = 0; i < catBtns.length; i++) {
+    catBtns[i].addEventListener("click", function (e) {
+      e.stopPropagation();
+      SoundFX.uiClick();
+      _helpCategory = this.getAttribute("data-help-cat") || "all";
+      for (let k = 0; k < catBtns.length; k++) {
+        catBtns[k].classList.toggle("active", catBtns[k] === this);
+      }
+      renderHelpDrawer();
+    });
+  }
+  if (partyCollapseBtn) {
+    partyCollapseBtn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      const panel = document.getElementById("mp-party-panel");
+      if (!panel) return;
+      const collapsed = panel.classList.toggle("collapsed");
+      partyCollapseBtn.textContent = collapsed ? "+" : "−";
+    });
+  }
+  if (chatCollapseBtn) {
+    chatCollapseBtn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      const box = document.getElementById("mp-chat-box");
+      if (!box) return;
+      const collapsed = box.classList.toggle("collapsed");
+      chatCollapseBtn.textContent = collapsed ? "+" : "−";
     });
   }
 
@@ -1098,6 +1327,12 @@ export function setupInputAndCamera() {
   if (invColBtn) invColBtn.addEventListener("click", function () { SoundFX.uiClick(); toggleCollectionBook(true); });
   const colCloseBtn = document.getElementById("col-close-btn");
   if (colCloseBtn) colCloseBtn.addEventListener("click", function () { SoundFX.uiClick(); toggleCollectionBook(false); });
+  const openDlBtn = document.getElementById("open-dungeon-log-btn");
+  if (openDlBtn) openDlBtn.addEventListener("click", function (e) { e.stopPropagation(); SoundFX.unlock(); toggleDungeonLogModal(); });
+  const invDlBtn = document.getElementById("inv-dungeon-log-btn");
+  if (invDlBtn) invDlBtn.addEventListener("click", function () { SoundFX.uiClick(); toggleDungeonLogModal(true); });
+  const dlCloseBtn = document.getElementById("dl-close-btn");
+  if (dlCloseBtn) dlCloseBtn.addEventListener("click", function () { SoundFX.uiClick(); toggleDungeonLogModal(false); });
 
   const spellClickMap = {
     fireball: hudRefs.spellSlotFireball,
@@ -1332,7 +1567,8 @@ export function setupInputAndCamera() {
     }
 
     if (code === "KeyH") {
-      toggleControlsPanel();
+      SoundFX.uiClick();
+      toggleHelpDrawer();
       return;
     }
 
@@ -1370,6 +1606,7 @@ export function setupInputAndCamera() {
       else if (gameState.dungeonClearOpen) closeDungeonClearModal();
       else if (gameState.leaderboardOpen) closeLeaderboardModal();
       else if (gameState.collectionBookOpen) toggleCollectionBook(false);
+      else if (gameState.dungeonLogOpen) toggleDungeonLogModal(false);
       else if (gameState.settingsOpen) toggleSettingsModal(false);
       else if (gameState.weaponWheelOpen) closeWeaponWheel(null);
       else if (gameState.fastTravelOpen) toggleFastTravelModal(false);
@@ -1439,6 +1676,10 @@ export function setupInputAndCamera() {
     } else if (code === "KeyL") {
       SoundFX.uiClick();
       loadGameFromCloud(false);
+      return;
+    } else if (code === "Semicolon") {
+      SoundFX.unlock();
+      toggleDungeonLogModal();
       return;
     } else if (code === "KeyO") {
       SoundFX.uiClick();

@@ -4,7 +4,7 @@
 import { setupErrorDisplay } from "./errors.js";
 import { VALID_WEAPON_IDS } from "./catalog.js";
 import { gameState, camState, refs } from "./state.js";
-import { createSceneAndRenderer, createSkyAndLighting, createTerrain, createObstacles, updateDayNight, updateWorldStreaming, separateCharacters, updateSunShadow, getRegionAt, isNightTime } from "./world.js";
+import { createSceneAndRenderer, createSkyAndLighting, createTerrain, createObstacles, updateDayNight, updateWeather, updateWorldStreaming, separateCharacters, updateSunShadow, getRegionAt, isNightTime } from "./world.js";
 import { SoundFX, MusicEngine } from "./audio.js";
 import { showCombatToast } from "./effects.js";
 import { createExpandedWorld } from "./worldExtras.js";
@@ -101,6 +101,7 @@ function animate() {
 
   refs.minimapTimer = Math.max(0, refs.minimapTimer - dt);
   updateDayNight(dt, false);
+  updateWeather(dt);
   updateAmbientMotes(dt);
   updatePlayer(dt);
   if (!gameState.inDungeon) {

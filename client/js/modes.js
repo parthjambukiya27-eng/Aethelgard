@@ -152,6 +152,9 @@ export function playCutscene(cutsceneId, onFinishCallback) {
   gameState.cutsceneOpen = true;
   gameState.isAiming = false;
   gameState.isBlocking = false;
+  if (typeof document !== "undefined" && document.body && document.body.classList) {
+    document.body.classList.add("cutscene-active");
+  }
   releaseCursorLock();
   renderCutsceneOverlay();
   const overlay = document.getElementById("cutscene-overlay");
@@ -162,6 +165,9 @@ export function closeCutscene() {
   const cb = activeCutsceneState ? activeCutsceneState.onFinish : null;
   activeCutsceneState = null;
   gameState.cutsceneOpen = false;
+  if (typeof document !== "undefined" && document.body && document.body.classList) {
+    document.body.classList.remove("cutscene-active");
+  }
   const overlay = document.getElementById("cutscene-overlay");
   if (overlay) overlay.classList.add("hidden");
   if (cb) cb();

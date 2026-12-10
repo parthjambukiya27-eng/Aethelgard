@@ -9,6 +9,9 @@ import { SoundFX } from "./audio.js";
 import { spawnImpactSparks, showCombatToast, clearFloatingDamages } from "./effects.js";
 import {
   getTerrainHeight,
+  getRegionAt,
+  isNightTime,
+  isBadWeather,
   addBoxCollider,
   addCylinderCollider,
   removeColliderFromGrid,
@@ -126,22 +129,22 @@ export const DUNGEON_DEFS = [
     type: "trial",
     name: "Sunken Trial Vault",
     rank: "E",
-    gatePos: { x: 38, z: 22 },
+    gatePos: { x: -60, z: 108 },
     timed: true,
     timeLimitSec: 180,
     description:
-      "An ancient Rank E subterranean trial chamber east of the Ancient Courtyard Ruins. Defeat every guardian inside before the arcane timer expires."
+      "An ancient Rank E subterranean trial chamber just outside Sunlit Village. Defeat every guardian inside before the arcane timer expires."
   },
   {
     id: "stone_crypt_d",
     type: "stone_crypt",
     name: "Ashen Stone Crypt",
     rank: "D",
-    gatePos: { x: -62, z: -48 },
+    gatePos: { x: 262, z: -12 },
     timed: false,
     timeLimitSec: 0,
     description:
-      "A randomized Rank D catacomb on the northwest Ruin outskirts crawling with Skeleton Warriors & Marksmen. Dodge floor spike traps, collect 2 Crypt Keys, and unseal Bone Warden Vaelkar's sanctum."
+      "A randomized Rank D catacomb outside Riverford Town crawling with Skeleton Warriors & Marksmen. Dodge floor spike traps, collect 2 Crypt Keys, and unseal Bone Warden Vaelkar's sanctum."
   },
   {
     id: "spider_cave_c",
@@ -456,6 +459,7 @@ export function createDungeonGates() {
 const HIDDEN_GATE_DEFS = [
   {
     id: "hidden_abyssal_vault",
+    conditionType: "fragment",
     requiresFragment: "sea_chart",
     type: "flooded_temple",
     name: "Hidden Abyssal Vault",
@@ -464,11 +468,14 @@ const HIDDEN_GATE_DEFS = [
     timed: false,
     timeLimitSec: 0,
     isHiddenMapGate: true,
+    portalColor: 0xffd54f,
+    clue: "Recover the Torn Sea-Chart Fragment inside Sunken Flooded Temple to reveal this vault near Frostpeak Cavern.",
     description:
       "Revealed by the Torn Sea-Chart Fragment! Clear this Rank A drowned vault to claim the Tide-Caller Trident and Abyssal Maelstrom spell."
   },
   {
     id: "hidden_ember_sanctum",
+    conditionType: "fragment",
     requiresFragment: "charred_spire",
     type: "fire_forge",
     name: "Hidden Ember-Star Sanctum",
@@ -477,43 +484,206 @@ const HIDDEN_GATE_DEFS = [
     timed: false,
     timeLimitSec: 0,
     isHiddenMapGate: true,
+    portalColor: 0xffd54f,
+    clue: "Claim the Charred Spire Map Fragment inside Caldera Fire Forge to unseal this gate north of Whispering Forest.",
     description:
       "Revealed by the Charred Spire Map Fragment! Conquer this hidden kiln vault to claim the Caldera World-Maul and Ashen Meteorfall spell."
+  },
+  {
+    id: "hidden_citadel_sanctum",
+    conditionType: "quest",
+    requiresQuest: "q3",
+    type: "sky_ruins",
+    name: "Moonfall Covenant Gate",
+    rank: "A",
+    gatePos: { x: 92, z: -178 },
+    timed: false,
+    timeLimitSec: 0,
+    portalColor: 0x7ce8a6,
+    clue: "Complete Quest: Guardians of the Ruins (Hunter Lyra) to manifest this covenanted sky gate northeast of Fortified City.",
+    description:
+      "Appears only after completing the Guardians of the Ruins quest! A lofty sky trial suspended above the northern citadel cliffs."
+  },
+  {
+    id: "hidden_moonwell_rift",
+    conditionType: "night",
+    type: "mirror_maze",
+    name: "Crescent Moonwell Rift",
+    rank: "A",
+    gatePos: { x: -292, z: -172 },
+    timed: true,
+    timeLimitSec: 240,
+    portalColor: 0xaeb8ff,
+    clue: "Materializes ONLY at Night (dusk until dawn) beside Moonlight Temple in the deep northwest.",
+    description:
+      "A shimmering lunar-glass rift that exists solely between dusk and dawn outside Moonlight Temple."
+  },
+  {
+    id: "hidden_stormcaller_vault",
+    conditionType: "weather",
+    type: "boss_tower",
+    name: "Tempest-Bound Gale Vault",
+    rank: "B",
+    gatePos: { x: 332, z: -96 },
+    timed: true,
+    timeLimitSec: 260,
+    portalColor: 0x70d6ff,
+    clue: "Appears ONLY during Bad Weather (Storm or Blizzard) along the eastern highlands east of Frostpeak.",
+    description:
+      "A thunder-charged monolith revealed only when fierce storms or blizzards sweep across Aethelgard."
   }
 ];
 
+export function ensureDungeonLog() {
+  if (!gameState.dungeonLog || typeof gameState.dungeonLog !== "object") {
+    gameState.dungeonLog = { foundIds: [], clearedCounts: {}, bestTimes: {} };
+  }
+  const log = gameState.dungeonLog;
+  if (!Array.isArray(log.foundIds)) log.foundIds = [];
+  if (!log.clearedCounts || typeof log.clearedCounts !== "object") log.clearedCounts = {};
+  if (!log.bestTimes || typeof log.bestTimes !== "object") log.bestTimes = {};
+  return log;
+}
+
+export function isHiddenGateConditionMet(def) {
+  if (!def) return false;
+  if (def.conditionType === "quest") {
+    return Boolean(gameState.quests && gameState.quests[def.requiresQuest] === "completed");
+  }
+  if (def.conditionType === "night") {
+    return isNightTime();
+  }
+  if (def.conditionType === "weather") {
+    return isBadWeather();
+  }
+  if (def.requiresFragment) {
+    const disc = ensureDiscoveryState();
+    return Array.isArray(disc.mapFragments) && disc.mapFragments.includes(def.requiresFragment);
+  }
+  return true;
+}
+
+export function markDungeonFound(def, announce) {
+  if (!def || !def.id) return false;
+  const log = ensureDungeonLog();
+  if (log.foundIds.includes(def.id)) return false;
+  log.foundIds.push(def.id);
+  if (announce) {
+    showCombatToast("Dungeon Discovered: " + def.name + " (Rank " + def.rank + ")!", 2.2);
+  }
+  return true;
+}
+
+export function recordDungeonClear(def, elapsedSec) {
+  if (!def || !def.id) return;
+  const log = ensureDungeonLog();
+  markDungeonFound(def, false);
+  log.clearedCounts[def.id] = (Number(log.clearedCounts[def.id]) || 0) + 1;
+  const sec = Math.max(1, Math.round(Number(elapsedSec) || 1));
+  if (!log.bestTimes[def.id] || sec < log.bestTimes[def.id]) {
+    log.bestTimes[def.id] = sec;
+  }
+}
+
+export function getAllKnownDungeonDefs() {
+  return DUNGEON_DEFS.concat(HIDDEN_GATE_DEFS);
+}
+
+export function getDungeonLogSummary() {
+  const log = ensureDungeonLog();
+  const allDefs = getAllKnownDungeonDefs();
+  const foundSet = new Set(log.foundIds);
+  const found = [];
+  const cleared = [];
+  const clues = [];
+
+  for (let i = 0; i < allDefs.length; i++) {
+    const def = allDefs[i];
+    const rankSpec = getDungeonRankSpec(def.rank);
+    const regionName = def.gatePos ? getRegionAt(def.gatePos.x, def.gatePos.z) : "Aethelgard";
+    const clears = Number(log.clearedCounts[def.id]) || 0;
+    const bestTimeSec = Number(log.bestTimes[def.id]) || 0;
+    const isHidden = Boolean(def.conditionType || def.isHiddenMapGate);
+    const activeNow = isHidden ? isHiddenGateConditionMet(def) : true;
+    const entry = {
+      id: def.id,
+      name: def.name,
+      rank: def.rank,
+      rankSpec: rankSpec,
+      region: regionName,
+      gatePos: def.gatePos,
+      clears: clears,
+      bestTimeSec: bestTimeSec,
+      isHidden: isHidden,
+      conditionType: def.conditionType || "overworld",
+      activeNow: activeNow,
+      clue: def.clue || ("Explore " + regionName + " (" + Math.round(def.gatePos.x) + ", " + Math.round(def.gatePos.z) + ") to discover this Rank " + def.rank + " gate.")
+    };
+
+    if (clears > 0) cleared.push(entry);
+    if (foundSet.has(def.id) || clears > 0) found.push(entry);
+    else clues.push(entry);
+  }
+
+  return {
+    found: found,
+    cleared: cleared,
+    clues: clues,
+    totalCount: allDefs.length
+  };
+}
+
 export function syncHiddenGatesFromDiscoveries() {
-  if (!refs.scene) return;
-  const disc = ensureDiscoveryState();
-  const frags = disc.mapFragments || [];
+  const sceneAvailable = Boolean(refs.scene);
   if (!refs.hiddenGates) refs.hiddenGates = [];
 
   for (let i = 0; i < HIDDEN_GATE_DEFS.length; i++) {
     const def = HIDDEN_GATE_DEFS[i];
-    if (!frags.includes(def.requiresFragment)) continue;
-    if (refs.hiddenGates.some(function (hg) { return hg.def && hg.def.id === def.id; })) continue;
+    const activeNow = isHiddenGateConditionMet(def);
+    let existing = null;
+    for (let j = 0; j < refs.hiddenGates.length; j++) {
+      if (refs.hiddenGates[j] && refs.hiddenGates[j].def && refs.hiddenGates[j].def.id === def.id) {
+        existing = refs.hiddenGates[j];
+        break;
+      }
+    }
 
-    const rankSpec = getDungeonRankSpec(def.rank);
-    const gx = def.gatePos.x;
-    const gz = def.gatePos.z;
-    const gy = getTerrainHeight(gx, gz);
-    const arch = buildPortalArchway(0xffd54f);
-    arch.group.position.set(gx, gy, gz);
-    arch.group.visible = !gameState.inDungeon;
-    refs.scene.add(arch.group);
-    addCylinderCollider(gx - 2.1, gz, 0.58, gy, gy + 5.2);
-    addCylinderCollider(gx + 2.1, gz, 0.58, gy, gy + 5.2);
+    if (!existing && activeNow && sceneAvailable) {
+      const rankSpec = getDungeonRankSpec(def.rank);
+      const gx = def.gatePos.x;
+      const gz = def.gatePos.z;
+      const gy = getTerrainHeight(gx, gz);
+      const arch = buildPortalArchway(def.portalColor || 0xffd54f);
+      arch.group.position.set(gx, gy, gz);
+      arch.group.visible = !gameState.inDungeon;
+      refs.scene.add(arch.group);
+      const colL = addCylinderCollider(gx - 2.1, gz, 0.58, gy, gy + 5.2);
+      const colR = addCylinderCollider(gx + 2.1, gz, 0.58, gy, gy + 5.2);
 
-    refs.hiddenGates.push({
-      def: def,
-      rankSpec: rankSpec,
-      group: arch.group,
-      portalDisc: arch.portalDisc,
-      portalRing: arch.portalRing,
-      keystone: arch.keystone,
-      pos: { x: gx, y: gy, z: gz },
-      savePos: { x: gx + 3.2, y: gy, z: gz + 1.8 }
-    });
+      existing = {
+        def: def,
+        rankSpec: rankSpec,
+        group: arch.group,
+        portalDisc: arch.portalDisc,
+        portalRing: arch.portalRing,
+        keystone: arch.keystone,
+        colliders: [colL, colR],
+        isManifested: true,
+        pos: { x: gx, y: gy, z: gz },
+        savePos: { x: gx + 3.2, y: gy, z: gz + 1.8 }
+      };
+      refs.hiddenGates.push(existing);
+    } else if (existing) {
+      existing.isManifested = activeNow;
+      if (existing.colliders) {
+        for (let c = 0; c < existing.colliders.length; c++) {
+          existing.colliders[c]._removed = !activeNow;
+        }
+      }
+      if (!activeNow && existing.group) {
+        existing.group.visible = false;
+      }
+    }
   }
 }
 
@@ -559,7 +729,8 @@ function setOverworldActorsVisible(visible) {
   }
   if (refs.hiddenGates) {
     for (let i = 0; i < refs.hiddenGates.length; i++) {
-      if (refs.hiddenGates[i] && refs.hiddenGates[i].group) refs.hiddenGates[i].group.visible = visible;
+      const hg = refs.hiddenGates[i];
+      if (hg && hg.group) hg.group.visible = visible && Boolean(hg.isManifested);
     }
   }
 }
@@ -1256,11 +1427,28 @@ export function enterDungeon(gateObj) {
   gameState.isOnElephant = false;
   gameState.isInChariot = false;
   gameState.isOnBird = false;
+  gameState.isGalloping = false;
+  gameState.camelDesertBoostActive = false;
   gameState.mountBlend = 0;
   gameState.camelBlend = 0;
   gameState.elephantBlend = 0;
   gameState.chariotBlend = 0;
   gameState.birdBlend = 0;
+  if (refs.horseState) refs.horseState.comingToWhistle = false;
+  if (refs.birdState) {
+    refs.birdState.isFlying = false;
+    refs.birdState.forwardSpeed = 0;
+  }
+  if (refs.birdGroup && refs.birdParts && refs.birdParts.velocity) {
+    refs.birdParts.velocity.set(0, 0, 0);
+    refs.birdGroup.position.y = getTerrainHeight(refs.birdGroup.position.x, refs.birdGroup.position.z);
+  }
+  if (typeof document !== "undefined") {
+    const mp = document.getElementById("mount-prompt");
+    if (mp) mp.classList.add("hidden");
+    const tp = document.getElementById("talk-prompt");
+    if (tp) tp.classList.add("hidden");
+  }
   clearFloatingDamages();
   clearWebGlobs();
 
@@ -1298,6 +1486,7 @@ export function enterDungeon(gateObj) {
   unloadAllWorldChunks();
 
   gameState.inDungeon = true;
+  markDungeonFound(def, false);
   const seed = Date.now() ^ Math.floor(Math.random() * 1e9);
   const layout = def.type === "stone_crypt"
     ? generateCryptLayout(rankSpec, seed)
@@ -1410,6 +1599,7 @@ function showDungeonClearOverlay(active) {
   o.embers += clearEmbers;
   if (isVeiled) o.veiledClears += 1;
   grantOathXp(clearXp, null);
+  recordDungeonClear(active.def, active.elapsedSec);
 
   if (active.def && active.def.isHiddenMapGate) {
     claimSecretDiscovery(active.def.id, { cleared: true, dungeonId: active.def.id });
@@ -1694,16 +1884,30 @@ export function updateDungeons(dt) {
 
   if (!gameState.inDungeon) {
     if (hudEl) hudEl.classList.add("hidden");
+    syncHiddenGatesFromDiscoveries();
+    const flyBoost = (gameState.isOnBird && refs.birdState && refs.birdState.isFlying) ? (CONFIG.birdDrawBoost || 55) : 0;
+    const gateDrawDist = (CONFIG.landmarkDrawRadius || 215) + flyBoost;
+    const gateDrawSq = gateDrawDist * gateDrawDist;
+
     const gates = refs.dungeonGates || [];
     for (let i = 0; i < gates.length; i++) {
       const g = gates[i];
+      const dx = pPos ? (pPos.x - g.pos.x) : 0;
+      const dz = pPos ? (pPos.z - g.pos.z) : 0;
+      const distSq = dx * dx + dz * dz;
+      const inDraw = !pPos || distSq <= gateDrawSq;
+      if (g.group && g.group.visible !== inDraw) g.group.visible = inDraw;
+      if (g.saveGroup && g.saveGroup.visible !== inDraw) g.saveGroup.visible = inDraw;
+      if (!inDraw) continue;
+
       if (g.portalRing) g.portalRing.rotation.z += dt * 1.4;
       if (g.keystone) g.keystone.rotation.y += dt * 1.2;
       if (g.saveCrystal) g.saveCrystal.rotation.y += dt * 1.8;
 
       if (pPos && gameState.screenMode === "playing" && !gameState.isDead) {
+        if (distSq <= 42 * 42) markDungeonFound(g.def, true);
         const saveDist = Math.hypot(pPos.x - g.savePos.x, pPos.z - g.savePos.z);
-        const gateDist = Math.hypot(pPos.x - g.pos.x, pPos.z - g.pos.z);
+        const gateDist = Math.sqrt(distSq);
         if (saveDist <= 3.0) {
           nearDungeonAction = { type: "save", gate: g };
         } else if (gateDist <= 4.0) {
@@ -1731,10 +1935,22 @@ export function updateDungeons(dt) {
     const hGates = refs.hiddenGates || [];
     for (let i = 0; i < hGates.length; i++) {
       const hg = hGates[i];
+      if (!hg || !hg.isManifested) {
+        if (hg && hg.group) hg.group.visible = false;
+        continue;
+      }
+      const dx = pPos ? (pPos.x - hg.pos.x) : 0;
+      const dz = pPos ? (pPos.z - hg.pos.z) : 0;
+      const distSq = dx * dx + dz * dz;
+      const inDraw = !pPos || distSq <= gateDrawSq;
+      if (hg.group && hg.group.visible !== inDraw) hg.group.visible = inDraw;
+      if (!inDraw) continue;
+
       if (hg.portalRing) hg.portalRing.rotation.z += dt * 2.0;
       if (hg.keystone) hg.keystone.rotation.y += dt * 1.8;
-      if (pPos && gameState.screenMode === "playing" && !gameState.isDead && !nearDungeonAction) {
-        if (Math.hypot(pPos.x - hg.pos.x, pPos.z - hg.pos.z) <= 4.2) {
+      if (pPos && gameState.screenMode === "playing" && !gameState.isDead) {
+        if (distSq <= 42 * 42) markDungeonFound(hg.def, true);
+        if (!nearDungeonAction && Math.sqrt(distSq) <= 4.2) {
           nearDungeonAction = { type: "gate", gate: hg };
         }
       }

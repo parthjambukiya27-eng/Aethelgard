@@ -175,6 +175,11 @@ const gameSaveSchema = new mongoose.Schema(
       weapon: { type: String, default: "", maxlength: 48 },
       spell: { type: String, default: "", maxlength: 48 }
     },
+    dungeonLog: {
+      foundIds: { type: [String], default: [] },
+      clearedCounts: { type: mongoose.Schema.Types.Mixed, default: {} },
+      bestTimes: { type: mongoose.Schema.Types.Mixed, default: {} }
+    },
     checkpointReason: {
       type: String,
       default: "manual",

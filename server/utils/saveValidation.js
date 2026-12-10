@@ -337,6 +337,34 @@ export function validateGameSavePayload(body) {
     spell: typeof hgRaw.spell === "string" && VALID_HIDDEN_SPELLS.has(hgRaw.spell) ? hgRaw.spell : ""
   };
 
+  const dlRaw = isPlainObject(body.dungeonLog) ? body.dungeonLog : {};
+  const foundIds = [];
+  if (Array.isArray(dlRaw.foundIds)) {
+    for (let i = 0; i < Math.min(32, dlRaw.foundIds.length); i++) {
+      const id = dlRaw.foundIds[i];
+      if (typeof id === "string" && id.length > 0 && id.length <= 40 && !foundIds.includes(id)) {
+        foundIds.push(id);
+      }
+    }
+  }
+  const clearedCounts = {};
+  if (isPlainObject(dlRaw.clearedCounts)) {
+    for (const k of Object.keys(dlRaw.clearedCounts).slice(0, 32)) {
+      if (typeof k === "string" && k.length > 0 && k.length <= 40) {
+        clearedCounts[k] = clampInt(dlRaw.clearedCounts[k], 0, 99999, 0);
+      }
+    }
+  }
+  const bestTimes = {};
+  if (isPlainObject(dlRaw.bestTimes)) {
+    for (const k of Object.keys(dlRaw.bestTimes).slice(0, 32)) {
+      if (typeof k === "string" && k.length > 0 && k.length <= 40) {
+        bestTimes[k] = clampInt(dlRaw.bestTimes[k], 0, 999999, 0);
+      }
+    }
+  }
+  const dungeonLog = { foundIds, clearedCounts, bestTimes };
+
   const checkpointReason =
     typeof body.checkpointReason === "string" && VALID_REASONS.has(body.checkpointReason)
       ? body.checkpointReason
@@ -360,6 +388,7 @@ export function validateGameSavePayload(body) {
       survival,
       ownership,
       oath,
+      dungeonLog,
       hiddenGear,
       checkpointReason
     }

@@ -383,13 +383,27 @@
   - Added **Collection Book (`#collection-overlay`)** masking undiscovered weapons/spells/lore as `"???"` while showing discovery hints until genuinely unlocked.
 
 ### Regional Dungeon Gate Placement & Boss-Spirit Ally System (`client/js/oath.js`, `client/js/dungeons.js`, `client/js/multiplayer.js`, `server/multiplayer/rooms.js`)
-- **Spacious Biome Gate Placement (`client/js/dungeons.js`, `client/js/dungeonWorlds.js`)**: Spread all 11 main dungeon gates (`>= 64m` apart) into fitting biomes across Aethelgard (`trial_vault_e` `(38, 22)`, `stone_crypt_d` `(-62, -48)`, `spider_cave_c` `(-138, -118)`, `flooded_temple_c` `(158, 4)`, `fire_forge_b` `(168, 134)`, `ice_fortress_b` `(315, -415)`, `sky_ruins_a` `(298, -228)`, `mirror_maze_a` `(-222, -258)`, `shadow_realm_a` `(-238, 256)`, `boss_tower_s` `(0, -218)`, `endless_trial_s` `(0, 152)`).
+- **Spacious Biome Gate Placement (`client/js/dungeons.js`, `client/js/dungeonWorlds.js`)**: Placed all 11 main dungeon gates across Aethelgard by difficulty — easy starter gates right outside villages (`trial_vault_e` Rank E `(-60, 108)` by Sunlit Village, `stone_crypt_d` Rank D `(262, -12)` by Riverford Town), mid-tier Rank C gates in Whispering Forest & southern marshes (`spider_cave_c` `(-138, -118)`, `flooded_temple_c` `(228, 154)`), and high-rank B/A/S gates deep across outer frontiers (`fire_forge_b` `(298, 248)`, `ice_fortress_b` `(315, -415)`, `sky_ruins_a` `(375, -295)`, `mirror_maze_a` `(-342, -268)`, `shadow_realm_a` `(-368, 285)`, `boss_tower_s` `(0, -520)`, `endless_trial_s` `(0, 510)`).
+
+### Dynamic Weather, Conditional Hidden Gates, Map Ranks & Dungeon Log (`client/js/world.js`, `client/js/dungeons.js`, `client/js/ui.js`, `client/js/worldLife.js`)
+- **Weather & Conditional Hidden Gates (`HIDDEN_GATE_DEFS`)**: Added smooth dynamic weather (`clear` / `storm` / `blizzard`, `#weather-badge`) and 5 conditional hidden gates appearing only when requirements hold: **Quest-Gated** (*Moonfall Covenant Gate* at `(92, -178)` after `q3`), **Night-Only** (*Crescent Moonwell Rift* at `(-292, -172)` after dusk), **Bad-Weather-Only** (*Tempest-Bound Gale Vault* at `(332, -96)` during storms/blizzards), plus the 2 **Map-Fragment** gates.
+- **Minimap Gate Ranks & Dungeon Log (`#dungeon-log-overlay`, `[;]`)**: Minimap renders color-coded Rank badges (`E`–`S`, with green cleared borders) and hides unmanifested conditional gates; **Dungeon Log** lists **Cleared Gates** (with best times), **Found Gates**, and **Hidden-Clue Gates** (persisted in MongoDB `GameSave.dungeonLog`), while `updateDungeons` culls & skips distant gates outside `landmarkDrawRadius` to keep `updateWorldStreaming` chunk loads smooth.
 - **Boss Spirit Binding, Level Caps & Individual Leveling**:
   - Defeating Dungeon & World Bosses attempts a probabilistic **Spirit Binding Roll** (`50%–96%` chance by boss rank, player level, and rising `+12%` resonance pity per resist) to unlock original translucent boss-spirit silhouettes (`Vaelkar`, `Khareth`, `Thalassor`, `Ignis-Vael`, `Skarveth`, `Solarius`, `Nyxar`, `Vesper`, `Voryn`, `Iron Sovereign`).
   - Active Ally Cap (`getMaxActiveAllies(getPlayerLevel())`) scales with Story/Survival **Player Level** (`1` -> `2` -> `3` -> `4` -> `5`); individual spirits gain XP & kills up to **Lv.10** (`+12%` DMG / `+10%` HP per level) and persist in MongoDB (`GameSave.oath.allyStats`).
 - **Simple Command Keys & Multiplayer Companion Sync (`client/js/ui.js`, `client/js/multiplayer.js`, `server/multiplayer/rooms.js`)**:
   - Added `[Y]` Summon/Recall plus `[` (**Follow**), `]` (**Attack** within `32m` & locked-on target focus), and `\` (**Guard** anchored position within `16m`), alongside HUD command buttons and Warband stats in `[I]` Journal.
   - Enabled allies in **Story Mode**, **Survival Solo**, and **Survival Multiplayer** (capped cleanly to `1` simple synced companion per player in multiplayer via `player:state.activeAlly`).
+
+### Ancient Fantasy Interface Redesign & Searchable Help Slide Drawer (`client/index.html`, `client/style.css`, `client/js/ui.js`, `client/js/worldLife.js`, `client/js/modes.js`)
+- **Clean Corner-Anchored Layout (`--af-*` Fantasy Bronze & Parchment Theme)**:
+  - **Top Left (`#hud`)**: Health, Mana, Stamina, Survival Hunger / Bird Fuel, State badge, Oath/Allies (`[Y]`, `[`, `]`, `\`), and Pause `[B]`.
+  - **Top Right (`#top-right-nav`)**: Compass strip (`#region-badge`, `#time-badge`, `#weather-badge`) paired above the Circular Minimap (`E`–`S` gate rank labels, Fast Travel `[N]`, Dungeon Log `[;]`).
+  - **Bottom Center (`#hotbar-dock`)**: Quick-use Weapons (`[1]`–`[4]`, Axe, Hammer), Weapon Wheel `[Tab]`, Spells (`[5]`–`[0]`), Hidden Relic `[R]` & `[Book]`.
+  - **Right Side (`#quest-tracker`)**: Small, unobtrusive Quest Tracker positioned cleanly beneath the Minimap.
+  - **Left Side (`#left-social-dock`)**: Collapsible Multiplayer Party Roster (`#party-collapse-btn`) & Room Chat (`#chat-collapse-btn`).
+- **Right-Edge Help Slide Bar (`#help-drawer`, `#help-tab-btn` `"?"`, `[H]`)**: Starts hidden on load with only a small **`?`** tab on the right edge; clicking `?` or pressing `[H]` slides out a searchable Codex (`#help-search-input`) with tabs for **Controls**, **Weapons**, **Spells**, **Vehicles**, **Dungeons**, and **Tips**.
+- **Interface Size Scaling & Cutscene Clean Mode**: Added **Interface Size (`80%–125%`, `--hud-scale`)** inside Settings (`localStorage`-persisted) plus responsive media breakpoints, and added `body.cutscene-active` in `playCutscene()` / `closeCutscene()` to hide all HUD panels, trackers, sidebars, prompts, and nameplates during cutscenes.
 
 ## How to Run
 1. Install dependencies once: `npm install`

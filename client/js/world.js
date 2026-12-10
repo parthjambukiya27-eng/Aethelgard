@@ -46,6 +46,43 @@ export function isNightTime() {
   return gameState.timeOfDay < 0.23 || gameState.timeOfDay > 0.77;
 }
 
+export function isBadWeather() {
+  return gameState.weather === "storm" || gameState.weather === "blizzard";
+}
+
+export function getWeatherLabel() {
+  if (gameState.weather === "blizzard") return "BLIZZARD";
+  if (gameState.weather === "storm") return "STORM";
+  return "CLEAR";
+}
+
+export function setWorldWeather(kind, silent) {
+  const valid = kind === "storm" || kind === "blizzard" ? kind : "clear";
+  gameState.weather = valid;
+  gameState.weatherTimer = valid === "clear" ? 90 : 55;
+  updateDayNight(0, true);
+  if (!silent) {
+    if (valid === "blizzard") showCombatToast("A Freezing Blizzard Sweeps the Highlands!", 2.2);
+    else if (valid === "storm") showCombatToast("Dark Storm Clouds Gather Across Aethelgard!", 2.2);
+    else showCombatToast("The Skies Clear Across Aethelgard.", 1.6);
+  }
+  return valid;
+}
+
+export function updateWeather(dt) {
+  if (gameState.inDungeon || isModalOpen() || gameState.isDead || dt <= 0) return;
+  gameState.weatherTimer = (typeof gameState.weatherTimer === "number" ? gameState.weatherTimer : 85) - dt;
+  if (gameState.weatherTimer <= 0) {
+    if (gameState.weather === "clear") {
+      const pPos = refs.playerGroup ? refs.playerGroup.position : null;
+      const snowy = pPos ? ((pPos.x > 80 && pPos.z < -60) || (pPos.x > 250 && pPos.z < -300)) : false;
+      setWorldWeather(snowy ? "blizzard" : "storm", false);
+    } else {
+      setWorldWeather("clear", false);
+    }
+  }
+}
+
 export function getRegionWeights(x, z) {
   const villageW = 1 - smoothstep(32, 68, Math.hypot(x + 95, z - 85));
   const forestW = 1 - smoothstep(36, 86, Math.hypot(x + 105, z + 85));
@@ -454,29 +491,33 @@ export function updateDayNight(dt, forceSkyRefresh) {
 
   const dayFactor = smoothstep(-0.14, 0.28, sunElev);
   const twilightFactor = Math.max(0, 1 - Math.abs(sunElev) / 0.26);
+  const stormDim = isBadWeather() ? 0.72 : 1.0;
 
-  refs.skyData.starMat.opacity = (1 - smoothstep(-0.22, 0.14, sunElev)) * 0.92;
-  refs.skyData.cloudMat.color.lerpColors(_dnColors.nightCloud, _dnColors.dayCloud, dayFactor);
+  refs.skyData.starMat.opacity = isBadWeather()
+    ? 0.08
+    : (1 - smoothstep(-0.22, 0.14, sunElev)) * 0.92;
+  refs.skyData.cloudMat.color.lerpColors(_dnColors.nightCloud, _dnColors.dayCloud, dayFactor * stormDim);
 
   if (sunElev >= -0.05) {
     refs.skyData.sunDirX = sunHoriz * 0.72;
     refs.skyData.sunDirY = Math.max(0.24, sunElev);
     refs.skyData.sunDirZ = -0.35;
     refs.sunLight.color.lerpColors(_dnColors.duskSun, _dnColors.daySun, smoothstep(0.0, 0.35, sunElev));
-    refs.sunLight.intensity = 0.35 + dayFactor * 0.98;
+    refs.sunLight.intensity = (0.35 + dayFactor * 0.98) * stormDim;
   } else {
     refs.skyData.sunDirX = -sunHoriz * 0.72;
     refs.skyData.sunDirY = Math.max(0.28, -sunElev);
     refs.skyData.sunDirZ = 0.35;
     refs.sunLight.color.copy(_dnColors.nightMoon);
-    refs.sunLight.intensity = 0.28;
+    refs.sunLight.intensity = 0.28 * stormDim;
   }
 
-  refs.hemiLight.intensity = 0.24 + dayFactor * 0.52;
+  refs.hemiLight.intensity = (0.24 + dayFactor * 0.52) * (isBadWeather() ? 0.84 : 1.0);
   refs.hemiLight.color.lerpColors(_dnColors.nightMoon, _dnColors.daySun, dayFactor);
 
   _dnColors.zTmp.lerpColors(_dnColors.nightFog, _dnColors.dayFog, dayFactor);
   _dnColors.zTmp.lerp(_dnColors.duskFog, twilightFactor * 0.55);
+  if (isBadWeather()) _dnColors.zTmp.lerp(_dnColors.nightFog, 0.38);
   refs.scene.fog.color.copy(_dnColors.zTmp);
 
   refs.skyData.skyRefreshTimer -= dt;
@@ -510,11 +551,12 @@ export function updateDayNight(dt, forceSkyRefresh) {
 
 export function advanceTimeOfDay(hours) {
   gameState.timeOfDay = (gameState.timeOfDay + hours / 24) % 1;
+  updateWeather(hours * 10);
   updateDayNight(0, true);
   updateSunShadow();
   const hr = Math.floor(gameState.timeOfDay * 24);
   const label = (hr >= 6 && hr < 19) ? "Daytime" : "Nighttime";
-  showCombatToast("Time advanced (" + label + ")", 1.2);
+  showCombatToast("Time advanced (" + label + " • " + getWeatherLabel() + ")", 1.2);
 }
 
 // ============================================================================

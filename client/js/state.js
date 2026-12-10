@@ -157,6 +157,8 @@ export const gameState = {
   minimapWorldMode: false,
 
   timeOfDay: 0.36, // 0..1 (0.25 dawn, 0.5 noon, 0.75 dusk, 0/1 midnight)
+  weather: "clear", // "clear" | "storm" | "blizzard"
+  weatherTimer: 85,
   gold: 0,
   enemiesDefeated: 0,
   materials: {
@@ -207,6 +209,12 @@ export const gameState = {
   dungeonClearOpen: false,
   leaderboardOpen: false,
   collectionBookOpen: false,
+  dungeonLogOpen: false,
+  dungeonLog: {
+    foundIds: [],
+    clearedCounts: {},
+    bestTimes: {}
+  },
   inDungeon: false,
   activeHiddenWeapon: "",
   activeHiddenSpell: "",
@@ -261,7 +269,8 @@ export const gameState = {
     fov: 60,
     cameraShake: true,
     showDamageNumbers: true,
-    showFpsCounter: true
+    showFpsCounter: true,
+    uiScale: 1.0
   }
 };
 
@@ -275,7 +284,8 @@ export const DEFAULT_SETTINGS = {
   fov: 60,
   cameraShake: true,
   showDamageNumbers: true,
-  showFpsCounter: true
+  showFpsCounter: true,
+  uiScale: 1.0
 };
 
 export function addCollectedMaterial(type, amount) {

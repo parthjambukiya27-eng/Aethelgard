@@ -248,8 +248,9 @@ export function createGuardianEnemy(customPatrol, customName, variant) {
     windupDuration: isStalker ? 0.38 : (isBrute ? 0.78 : (isBoss ? 0.64 : 0.56)),
     recoverDuration: isStalker ? 0.52 : (isBrute ? 0.90 : 0.72),
     staggerThreshold: isBoss ? 4 : (isBrute ? 3 : 2),
-    noticeRange: isBoss ? 28.0 : CONFIG.enemyNoticeRange,
-    loseRange: isBoss ? 42.0 : CONFIG.enemyLoseRange,
+    noticeRange: isBoss ? 24.0 : CONFIG.enemyNoticeRange,
+    loseRange: isBoss ? 36.0 : CONFIG.enemyLoseRange,
+    homeRadius: isBoss ? 48.0 : 34.0,
     bossSlamCooldown: 4.5,
     bossBoltCooldown: 3.5,
     bossChargeCooldown: 6.0,
@@ -259,10 +260,10 @@ export function createGuardianEnemy(customPatrol, customName, variant) {
     state: "PATROL",
     stateTimer: 0,
     patrolPoints: customPatrol || [
-      [0, -20],
-      [10, -21],
-      [4, -29],
-      [-10, -22]
+      [0, -28],
+      [12, -28],
+      [4, -36],
+      [-12, -29]
     ],
     patrolIndex: 1,
     patrolWaitTimer: 0.5,
@@ -404,10 +405,11 @@ export function createArcherEnemy(customPatrol, customName) {
     state: "PATROL",
     stateTimer: 0,
     patrolPoints: customPatrol || [
-      [16, -18],
-      [20, -27],
-      [11, -28]
+      [18, -28],
+      [22, -35],
+      [13, -36]
     ],
+    homeRadius: 36.0,
     patrolIndex: 1,
     patrolWaitTimer: 0.6,
     loseTargetTimer: 0,
@@ -859,6 +861,7 @@ export function resetSingleEnemy(en) {
   en.patrolIndex = 1;
   en.patrolWaitTimer = 0.5;
   en.loseTargetTimer = 0;
+  en.leashCooldown = 0;
   en.hitFlashTimer = 0;
   en.frozenTimer = 0;
   en.lightHitsTaken = 0;
@@ -1092,7 +1095,7 @@ export function alertNearbyAllies(sourceEn, radius) {
   const sz = sourceEn.group.position.z;
   for (let i = 0; i < refs.enemies.length; i++) {
     const ally = refs.enemies[i];
-    if (!ally || ally === sourceEn || ally.state !== "PATROL" || ally.isBoss || !ally.group) continue;
+    if (!ally || ally === sourceEn || ally.state !== "PATROL" || ally.isBoss || (ally.leashCooldown || 0) > 0 || !ally.group) continue;
     const dist = Math.hypot(ally.group.position.x - sx, ally.group.position.z - sz);
     if (dist <= r) {
       ally.state = "CHASE";
@@ -1290,6 +1293,52 @@ function updateWebGlobs(dt) {
   }
 }
 
+function getEnemyHomeAnchor(en) {
+  if (en._homeAnchor) return en._homeAnchor;
+  const pts = en && Array.isArray(en.patrolPoints) ? en.patrolPoints : null;
+  if (pts && pts.length > 0) {
+    let sx = 0;
+    let sz = 0;
+    for (let i = 0; i < pts.length; i++) {
+      sx += pts[i][0];
+      sz += pts[i][1];
+    }
+    en._homeAnchor = { x: sx / pts.length, z: sz / pts.length };
+  } else {
+    const pos = en && en.group ? en.group.position : { x: 0, z: 0 };
+    en._homeAnchor = { x: pos.x, z: pos.z };
+  }
+  return en._homeAnchor;
+}
+
+function getEnemyHomeRadius(en) {
+  if (en && en.isDungeonEnemy) return 90;
+  return (en && en.homeRadius) || (en && en.isBoss ? 48 : 34);
+}
+
+function isPlayerInsideTerritory(en, pPos) {
+  const home = getEnemyHomeAnchor(en);
+  const maxR = getEnemyHomeRadius(en);
+  return Math.hypot(pPos.x - home.x, pPos.z - home.z) <= maxR;
+}
+
+function disengageEnemyToHome(en) {
+  en.state = "PATROL";
+  en.stateTimer = 0;
+  en.patrolIndex = 0;
+  en.patrolWaitTimer = 0.25;
+  en.loseTargetTimer = 0;
+  en.alertTimer = 0;
+  en.leashCooldown = 2.2;
+  en.isSlamWindup = false;
+  en.isChargeWindup = false;
+  if (en.parts && en.parts.slamRing) en.parts.slamRing.visible = false;
+  if (en.parts && en.parts.telegraphMesh && en.parts.telegraphMesh.material && en.parts.telegraphMesh.material.emissive) {
+    en.parts.telegraphMesh.material.emissive.setHex(0x000000);
+  }
+  if (en.parts && en.parts.bodyPivot) en.parts.bodyPivot.rotation.x = 0;
+}
+
 export function updateSingleEnemy(en, dt, enemyIndex) {
   if (en.ambushDormant) return;
   const ePos = en.group.position;
@@ -1300,6 +1349,7 @@ export function updateSingleEnemy(en, dt, enemyIndex) {
   if (en._sideStepTimer > 0) en._sideStepTimer = Math.max(0, en._sideStepTimer - dt);
   if (en._aiDashCooldown > 0) en._aiDashCooldown = Math.max(0, en._aiDashCooldown - dt);
   if (en._aiDashTimer > 0) en._aiDashTimer = Math.max(0, en._aiDashTimer - dt);
+  if (en.leashCooldown > 0) en.leashCooldown = Math.max(0, en.leashCooldown - dt);
 
   if (en.hitFlashTimer > 0) {
     en.hitFlashTimer -= dt;
@@ -1417,16 +1467,20 @@ export function updateSingleEnemy(en, dt, enemyIndex) {
       en.parts.rightArm.rotation.x = -0.3;
       if (en.stateTimer <= 0) {
         en.parts.bodyPivot.rotation.x = 0;
-        en.state = gameState.isDead ? "PATROL" : "CHASE";
+        if (gameState.isDead || !isPlayerInsideTerritory(en, pPos)) {
+          disengageEnemyToHome(en);
+        } else {
+          en.state = "CHASE";
+        }
       }
     } else if (en.state === "PATROL") {
       en.parts.bodyPivot.rotation.x = 0;
       en.parts.telegraphMesh.material.emissive.setHex(0x000000);
 
-      if (!gameState.isDead && distToPlayer <= nRange) {
+      if (!gameState.isDead && (en.leashCooldown || 0) <= 0 && distToPlayer <= nRange && isPlayerInsideTerritory(en, pPos)) {
         const forward = new THREE.Vector3(Math.sin(en.group.rotation.y), 0, Math.cos(en.group.rotation.y));
         const toPlayer = new THREE.Vector3(dx, 0, dz).normalize();
-        if (forward.dot(toPlayer) > -0.15 || distToPlayer <= 11.5) {
+        if (forward.dot(toPlayer) > -0.15 || distToPlayer <= Math.min(10.5, nRange)) {
           en.state = "CHASE";
           en.alertTimer = 1.3;
           en.loseTargetTimer = 0;
@@ -1458,78 +1512,88 @@ export function updateSingleEnemy(en, dt, enemyIndex) {
       en.parts.telegraphMesh.material.emissive.setHex(0x000000);
 
       if (gameState.isDead) {
-        en.state = "PATROL";
+        disengageEnemyToHome(en);
       } else {
-        turnToward(en.group, pPos.x, pPos.z, 9, dt);
-        if (distToPlayer > lRange) {
-          en.loseTargetTimer += dt;
-          if (en.loseTargetTimer > 3.2) {
-            en.state = "PATROL";
+        const homeAnchor = getEnemyHomeAnchor(en);
+        const homeRadius = getEnemyHomeRadius(en);
+        const enemyDistFromHome = Math.hypot(ePos.x - homeAnchor.x, ePos.z - homeAnchor.z);
+        const playerDistFromHome = Math.hypot(pPos.x - homeAnchor.x, pPos.z - homeAnchor.z);
+
+        if (playerDistFromHome > homeRadius || enemyDistFromHome > homeRadius) {
+          disengageEnemyToHome(en);
+        } else {
+          turnToward(en.group, pPos.x, pPos.z, 9, dt);
+          if (distToPlayer > lRange) {
+            en.loseTargetTimer += dt;
+            if (en.loseTargetTimer > 1.2) {
+              disengageEnemyToHome(en);
+            }
+          } else {
             en.loseTargetTimer = 0;
           }
-        } else {
-          en.loseTargetTimer = 0;
         }
 
-        let allySwingingNear = false;
-        if (!en.isBoss && en.type === "guardian" && distToPlayer <= atkRange + 1.8) {
-          for (let j = 0; j < refs.enemies.length; j++) {
-            const other = refs.enemies[j];
-            if (!other || other === en || other.state === "DEAD" || other.isBoss) continue;
-            if ((other.state === "ATTACK_WINDUP" || other.state === "ATTACK_STRIKE") && other.group.position.distanceTo(pPos) <= 4.0) {
-              allySwingingNear = true;
-              break;
+        if (en.state === "CHASE") {
+          let allySwingingNear = false;
+          if (!en.isBoss && en.type === "guardian" && distToPlayer <= atkRange + 1.8) {
+            for (let j = 0; j < refs.enemies.length; j++) {
+              const other = refs.enemies[j];
+              if (!other || other === en || other.state === "DEAD" || other.isBoss) continue;
+              if ((other.state === "ATTACK_WINDUP" || other.state === "ATTACK_STRIKE") && other.group.position.distanceTo(pPos) <= 4.0) {
+                allySwingingNear = true;
+                break;
+              }
             }
           }
-        }
 
-        if (isBossActor && bossPhase >= 2 && en.bossSlamCooldown <= 0 && distToPlayer <= 6.4) {
-          en.isSlamWindup = true;
-          en.isChargeWindup = false;
-          en.bossSlamCooldown = bossPhase === 3 ? 4.4 : 5.5;
-          en.state = "ATTACK_WINDUP";
-          en.stateTimer = 0.85;
-          en.attackDidHit = false;
-        } else if (isBossActor && bossPhase >= 2 && en.bossChargeCooldown <= 0 && distToPlayer >= 6.5 && distToPlayer <= 18.0 && Math.abs(pPos.y - ePos.y) < 3.0) {
-          en.isChargeWindup = true;
-          en.isSlamWindup = false;
-          en.bossChargeCooldown = bossPhase === 3 ? 5.2 : 6.5;
-          en.state = "ATTACK_WINDUP";
-          en.stateTimer = 0.62;
-          en.attackDidHit = false;
-        } else if ((en.type === "silt_crawler" || en.type === "spider_boss") && distToPlayer >= 6.5 && distToPlayer <= 20.0) {
-          en.webSpitCooldown = Math.max(0, (en.webSpitCooldown || 0) - dt);
-          if (en.webSpitCooldown <= 0) {
-            en.webSpitCooldown = en.type === "spider_boss" ? 3.2 : 4.2;
-            if (en.type === "spider_boss" && bossPhase >= 3) {
-              spawnWebGlobProjectile(en, -0.2);
-              spawnWebGlobProjectile(en, 0);
-              spawnWebGlobProjectile(en, 0.2);
+          if (isBossActor && bossPhase >= 2 && en.bossSlamCooldown <= 0 && distToPlayer <= 6.4) {
+            en.isSlamWindup = true;
+            en.isChargeWindup = false;
+            en.bossSlamCooldown = bossPhase === 3 ? 4.4 : 5.5;
+            en.state = "ATTACK_WINDUP";
+            en.stateTimer = 0.85;
+            en.attackDidHit = false;
+          } else if (isBossActor && bossPhase >= 2 && en.bossChargeCooldown <= 0 && distToPlayer >= 6.5 && distToPlayer <= 18.0 && Math.abs(pPos.y - ePos.y) < 3.0) {
+            en.isChargeWindup = true;
+            en.isSlamWindup = false;
+            en.bossChargeCooldown = bossPhase === 3 ? 5.2 : 6.5;
+            en.state = "ATTACK_WINDUP";
+            en.stateTimer = 0.62;
+            en.attackDidHit = false;
+          } else if ((en.type === "silt_crawler" || en.type === "spider_boss") && distToPlayer >= 6.5 && distToPlayer <= 20.0) {
+            en.webSpitCooldown = Math.max(0, (en.webSpitCooldown || 0) - dt);
+            if (en.webSpitCooldown <= 0) {
+              en.webSpitCooldown = en.type === "spider_boss" ? 3.2 : 4.2;
+              if (en.type === "spider_boss" && bossPhase >= 3) {
+                spawnWebGlobProjectile(en, -0.2);
+                spawnWebGlobProjectile(en, 0);
+                spawnWebGlobProjectile(en, 0.2);
+              } else {
+                spawnWebGlobProjectile(en, 0);
+              }
+            }
+          }
+          if (en.state === "CHASE" && distToPlayer <= atkRange && !allySwingingNear) {
+            en.isSlamWindup = false;
+            en.isChargeWindup = false;
+            en.state = "ATTACK_WINDUP";
+            en.stateTimer = wDur;
+            en.attackDidHit = false;
+          } else if (en.state === "CHASE" && distToPlayer > 0.1) {
+            const steer = computeEnemySteerDir(en, enemyIndex || 0, refs.enemies, pPos);
+            if (en.type === "stalker" && distToPlayer > 4.2 && distToPlayer < 11.0 && (en._aiDashCooldown || 0) <= 0) {
+              en._aiDashTimer = 0.3;
+              en._aiDashCooldown = 4.2;
+            }
+            if (allySwingingNear) {
+              moveSpeed = chSpeed * 0.68;
+              ePos.x += steer.tanX * moveSpeed * dt;
+              ePos.z += steer.tanZ * moveSpeed * dt;
             } else {
-              spawnWebGlobProjectile(en, 0);
+              moveSpeed = chSpeed * ((en._aiDashTimer || 0) > 0 ? 1.75 : 1.0);
+              ePos.x += steer.x * moveSpeed * dt;
+              ePos.z += steer.z * moveSpeed * dt;
             }
-          }
-        }
-        if (en.state === "CHASE" && distToPlayer <= atkRange && !allySwingingNear) {
-          en.isSlamWindup = false;
-          en.isChargeWindup = false;
-          en.state = "ATTACK_WINDUP";
-          en.stateTimer = wDur;
-          en.attackDidHit = false;
-        } else if (en.state === "CHASE" && distToPlayer > 0.1) {
-          const steer = computeEnemySteerDir(en, enemyIndex || 0, refs.enemies, pPos);
-          if (en.type === "stalker" && distToPlayer > 4.2 && distToPlayer < 11.0 && (en._aiDashCooldown || 0) <= 0) {
-            en._aiDashTimer = 0.3;
-            en._aiDashCooldown = 4.2;
-          }
-          if (allySwingingNear) {
-            moveSpeed = chSpeed * 0.68;
-            ePos.x += steer.tanX * moveSpeed * dt;
-            ePos.z += steer.tanZ * moveSpeed * dt;
-          } else {
-            moveSpeed = chSpeed * ((en._aiDashTimer || 0) > 0 ? 1.75 : 1.0);
-            ePos.x += steer.x * moveSpeed * dt;
-            ePos.z += steer.z * moveSpeed * dt;
           }
         }
       }
@@ -1627,7 +1691,11 @@ export function updateSingleEnemy(en, dt, enemyIndex) {
       en.parts.leftArm.rotation.x *= 1 - p;
       en.parts.bodyPivot.rotation.x = 0.2 * (1 - p);
       if (en.stateTimer <= 0) {
-        en.state = gameState.isDead ? "PATROL" : "CHASE";
+        if (gameState.isDead || !isPlayerInsideTerritory(en, pPos)) {
+          disengageEnemyToHome(en);
+        } else {
+          en.state = "CHASE";
+        }
       }
     }
   } else {
@@ -1638,13 +1706,17 @@ export function updateSingleEnemy(en, dt, enemyIndex) {
       en.parts.leftArm.rotation.x = -0.4;
       if (en.stateTimer <= 0) {
         en.parts.bodyPivot.rotation.x = 0;
-        en.state = gameState.isDead ? "PATROL" : "CHASE";
+        if (gameState.isDead || !isPlayerInsideTerritory(en, pPos)) {
+          disengageEnemyToHome(en);
+        } else {
+          en.state = "CHASE";
+        }
       }
     } else if (en.state === "PATROL") {
       en.parts.bodyPivot.rotation.x = 0;
       en.parts.telegraphMesh.material.emissive.setHex(0x000000);
 
-      if (!gameState.isDead && distToPlayer <= CONFIG.archerNoticeRange) {
+      if (!gameState.isDead && (en.leashCooldown || 0) <= 0 && distToPlayer <= CONFIG.archerNoticeRange && isPlayerInsideTerritory(en, pPos)) {
         en.state = "CHASE";
         en.alertTimer = 1.3;
         en.loseTargetTimer = 0;
@@ -1675,34 +1747,44 @@ export function updateSingleEnemy(en, dt, enemyIndex) {
       en.parts.telegraphMesh.material.emissive.setHex(0x000000);
 
       if (gameState.isDead) {
-        en.state = "PATROL";
+        disengageEnemyToHome(en);
       } else {
-        turnToward(en.group, pPos.x, pPos.z, 10, dt);
-        if (distToPlayer > CONFIG.archerLoseRange) {
-          en.loseTargetTimer += dt;
-          if (en.loseTargetTimer > 3.5) {
-            en.state = "PATROL";
+        const homeAnchor = getEnemyHomeAnchor(en);
+        const homeRadius = getEnemyHomeRadius(en);
+        const enemyDistFromHome = Math.hypot(ePos.x - homeAnchor.x, ePos.z - homeAnchor.z);
+        const playerDistFromHome = Math.hypot(pPos.x - homeAnchor.x, pPos.z - homeAnchor.z);
+
+        if (playerDistFromHome > homeRadius || enemyDistFromHome > homeRadius) {
+          disengageEnemyToHome(en);
+        } else {
+          turnToward(en.group, pPos.x, pPos.z, 10, dt);
+          if (distToPlayer > CONFIG.archerLoseRange) {
+            en.loseTargetTimer += dt;
+            if (en.loseTargetTimer > 1.2) {
+              disengageEnemyToHome(en);
+            }
+          } else {
             en.loseTargetTimer = 0;
           }
-        } else {
-          en.loseTargetTimer = 0;
-        }
 
-        if (distToPlayer < CONFIG.archerMinRange && distToPlayer > 0.1) {
-          // Backpedal away when player gets too close
-          moveSpeed = CONFIG.archerMoveSpeed;
-          ePos.x -= (dx / distToPlayer) * moveSpeed * dt;
-          ePos.z -= (dz / distToPlayer) * moveSpeed * dt;
-        } else if (distToPlayer > CONFIG.archerMaxRange) {
-          // Move into optimal bow range
-          moveSpeed = CONFIG.archerMoveSpeed;
-          ePos.x += (dx / distToPlayer) * moveSpeed * dt;
-          ePos.z += (dz / distToPlayer) * moveSpeed * dt;
-        } else {
-          // Within range -> aim and fire!
-          en.state = "ATTACK_WINDUP";
-          en.stateTimer = 0.85;
-          en.attackDidHit = false;
+          if (en.state === "CHASE") {
+            if (distToPlayer < CONFIG.archerMinRange && distToPlayer > 0.1) {
+              // Backpedal away when player gets too close
+              moveSpeed = CONFIG.archerMoveSpeed;
+              ePos.x -= (dx / distToPlayer) * moveSpeed * dt;
+              ePos.z -= (dz / distToPlayer) * moveSpeed * dt;
+            } else if (distToPlayer > CONFIG.archerMaxRange) {
+              // Move into optimal bow range
+              moveSpeed = CONFIG.archerMoveSpeed;
+              ePos.x += (dx / distToPlayer) * moveSpeed * dt;
+              ePos.z += (dz / distToPlayer) * moveSpeed * dt;
+            } else {
+              // Within range -> aim and fire!
+              en.state = "ATTACK_WINDUP";
+              en.stateTimer = 0.85;
+              en.attackDidHit = false;
+            }
+          }
         }
       }
     } else if (en.state === "ATTACK_WINDUP") {
@@ -1733,7 +1815,11 @@ export function updateSingleEnemy(en, dt, enemyIndex) {
         ePos.z += tanZ * strafeSpeed * dt;
       }
       if (en.stateTimer <= 0) {
-        en.state = gameState.isDead ? "PATROL" : "CHASE";
+        if (gameState.isDead || !isPlayerInsideTerritory(en, pPos)) {
+          disengageEnemyToHome(en);
+        } else {
+          en.state = "CHASE";
+        }
       }
     }
   }

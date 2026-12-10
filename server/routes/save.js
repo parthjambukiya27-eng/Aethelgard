@@ -89,6 +89,7 @@ function sanitizeSaveDoc(doc) {
     story,
     survival,
     ownership,
+    dungeonLog: plain.dungeonLog || { foundIds: [], clearedCounts: {}, bestTimes: {} },
     hiddenGear: plain.hiddenGear || { weapon: "", spell: "" },
     checkpointReason: plain.checkpointReason,
     savedAt: plain.savedAt

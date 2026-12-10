@@ -24,7 +24,7 @@
   </div>
 
   <!-- =======================================================================
-       3. HUD: HEALTH & STAMINA BARS
+       3. TOP-LEFT HUD: HEALTH, STAMINA, MANA & ALLY / STATUS BARS
        ======================================================================= -->
   <div id="hud">
     <div class="stat-panel">
@@ -40,16 +40,6 @@
 
       <div class="stat-row">
         <div class="stat-label">
-          <span>STAMINA</span>
-          <span id="stamina-value">100 / 100</span>
-        </div>
-        <div class="bar-track" id="stamina-track">
-          <div id="stamina-fill" class="bar-fill stamina-fill" style="width: 100%;"></div>
-        </div>
-      </div>
-
-      <div class="stat-row">
-        <div class="stat-label">
           <span>MANA</span>
           <span id="mana-value">100 / 100</span>
         </div>
@@ -58,37 +48,14 @@
         </div>
       </div>
 
-      <div class="weapon-bar">
-        <span id="slot-sword" class="weapon-slot active">[1] Sword</span>
-        <span id="slot-bow" class="weapon-slot">[2] Bow</span>
-        <span id="slot-spear" class="weapon-slot">[3] Spear</span>
-        <span id="slot-dualswords" class="weapon-slot">[4] Dual</span>
-        <span id="slot-axe" class="weapon-slot">Axe</span>
-        <span id="slot-hammer" class="weapon-slot">Hammer</span>
-      </div>
-
-      <div class="weapon-stats" id="weapon-stats">
-        DMG 20/45 • SPD 0.38s • RCH 2.9 • STAM 12/28
-      </div>
-
-      <button id="open-wheel-btn" type="button" class="hud-mini-btn wheel-hud-btn">Weapon Wheel [Tab]</button>
-
-      <div class="arrow-row" id="arrow-row">
-        <span id="ammo-label">ARROWS</span>
-        <span id="arrow-value">20 / 20</span>
-      </div>
-
-      <div class="spell-bar" id="spell-bar">
-        <span id="spell-slot-fireball" class="spell-slot active" title="Fireball [5]">[5] Fire <span class="spell-cd" id="spell-cd-fireball"></span></span>
-        <span id="spell-slot-freeze" class="spell-slot" title="Ice Freeze [6]">[6] Ice <span class="spell-cd" id="spell-cd-freeze"></span></span>
-        <span id="spell-slot-lightning" class="spell-slot" title="Lightning Strike [7]">[7] Bolt <span class="spell-cd" id="spell-cd-lightning"></span></span>
-        <span id="spell-slot-heal" class="spell-slot" title="Healing [8]">[8] Heal <span class="spell-cd" id="spell-cd-heal"></span></span>
-        <span id="spell-slot-shield" class="spell-slot" title="Arcane Shield [9]">[9] Ward <span class="spell-cd" id="spell-cd-shield"></span></span>
-        <span id="spell-slot-dash" class="spell-slot" title="Wind Dash [0]">[0] Dash <span class="spell-cd" id="spell-cd-dash"></span></span>
-      </div>
-
-      <div class="spell-stats" id="spell-stats">
-        Fireball • DMG 42 • MANA 22 • CD 2.2s
+      <div class="stat-row">
+        <div class="stat-label">
+          <span>STAMINA</span>
+          <span id="stamina-value">100 / 100</span>
+        </div>
+        <div class="bar-track" id="stamina-track">
+          <div id="stamina-fill" class="bar-fill stamina-fill" style="width: 100%;"></div>
+        </div>
       </div>
 
       <div class="stat-row hidden" id="hunger-row">
@@ -111,7 +78,11 @@
         </div>
       </div>
 
-      <div id="state-badge">IDLE</div>
+      <div class="vitals-footer-row">
+        <div id="state-badge">IDLE</div>
+        <button id="pause-menu-btn" type="button" class="hud-mini-btn" title="Pause Menu (B)">Pause [B]</button>
+      </div>
+
       <div class="stat-row" id="oath-row">
         <div class="stat-label">
           <span id="oath-rank-label">OATH LV.1</span>
@@ -130,101 +101,124 @@
         <button id="ally-cmd-attack" type="button" class="hud-mini-btn cmd-btn" title="Aggressive Attack (])">Attack []]</button>
         <button id="ally-cmd-guard" type="button" class="hud-mini-btn cmd-btn" title="Guard Spot (\)">Guard [\]</button>
       </div>
-      <div class="oath-ally-row hidden-relic-hud-row">
+      <div id="survival-night-badge" class="hidden">NIGHT FURY: ENEMIES +45% DMG</div>
+      <button id="hud-camp-btn" type="button" class="hud-mini-btn hidden">Craft &amp; Camp [K]</button>
+    </div>
+  </div>
+
+  <!-- =======================================================================
+       3B. BOTTOM-CENTER QUICK-USE WEAPONS & SPELLS DOCK
+       ======================================================================= -->
+  <div id="hotbar-dock">
+    <div class="hotbar-stats-strip">
+      <span class="weapon-stats" id="weapon-stats">DMG 20/45 • SPD 0.38s • RCH 2.9 • STAM 12/28</span>
+      <span class="arrow-row" id="arrow-row">
+        <span id="ammo-label">ARROWS</span>
+        <span id="arrow-value">20 / 20</span>
+      </span>
+      <span class="spell-stats" id="spell-stats">Fireball • DMG 42 • MANA 22 • CD 2.2s</span>
+    </div>
+    <div class="hotbar-slots-row">
+      <div class="weapon-bar">
+        <span id="slot-sword" class="weapon-slot active">[1] Sword</span>
+        <span id="slot-bow" class="weapon-slot">[2] Bow</span>
+        <span id="slot-spear" class="weapon-slot">[3] Spear</span>
+        <span id="slot-dualswords" class="weapon-slot">[4] Dual</span>
+        <span id="slot-axe" class="weapon-slot">Axe</span>
+        <span id="slot-hammer" class="weapon-slot">Hammer</span>
+      </div>
+      <button id="open-wheel-btn" type="button" class="hud-mini-btn wheel-hud-btn">Wheel [Tab]</button>
+      <div class="hotbar-divider"></div>
+      <div class="spell-bar" id="spell-bar">
+        <span id="spell-slot-fireball" class="spell-slot active" title="Fireball [5]">[5] Fire <span class="spell-cd" id="spell-cd-fireball"></span></span>
+        <span id="spell-slot-freeze" class="spell-slot" title="Ice Freeze [6]">[6] Ice <span class="spell-cd" id="spell-cd-freeze"></span></span>
+        <span id="spell-slot-lightning" class="spell-slot" title="Lightning Strike [7]">[7] Bolt <span class="spell-cd" id="spell-cd-lightning"></span></span>
+        <span id="spell-slot-heal" class="spell-slot" title="Healing [8]">[8] Heal <span class="spell-cd" id="spell-cd-heal"></span></span>
+        <span id="spell-slot-shield" class="spell-slot" title="Arcane Shield [9]">[9] Ward <span class="spell-cd" id="spell-cd-shield"></span></span>
+        <span id="spell-slot-dash" class="spell-slot" title="Wind Dash [0]">[0] Dash <span class="spell-cd" id="spell-cd-dash"></span></span>
+      </div>
+      <div class="hotbar-relic-group">
         <span id="hidden-relic-status">Relics: 0/18</span>
         <button id="hidden-spell-btn" type="button" class="hud-mini-btn relic-btn">Relic [R]</button>
         <button id="open-collection-btn" type="button" class="hud-mini-btn">Book</button>
       </div>
-      <div id="survival-night-badge" class="hidden">NIGHT FURY: ENEMIES +45% DMG</div>
-      <button id="hud-camp-btn" type="button" class="hud-mini-btn hidden">Craft &amp; Camp [K]</button>
-    </div>
-
-    <div id="quest-tracker">
-      <div class="qt-story-title" id="story-chapter-label">PART I: SHADOWS OVER RUINS</div>
-      <div class="qt-story-body" id="story-objective-label">Defeat 2 enemies (0 / 2)</div>
-      <div class="qt-divider"></div>
-      <div class="qt-header">
-        <span>SIDE QUESTS</span>
-        <span id="qt-count">0 / 5</span>
-      </div>
-      <div id="qt-body">Talk to Hunter Lyra or visit Sunlit Village (SW).</div>
     </div>
   </div>
 
   <!-- =======================================================================
-       4. ON-SCREEN CONTROLS LIST
+       4. TOP-RIGHT COMPASS & MINI-MAP + RIGHT QUEST TRACKER
        ======================================================================= -->
-  <div id="controls-panel">
-    <div class="controls-header">
-      <span>CONTROLS</span>
-      <div class="controls-btns">
-        <button id="pause-menu-btn" type="button" title="Pause Menu (B)">Pause [B]</button>
-        <button id="toggle-controls-btn" type="button" title="Toggle Controls (H)">Hide [H]</button>
+  <div id="top-right-nav">
+    <div id="compass-container">
+      <div id="compass-strip">
+        <div id="compass-track"></div>
+        <div class="compass-needle"></div>
+      </div>
+      <div class="compass-badges">
+        <div id="region-badge">Ancient Courtyard</div>
+        <div id="time-badge">DAY 09:00</div>
+        <div id="weather-badge">CLEAR</div>
+        <div id="mp-room-badge" class="hidden">CO-OP ROOM</div>
       </div>
     </div>
-    <div id="gamepad-status-badge" class="gamepad-badge hidden">Controller Ready</div>
-    <ul id="controls-list">
-      <li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> or Arrows — Walk</li>
-      <li>Hold <kbd>Shift</kbd> — Run (uses Stamina)</li>
-      <li><kbd>Space</kbd> — Jump</li>
-      <li><kbd>C</kbd> — Dodge Roll (uses Stamina, dodges hits)</li>
-      <li><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd> <kbd>4</kbd> — Quick Weapons (Sword / Bow / Spear / Dual)</li>
-      <li>Hold <kbd>Tab</kbd> — Open Weapon Wheel (Axe, Hammer &amp; All Weapons)</li>
-      <li><kbd>5</kbd>-<kbd>0</kbd> / <kbd>Z</kbd> — Select / Cycle Magic Spells</li>
-      <li><kbd>X</kbd> — Cast Selected Spell (Fire / Ice / Bolt / Heal / Shield / Dash)</li>
-      <li><kbd>Y</kbd> — Summon / Recall Spirit Allies (Boss Spirits &amp; Echoes)</li>
-      <li><kbd>[</kbd> <kbd>]</kbd> <kbd>\</kbd> — Command Allies: Follow / Attack / Guard</li>
-      <li><kbd>R</kbd> — Cast Attuned Hidden Spell (Solo)</li>
-      <li><kbd>Left-Click</kbd> / <kbd>J</kbd> — Light / Bow Shot / Spear Thrust / Dual Combo</li>
-      <li><kbd>E</kbd> / <kbd>Shift+Click</kbd> — Heavy / Spear Sweep / Dual Spin</li>
-      <li><kbd>Right-Click</kbd> / <kbd>F</kbd> — Block (Sword), Aim (Bow), Throw (Spear), Spin (Dual)</li>
-      <li><kbd>Q</kbd> — Crystal Sight Zoom (with Bow)</li>
-      <li><kbd>G</kbd> — Mount / Dismount Horse, Chariot, or Bird</li>
-      <li>Bird: <kbd>Space</kbd> Take Off / Climb • Release Glide • <kbd>C</kbd> Descend</li>
-      <li><kbd>V</kbd> — Whistle for Horse</li>
-      <li><kbd>Mouse</kbd> — Look / Orbit Camera (Click screen to lock, or Drag)</li>
-      <li><kbd>Scroll Wheel</kbd> — Zoom Camera</li>
-      <li><kbd>Esc</kbd> — Release Mouse Cursor</li>
-      <li><kbd>T</kbd> — Talk to Villager</li>
-      <li><kbd>I</kbd> — Inventory, Quests &amp; Upgrades</li>
-      <li><kbd>K</kbd> / <kbd>U</kbd> — Survival: Craft &amp; Build Camp / Eat Ration</li>
-      <li><kbd>N</kbd> — Fast Travel (Waystones)</li>
-      <li><kbd>P</kbd> / <kbd>L</kbd> — Save / Load Mode Data (MongoDB)</li>
-      <li><kbd>O</kbd> — Advance Time (+3h Day/Night)</li>
-      <li><kbd>M</kbd> — Toggle Minimap Zoom (Local / World)</li>
-      <li><kbd>Enter</kbd> — Open / Send Room Chat (Multiplayer)</li>
-      <li><kbd>B</kbd> — Pause Menu</li>
-      <li><kbd>H</kbd> — Show / Hide Controls</li>
-    </ul>
+
+    <div id="minimap-container">
+      <div class="minimap-frame">
+        <canvas id="minimap-canvas" width="168" height="168"></canvas>
+        <div class="minimap-north">N</div>
+      </div>
+      <div id="minimap-footer">
+        <span id="minimap-coords">0, 0</span>
+        <span id="minimap-mode">LOCAL [M]</span>
+      </div>
+      <div id="fps-counter">60 FPS • 0 Chunks</div>
+      <div class="minimap-btns-row">
+        <button id="minimap-ft-btn" type="button" class="hud-mini-btn ft-btn">Travel [N]</button>
+        <button id="open-dungeon-log-btn" type="button" class="hud-mini-btn ft-btn">Dungeons [;]</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="quest-tracker">
+    <div class="qt-story-title" id="story-chapter-label">PART I: SHADOWS OVER RUINS</div>
+    <div class="qt-story-body" id="story-objective-label">Defeat 2 enemies (0 / 2)</div>
+    <div class="qt-divider"></div>
+    <div class="qt-header">
+      <span>SIDE QUESTS</span>
+      <span id="qt-count">0 / 5</span>
+    </div>
+    <div id="qt-body">Talk to Hunter Lyra or visit Sunlit Village (SW).</div>
   </div>
 
   <!-- =======================================================================
-       4B. COMPASS & MINIMAP (PHASE 8)
+       4B. RIGHT-EDGE HELP SLIDE BAR (STARTS HIDDEN WITH ONLY "?" TAB)
        ======================================================================= -->
-  <div id="compass-container">
-    <div id="compass-strip">
-      <div id="compass-track"></div>
-      <div class="compass-needle"></div>
+  <aside id="help-drawer" class="closed" aria-label="Adventurer Codex & Help">
+    <button id="help-tab-btn" type="button" title="Toggle Help & Codex [H]" aria-expanded="false">?</button>
+    <div class="help-drawer-body">
+      <div class="help-drawer-header">
+        <div>
+          <span class="help-eyebrow">AETHELGARD CODEX</span>
+          <h3>ADVENTURER GUIDE</h3>
+        </div>
+        <button id="help-close-btn" type="button" class="hud-mini-btn" title="Close Help [H]">Close [H]</button>
+      </div>
+      <div id="gamepad-status-badge" class="gamepad-badge hidden">Controller Ready</div>
+      <div class="help-search-wrap">
+        <input id="help-search-input" type="search" placeholder="Search controls, weapons, spells, mounts, ranks..." autocomplete="off" />
+      </div>
+      <div class="help-tabs" id="help-tabs">
+        <button type="button" class="help-cat-btn active" data-help-cat="all">All</button>
+        <button type="button" class="help-cat-btn" data-help-cat="controls">Controls</button>
+        <button type="button" class="help-cat-btn" data-help-cat="weapons">Weapons</button>
+        <button type="button" class="help-cat-btn" data-help-cat="spells">Spells</button>
+        <button type="button" class="help-cat-btn" data-help-cat="vehicles">Vehicles</button>
+        <button type="button" class="help-cat-btn" data-help-cat="dungeons">Dungeons</button>
+        <button type="button" class="help-cat-btn" data-help-cat="tips">Tips</button>
+      </div>
+      <div id="help-entries"></div>
     </div>
-    <div class="compass-badges">
-      <div id="region-badge">Ancient Courtyard</div>
-      <div id="time-badge">DAY 09:00</div>
-      <div id="mp-room-badge" class="hidden">CO-OP ROOM</div>
-    </div>
-  </div>
-
-  <div id="minimap-container">
-    <div id="fps-counter">60 FPS • 0 Chunks</div>
-    <div class="minimap-frame">
-      <canvas id="minimap-canvas" width="168" height="168"></canvas>
-      <div class="minimap-north">N</div>
-    </div>
-    <div id="minimap-footer">
-      <span id="minimap-coords">0, 0</span>
-      <span id="minimap-mode">LOCAL [M]</span>
-    </div>
-    <button id="minimap-ft-btn" type="button" class="hud-mini-btn ft-btn">Fast Travel [N]</button>
-  </div>
+  </aside>
 
   <!-- =======================================================================
        5. COMBAT & ENEMY HUD OVERLAYS (PHASE 2)
@@ -256,31 +250,43 @@
   <div id="enemy-hud-layer"></div>
   <div id="mp-nameplate-layer"></div>
 
-  <div id="mp-chat-box" class="hidden">
-    <div class="mp-chat-header">ROOM CHAT [Enter]</div>
-    <div id="mp-chat-messages"></div>
-    <form id="mp-chat-form" autocomplete="off">
-      <input id="mp-chat-input" type="text" maxlength="200" placeholder="Press Enter to chat..." />
-      <button type="submit" class="dlg-btn">Send</button>
-    </form>
-  </div>
-
-  <!-- PARTY LIST, SHARED QUESTS & FRIEND INVITES HUD -->
-  <div id="mp-party-panel" class="hidden">
-    <div class="mp-party-header">
-      <span id="mp-party-title">PARTY (1/4)</span>
-      <button id="mp-hud-invite-btn" type="button" class="mp-mini-action">+ Invite Friends</button>
-    </div>
-    <div id="mp-party-roster"></div>
-    <div id="mp-invite-drawer" class="hidden">
-      <div class="mp-sub-header">
-        <span>INVITE ONLINE FRIENDS</span>
-        <button id="mp-invite-refresh-btn" type="button" class="mp-mini-action">Refresh</button>
+  <!-- LEFT SIDE COLLAPSIBLE PARTY & CHAT DOCK (MULTIPLAYER) -->
+  <div id="left-social-dock">
+    <div id="mp-party-panel" class="hidden">
+      <div class="mp-party-header">
+        <span id="mp-party-title">PARTY (1/4)</span>
+        <div class="mp-header-actions">
+          <button id="mp-hud-invite-btn" type="button" class="mp-mini-action">+ Invite</button>
+          <button id="party-collapse-btn" type="button" class="mp-mini-action" title="Collapse Party">−</button>
+        </div>
       </div>
-      <div id="mp-invite-friends-list"></div>
+      <div id="mp-party-body">
+        <div id="mp-party-roster"></div>
+        <div id="mp-invite-drawer" class="hidden">
+          <div class="mp-sub-header">
+            <span>INVITE ONLINE FRIENDS</span>
+            <button id="mp-invite-refresh-btn" type="button" class="mp-mini-action">Refresh</button>
+          </div>
+          <div id="mp-invite-friends-list"></div>
+        </div>
+        <div class="mp-sub-header mp-sq-head"><span>SHARED PARTY QUESTS</span></div>
+        <div id="mp-shared-quests"></div>
+      </div>
     </div>
-    <div class="mp-sub-header mp-sq-head"><span>SHARED PARTY QUESTS</span></div>
-    <div id="mp-shared-quests"></div>
+
+    <div id="mp-chat-box" class="hidden">
+      <div class="mp-chat-header">
+        <span>ROOM CHAT [Enter]</span>
+        <button id="chat-collapse-btn" type="button" class="mp-mini-action" title="Collapse Chat">−</button>
+      </div>
+      <div id="mp-chat-body">
+        <div id="mp-chat-messages"></div>
+        <form id="mp-chat-form" autocomplete="off">
+          <input id="mp-chat-input" type="text" maxlength="200" placeholder="Press Enter to chat..." />
+          <button type="submit" class="dlg-btn">Send</button>
+        </form>
+      </div>
+    </div>
   </div>
 
   <div id="mp-revive-prompt" class="hidden">Press [R] to Revive Teammate</div>
@@ -358,6 +364,7 @@
         <button id="save-game-btn" type="button" class="dlg-btn primary">Save Game [P]</button>
         <button id="load-game-btn" type="button" class="dlg-btn">Load Game [L]</button>
         <button id="inv-collection-btn" type="button" class="dlg-btn">Collection Book</button>
+        <button id="inv-dungeon-log-btn" type="button" class="dlg-btn">Dungeon Log</button>
         <button id="clear-save-btn" type="button" class="dlg-btn danger">Clear Save</button>
         <button id="advance-time-btn" type="button" class="dlg-btn">Advance Time +3h [O]</button>
       </div>
@@ -383,6 +390,33 @@
         <div class="inv-section">
           <h3>HIDDEN SPELLS (8)</h3>
           <div id="col-spells-list" class="inv-list"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- DUNGEON LOG OVERLAY (FOUND, CLEARED & HIDDEN-CLUE GATES) -->
+  <div id="dungeon-log-overlay" class="hidden">
+    <div class="inv-card collection-card">
+      <div class="inv-header">
+        <div>
+          <h2>AETHELGARD DUNGEON LOG</h2>
+          <span id="dl-summary">Found: 0 • Cleared: 0 • Hidden Clues: 0</span>
+          <span id="dl-meta">Easy gates sit near Starter Villages • Higher ranks lie deep across outer frontiers</span>
+        </div>
+        <button id="dl-close-btn" type="button" class="dlg-btn">Close [Esc]</button>
+      </div>
+      <div class="inv-grid">
+        <div class="inv-section">
+          <h3>CLEARED GATES</h3>
+          <div id="dl-cleared-list" class="inv-list"></div>
+
+          <h3 class="mt-gap">FOUND GATES</h3>
+          <div id="dl-found-list" class="inv-list"></div>
+        </div>
+        <div class="inv-section">
+          <h3>HIDDEN-CLUE &amp; UNDISCOVERED GATES</h3>
+          <div id="dl-clues-list" class="inv-list"></div>
         </div>
       </div>
     </div>
@@ -686,6 +720,10 @@
           <label class="settings-row" for="set-fov-slider">
             <span class="settings-label">Field of View: <strong id="set-fov-val">60°</strong></span>
             <input id="set-fov-slider" type="range" min="50" max="85" step="1" value="60" />
+          </label>
+          <label class="settings-row" for="set-ui-scale-slider">
+            <span class="settings-label">Interface Size: <strong id="set-ui-scale-val">100%</strong></span>
+            <input id="set-ui-scale-slider" type="range" min="0.80" max="1.25" step="0.05" value="1.00" />
           </label>
           <label class="settings-row checkbox-row" for="set-show-fps">
             <span class="settings-label">Show FPS &amp; Chunk Counter</span>

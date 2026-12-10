@@ -1018,6 +1018,7 @@ export function isModalOpen() {
     gameState.dungeonClearOpen ||
     gameState.leaderboardOpen ||
     gameState.collectionBookOpen ||
+    gameState.dungeonLogOpen ||
     gameState.weaponWheelOpen ||
     (refs.mp && refs.mp.isChatFocused && refs.mp.isChatFocused()) ||
     gameState.screenMode !== "playing"

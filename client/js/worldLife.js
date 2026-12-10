@@ -10,7 +10,7 @@ import { spawnImpactSparks, showCombatToast, clearFloatingDamages } from "./effe
 import { setActiveWeapon, restartGame, getWeaponUpgradeMults, updateWeaponVisualGlow } from "./player.js";
 import { setActiveSpell } from "./magic.js";
 import { turnToward } from "./enemies.js";
-import { hudRefs } from "./ui.js";
+import { hudRefs, toggleHelpDrawer } from "./ui.js";
 import { authSession, setCloudSavePresence, updateSaveButtonsAvailability } from "./authClient.js";
 import { apiUrl, getFetchCredentials } from "./apiConfig.js";
 import {
@@ -30,6 +30,7 @@ import { toggleFastTravelModal } from "./wildlife.js";
 import { ensureOathState, resetOathState, getOathXpForNextRank, getPlayerLevel, getMaxActiveAllies, getAllyLevelStats, getAllyXpForNextLevel, MAX_ALLY_LEVEL, getOathDamageMult, getOathRegenMult, ECHO_CATALOG, toggleEchoInLoadout } from "./oath.js";
 import { getHiddenCollectionSummary } from "./hiddenRelics.js";
 import { ensureDiscoveryState, loadDiscoveriesFromServer, equipHiddenWeapon, equipHiddenSpell } from "./secrets.js";
+import { ensureDungeonLog, getDungeonLogSummary } from "./dungeons.js";
 
 export function updateMainStory() {
   updateStoryProgression();
@@ -624,7 +625,7 @@ export function updateVillagers(dt) {
 }
 
 export function getNearestVillager() {
-  if (!refs.playerGroup) return null;
+  if (!refs.playerGroup || gameState.inDungeon) return null;
   let best = null;
   let bestDist = 4.2;
   for (let i = 0; i < refs.villagers.length; i++) {
@@ -904,9 +905,77 @@ export function toggleCollectionBook(forceOpen) {
     closeDialogue();
     toggleInventoryModal(false);
     toggleSurvivalModal(false);
+    toggleDungeonLogModal(false);
     releasePointerLockForUI();
     renderCollectionBook();
     loadDiscoveriesFromServer();
+    if (overlay) overlay.classList.remove("hidden");
+  } else if (overlay) {
+    overlay.classList.add("hidden");
+  }
+}
+
+export function renderDungeonLog() {
+  const sum = getDungeonLogSummary();
+  const sumEl = typeof document !== "undefined" ? document.getElementById("dl-summary") : null;
+  const metaEl = typeof document !== "undefined" ? document.getElementById("dl-meta") : null;
+  const clearedEl = typeof document !== "undefined" ? document.getElementById("dl-cleared-list") : null;
+  const foundEl = typeof document !== "undefined" ? document.getElementById("dl-found-list") : null;
+  const cluesEl = typeof document !== "undefined" ? document.getElementById("dl-clues-list") : null;
+
+  if (sumEl) {
+    sumEl.textContent = "Found: " + sum.found.length + " / " + sum.totalCount + " • Cleared: " + sum.cleared.length + " • Clues: " + sum.clues.length;
+  }
+  if (metaEl) {
+    const wx = gameState.weather === "storm" ? "Storm Active" : (gameState.weather === "blizzard" ? "Blizzard Active" : "Skies Clear");
+    metaEl.textContent = "Weather: " + wx + " • Easy E/D gates sit near Villages • B/A/S gates wait in outer frontiers";
+  }
+
+  function fillList(el, entries, mode) {
+    if (!el) return;
+    el.innerHTML = "";
+    if (!entries || entries.length === 0) {
+      const emp = document.createElement("div");
+      emp.className = "inv-item locked";
+      emp.innerHTML = '<div class="inv-item-sub">' + (mode === "cleared" ? "No dungeons cleared yet." : (mode === "found" ? "Explore roads & villages to discover gates." : "Every dungeon gate discovered!")) + '</div>';
+      el.appendChild(emp);
+      return;
+    }
+    entries.forEach(function (entry) {
+      const row = document.createElement("div");
+      row.className = "inv-item" + (mode === "clue" && !entry.activeNow ? " locked" : "");
+      const posTxt = entry.gatePos ? (" (" + Math.round(entry.gatePos.x) + ", " + Math.round(entry.gatePos.z) + ")") : "";
+      const subText = mode === "cleared"
+        ? ("Rank " + entry.rank + " • Clears: " + entry.clears + " • Best: " + entry.bestTimeSec + "s • " + entry.region)
+        : (mode === "found"
+          ? ("Rank " + entry.rank + " • " + entry.region + posTxt + (entry.isHidden ? (entry.activeNow ? " • Manifested Now" : " • Dormant Condition") : ""))
+          : ("Rank " + entry.rank + " • " + entry.clue + (entry.isHidden && entry.activeNow ? " [ACTIVE NOW]" : "")));
+      const badgeText = mode === "cleared"
+        ? ("RANK " + entry.rank)
+        : (mode === "found" ? (entry.clears > 0 ? "CLEARED" : "FOUND") : (entry.isHidden ? "HIDDEN CLUE" : "CLUE"));
+      row.innerHTML =
+        '<div><div class="inv-item-title">' + entry.name + '</div><div class="inv-item-sub">' + subText + '</div></div>' +
+        '<span class="inv-badge' + (mode === "cleared" ? " done" : "") + '">' + badgeText + '</span>';
+      el.appendChild(row);
+    });
+  }
+
+  fillList(clearedEl, sum.cleared, "cleared");
+  fillList(foundEl, sum.found, "found");
+  fillList(cluesEl, sum.clues, "clue");
+}
+
+export function toggleDungeonLogModal(forceOpen) {
+  const next = typeof forceOpen === "boolean" ? forceOpen : !gameState.dungeonLogOpen;
+  gameState.dungeonLogOpen = next;
+  const overlay = typeof document !== "undefined" ? document.getElementById("dungeon-log-overlay") : null;
+  if (next) {
+    closeDialogue();
+    toggleInventoryModal(false);
+    toggleSurvivalModal(false);
+    toggleCollectionBook(false);
+    releasePointerLockForUI();
+    renderDungeonLog();
     if (overlay) overlay.classList.remove("hidden");
   } else if (overlay) {
     overlay.classList.add("hidden");
@@ -1260,6 +1329,7 @@ function buildCloudSavePayload(reason) {
       campStructures: gameState.survival.campStructures.slice()
     },
     oath: Object.assign({}, ensureOathState()),
+    dungeonLog: Object.assign({}, ensureDungeonLog()),
     hiddenGear: {
       weapon: gameState.activeHiddenWeapon || "",
       spell: gameState.activeHiddenSpell || ""
@@ -1575,6 +1645,16 @@ export async function loadGameFromCloud(requestedMode, isStartup) {
     const hg = data.hiddenGear || {};
     gameState.activeHiddenWeapon = typeof hg.weapon === "string" ? hg.weapon : "";
     gameState.activeHiddenSpell = typeof hg.spell === "string" ? hg.spell : "";
+    if (data.dungeonLog && typeof data.dungeonLog === "object") {
+      gameState.dungeonLog = {
+        foundIds: Array.isArray(data.dungeonLog.foundIds) ? data.dungeonLog.foundIds.slice() : [],
+        clearedCounts: (data.dungeonLog.clearedCounts && typeof data.dungeonLog.clearedCounts === "object") ? Object.assign({}, data.dungeonLog.clearedCounts) : {},
+        bestTimes: (data.dungeonLog.bestTimes && typeof data.dungeonLog.bestTimes === "object") ? Object.assign({}, data.dungeonLog.bestTimes) : {}
+      };
+      ensureDungeonLog();
+    } else {
+      gameState.dungeonLog = { foundIds: [], clearedCounts: {}, bestTimes: {} };
+    }
     loadDiscoveriesFromServer();
 
     for (let i = 0; i < refs.enemies.length; i++) {
@@ -1790,6 +1870,9 @@ export function startNewMode(mode) {
   gameState.activeHiddenSpell = "";
   gameState.hiddenSpellCooldown = 0;
   resetOathState();
+  gameState.dungeonLog = { foundIds: [], clearedCounts: {}, bestTimes: {} };
+  gameState.weather = "clear";
+  gameState.weatherTimer = 85;
   gameState.timeOfDay = 0.36;
   refs.lastTimeOfDayForSurvival = 0.36;
   if (gameState.inDungeon && refs.onExitDungeon) {
@@ -2028,12 +2111,8 @@ export function setupPhase10Menus() {
   }
   if (hudRefs.startControlsBtn) {
     hudRefs.startControlsBtn.addEventListener("click", function () {
-      const list = document.getElementById("controls-list");
-      const btn = document.getElementById("toggle-controls-btn");
-      if (list && btn) {
-        const collapsed = list.classList.toggle("collapsed");
-        btn.textContent = collapsed ? "Show [H]" : "Hide [H]";
-      }
+      SoundFX.uiClick();
+      toggleHelpDrawer();
     });
   }
   if (hudRefs.pauseResumeBtn) {
@@ -2137,7 +2216,8 @@ function ensureSettingsObj() {
       fov: DEFAULT_SETTINGS.fov,
       cameraShake: DEFAULT_SETTINGS.cameraShake,
       showDamageNumbers: DEFAULT_SETTINGS.showDamageNumbers,
-      showFpsCounter: DEFAULT_SETTINGS.showFpsCounter
+      showFpsCounter: DEFAULT_SETTINGS.showFpsCounter,
+      uiScale: DEFAULT_SETTINGS.uiScale
     };
   }
   return gameState.settings;
@@ -2156,13 +2236,19 @@ export function saveUserPrefs() {
       fov: s.fov,
       cameraShake: s.cameraShake,
       showDamageNumbers: s.showDamageNumbers,
-      showFpsCounter: s.showFpsCounter
+      showFpsCounter: s.showFpsCounter,
+      uiScale: s.uiScale
     }));
   } catch (_) {}
 }
 
 export function applyLiveSettingsEffects() {
   const s = ensureSettingsObj();
+  const uiScale = clampSetting(s.uiScale, 0.8, 1.25, DEFAULT_SETTINGS.uiScale);
+  s.uiScale = uiScale;
+  if (typeof document !== "undefined" && document.documentElement && document.documentElement.style && document.documentElement.style.setProperty) {
+    document.documentElement.style.setProperty("--hud-scale", uiScale.toFixed(2));
+  }
   const fpsEl = typeof document !== "undefined" ? document.getElementById("fps-counter") : null;
   if (fpsEl) fpsEl.classList.toggle("hidden", s.showFpsCounter === false);
   if (s.showDamageNumbers === false) clearFloatingDamages();
@@ -2181,6 +2267,12 @@ export function syncSettingsModalUI() {
   const fovVal = document.getElementById("set-fov-val");
   if (fovSlider) fovSlider.value = String(Math.round(s.fov));
   if (fovVal) fovVal.textContent = Math.round(s.fov) + "°";
+
+  const scaleSlider = document.getElementById("set-ui-scale-slider");
+  const scaleVal = document.getElementById("set-ui-scale-val");
+  const curScale = clampSetting(s.uiScale, 0.8, 1.25, DEFAULT_SETTINGS.uiScale);
+  if (scaleSlider) scaleSlider.value = curScale.toFixed(2);
+  if (scaleVal) scaleVal.textContent = Math.round(curScale * 100) + "%";
 
   const showFpsEl = document.getElementById("set-show-fps");
   if (showFpsEl) showFpsEl.checked = s.showFpsCounter !== false;
@@ -2234,6 +2326,7 @@ export function resetSettingsToDefaults() {
   s.cameraShake = DEFAULT_SETTINGS.cameraShake;
   s.showDamageNumbers = DEFAULT_SETTINGS.showDamageNumbers;
   s.showFpsCounter = DEFAULT_SETTINGS.showFpsCounter;
+  s.uiScale = DEFAULT_SETTINGS.uiScale;
   applyGraphicsSettings(DEFAULT_SETTINGS.quality, true);
   applyLiveSettingsEffects();
   syncSettingsModalUI();
@@ -2298,6 +2391,9 @@ export function loadGraphicsAndAudioPrefs() {
     }
     if (prefs && typeof prefs.showFpsCounter === "boolean") {
       s.showFpsCounter = prefs.showFpsCounter;
+    }
+    if (prefs && typeof prefs.uiScale !== "undefined") {
+      s.uiScale = clampSetting(prefs.uiScale, 0.8, 1.25, DEFAULT_SETTINGS.uiScale);
     }
   } catch (_) {}
   applyLiveSettingsEffects();
@@ -2394,6 +2490,9 @@ export function setupPhase11Settings() {
   });
   bindSetting("set-fov-slider", "input", function (el) {
     s.fov = Math.round(clampSetting(el.value, 50, 85, DEFAULT_SETTINGS.fov));
+  });
+  bindSetting("set-ui-scale-slider", "input", function (el) {
+    s.uiScale = Number(clampSetting(el.value, 0.8, 1.25, DEFAULT_SETTINGS.uiScale).toFixed(2));
   });
   bindSetting("set-show-fps", "change", function (el) {
     s.showFpsCounter = Boolean(el.checked);

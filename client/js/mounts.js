@@ -196,6 +196,10 @@ export function spawnWhistleRing(pos) {
 
 export function whistleForHorse() {
   if (gameState.isDead || !refs.horseGroup) return;
+  if (gameState.inDungeon) {
+    showCombatToast("Mounts cannot enter dungeons!", 1.4);
+    return;
+  }
   if (!isMountUnlocked("horse")) {
     const entry = getCatalogEntry("vehicle", "horse");
     showCombatToast((entry && entry.storyUnlock && entry.storyUnlock.description) || "Warhorse is locked!", 2.0);
@@ -332,6 +336,11 @@ export function tryMountOrDismount() {
     refs.playerParts.leftLeg.rotation.set(0, 0, 0);
     refs.playerParts.rightLeg.rotation.set(0, 0, 0);
     showCombatToast("Dismounted", 0.9);
+    return;
+  }
+
+  if (gameState.inDungeon) {
+    showCombatToast("Mounts cannot be used inside dungeons!", 1.4);
     return;
   }
 

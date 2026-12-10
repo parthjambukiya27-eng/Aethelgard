@@ -325,6 +325,10 @@ export function renderFastTravelModal() {
 export function toggleFastTravelModal(forceOpen) {
   if (gameState.screenMode !== "playing" || gameState.isDead) return;
   const next = typeof forceOpen === "boolean" ? forceOpen : !gameState.fastTravelOpen;
+  if (next && gameState.inDungeon) {
+    showCombatToast("Exit the dungeon portal before using Fast Travel!", 1.6);
+    return;
+  }
   gameState.fastTravelOpen = next;
   const overlay = document.getElementById("fast-travel-overlay");
   if (next) {
@@ -341,6 +345,10 @@ export function toggleFastTravelModal(forceOpen) {
 }
 
 export function fastTravelTo(waystoneId) {
+  if (gameState.inDungeon) {
+    showCombatToast("Exit the dungeon portal before using Fast Travel!", 1.6);
+    return;
+  }
   const ws = (refs.waystones || []).find(function (w) { return w.id === waystoneId; });
   if (!ws || !refs.playerGroup) return;
 
