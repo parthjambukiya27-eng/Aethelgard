@@ -32,7 +32,10 @@ import {
   updateExtendedDungeon,
   interactExtendedDungeon,
   getExtendedNearAction,
-  getExtendedHudStatus
+  getExtendedHudStatus,
+  disposeObjectTree,
+  disposeDungeonEnemies,
+  clearDungeonProjectilesAndEffects
 } from "./dungeonWorlds.js";
 
 export const DUNGEON_RANKS = {
@@ -735,22 +738,6 @@ function setOverworldActorsVisible(visible) {
   }
 }
 
-function disposeObjectTree(rootObj) {
-  if (!rootObj) return;
-  rootObj.traverse(function (node) {
-    if (node.geometry && typeof node.geometry.dispose === "function") {
-      node.geometry.dispose();
-    }
-    if (node.material) {
-      if (Array.isArray(node.material)) {
-        node.material.forEach(function (m) { if (m && typeof m.dispose === "function") m.dispose(); });
-      } else if (typeof node.material.dispose === "function") {
-        node.material.dispose();
-      }
-    }
-  });
-}
-
 function buildStoneCryptMap(def, rankSpec, layout) {
   const mapGroup = new THREE.Group();
   const w = rankSpec.size.width;
@@ -1451,6 +1438,7 @@ export function enterDungeon(gateObj) {
   }
   clearFloatingDamages();
   clearWebGlobs();
+  clearDungeonProjectilesAndEffects();
 
   const def = targetGate.def;
   const rankSpec = targetGate.rankSpec || getDungeonRankSpec(def.rank);
@@ -1745,20 +1733,14 @@ export function exitDungeon(outcome) {
   closeDungeonGateModal();
   clearFloatingDamages();
   clearWebGlobs();
+  clearDungeonProjectilesAndEffects();
   gameState.webSlowTimer = 0;
   gameState.swimActive = false;
   gameState.onIceFloor = false;
   gameState.onDungeonBoat = false;
 
-  // Remove & dispose dungeon enemies and their HUD nodes
-  const dEnemies = refs.enemies || [];
-  for (let i = 0; i < dEnemies.length; i++) {
-    const en = dEnemies[i];
-    if (en && en.group && refs.scene) refs.scene.remove(en.group);
-    if (en && en.hud && en.hud.wrapper && en.hud.wrapper.parentNode) {
-      en.hud.wrapper.parentNode.removeChild(en.hud.wrapper);
-    }
-  }
+  // Remove & dispose dungeon enemies, geometries/materials, and their HUD nodes
+  disposeDungeonEnemies(refs.enemies);
 
   // Unload dungeon 3D map & colliders cleanly
   if (refs.activeDungeon && refs.activeDungeon.mapGroup && refs.scene) {

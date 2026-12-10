@@ -847,16 +847,35 @@ export function registerColliderInGrid(col, minX, maxX, minZ, maxZ) {
   }
 }
 
-export function removeColliderFromGrid(col) {
-  col._removed = true;
-  if (col._gridCells) {
-    for (let i = 0; i < col._gridCells.length; i++) {
-      const list = refs.colliderGrid[col._gridCells[i]];
-      if (!list) continue;
-      const idx = list.indexOf(col);
-      if (idx !== -1) list.splice(idx, 1);
-    }
+function detachColliderFromGrid(col) {
+  if (!col || !col._gridCells) return;
+  for (let i = 0; i < col._gridCells.length; i++) {
+    const list = refs.colliderGrid[col._gridCells[i]];
+    if (!list) continue;
+    const idx = list.indexOf(col);
+    if (idx !== -1) list.splice(idx, 1);
   }
+  col._gridCells.length = 0;
+}
+
+export function removeColliderFromGrid(col) {
+  if (!col) return;
+  col._removed = true;
+  detachColliderFromGrid(col);
+}
+
+export function moveBoxCollider(col, cx, cz, width, depth, bottomY, topY) {
+  if (!col) return addBoxCollider(cx, cz, width, depth, bottomY, topY, { isDungeonCollider: true });
+  detachColliderFromGrid(col);
+  col._removed = false;
+  col.minX = cx - width / 2;
+  col.maxX = cx + width / 2;
+  col.minZ = cz - depth / 2;
+  col.maxZ = cz + depth / 2;
+  col.bottomY = bottomY;
+  col.topY = topY;
+  registerColliderInGrid(col, col.minX, col.maxX, col.minZ, col.maxZ);
+  return col;
 }
 
 refs.colliderStamp = 0;

@@ -89,6 +89,17 @@ function sanitizeSaveDoc(doc) {
     story,
     survival,
     ownership,
+    oath: plain.oath || {
+      rank: 1,
+      xp: 0,
+      embers: 1,
+      unlockedEchoKinds: ["sentinel"],
+      activeEchoLoadout: ["sentinel"],
+      allyStats: {},
+      allyCommand: "follow",
+      bindPity: {},
+      veiledClears: 0
+    },
     dungeonLog: plain.dungeonLog || { foundIds: [], clearedCounts: {}, bestTimes: {} },
     hiddenGear: plain.hiddenGear || { weapon: "", spell: "" },
     checkpointReason: plain.checkpointReason,

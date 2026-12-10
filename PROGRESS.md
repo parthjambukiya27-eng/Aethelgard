@@ -404,6 +404,10 @@
   - **Left Side (`#left-social-dock`)**: Collapsible Multiplayer Party Roster (`#party-collapse-btn`) & Room Chat (`#chat-collapse-btn`).
 - **Right-Edge Help Slide Bar (`#help-drawer`, `#help-tab-btn` `"?"`, `[H]`)**: Starts hidden on load with only a small **`?`** tab on the right edge; clicking `?` or pressing `[H]` slides out a searchable Codex (`#help-search-input`) with tabs for **Controls**, **Weapons**, **Spells**, **Vehicles**, **Dungeons**, and **Tips**.
 - **Interface Size Scaling & Cutscene Clean Mode**: Added **Interface Size (`80%–125%`, `--hud-scale`)** inside Settings (`localStorage`-persisted) plus responsive media breakpoints, and added `body.cutscene-active` in `playCutscene()` / `closeCutscene()` to hide all HUD panels, trackers, sidebars, prompts, and nameplates during cutscenes.
+- **Dungeon Mount Isolation, Memory Disposal & Cloud Save Audit**:
+  - Disabled overworld mount prompts (`#mount-prompt`), `[G]` mounting, `[V]` whistle, overworld villager prompts, and Fast Travel `[N]` inside dungeons; added dedicated dungeon minimap radar, active dungeon `#region-badge`, and non-overlapping `#dungeon-hud` (`top: 14px`) / `#boss-hud` (`top: 62px`).
+  - Added in-place `moveBoxCollider()` for moving platforms & ferry boats (zero per-frame `refs.colliders` leaks), `disposeDungeonEnemies()` + `clearDungeonProjectilesAndEffects()` freeing enemy geometries/materials, arrows, spell projectiles, and restoring thrown spears on dungeon exit / Boss Tower ascend / Endless wave transitions.
+  - Preserved `oath` (Oath rank, XP, embers, bound boss spirits, ally levels) inside `sanitizeSaveDoc()` (`server/routes/save.js`), and restricted `[R]` restart to Game Over (`isDead`) so pressing `[R]` while alive always casts attuned Hidden Relic Spells.
 
 ## How to Run
 1. Install dependencies once: `npm install`

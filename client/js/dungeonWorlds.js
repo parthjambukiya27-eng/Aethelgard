@@ -6,7 +6,7 @@
 import { gameState, refs } from "./state.js";
 import { SoundFX } from "./audio.js";
 import { spawnImpactSparks, showCombatToast } from "./effects.js";
-import { addBoxCollider, addCylinderCollider, removeColliderFromGrid, clearDungeonColliders } from "./world.js";
+import { addBoxCollider, addCylinderCollider, moveBoxCollider, removeColliderFromGrid, clearDungeonColliders } from "./world.js";
 import {
   createGuardianEnemy,
   createArcherEnemy,
@@ -834,8 +834,7 @@ function updateMovingPlatforms(active, dt, pPos) {
     pl.x = pl.baseX + Math.sin(pl.phase) * pl.ampX;
     const dx = pl.x - prevX;
     if (pl.mesh) pl.mesh.position.x = pl.x;
-    if (pl.collider) removeColliderFromGrid(pl.collider);
-    pl.collider = addBoxCollider(pl.x, pl.z, pl.bw, pl.bd, pl.y - 0.6, pl.y, { isDungeonCollider: true });
+    pl.collider = moveBoxCollider(pl.collider, pl.x, pl.z, pl.bw, pl.bd, pl.y - 0.6, pl.y);
 
     if (pPos && Math.abs(pPos.y - pl.y) <= 0.45 && Math.abs(pPos.x - prevX) <= pl.bw * 0.55 && Math.abs(pPos.z - pl.z) <= pl.bd * 0.55) {
       pPos.x += dx;
@@ -843,16 +842,81 @@ function updateMovingPlatforms(active, dt, pPos) {
   }
 }
 
-export function spawnNextEndlessWave(active, rankSpec) {
-  const dEnemies = refs.enemies || [];
-  for (let i = 0; i < dEnemies.length; i++) {
-    const en = dEnemies[i];
-    if (en && en.group && refs.scene) refs.scene.remove(en.group);
-    if (en && en.hud && en.hud.wrapper && en.hud.wrapper.parentNode) {
+export function disposeObjectTree(rootObj) {
+  if (!rootObj || typeof rootObj.traverse !== "function") return;
+  rootObj.traverse(function (node) {
+    if (node.geometry && typeof node.geometry.dispose === "function") {
+      node.geometry.dispose();
+    }
+    if (node.material) {
+      if (Array.isArray(node.material)) {
+        for (let i = 0; i < node.material.length; i++) {
+          if (node.material[i] && typeof node.material[i].dispose === "function") node.material[i].dispose();
+        }
+      } else if (typeof node.material.dispose === "function") {
+        node.material.dispose();
+      }
+    }
+  });
+}
+
+export function disposeDungeonEnemies(enemies) {
+  const list = enemies || [];
+  for (let i = 0; i < list.length; i++) {
+    const en = list[i];
+    if (!en) continue;
+    if (en.group) {
+      if (refs.scene) refs.scene.remove(en.group);
+      disposeObjectTree(en.group);
+    }
+    if (en.hud && en.hud.wrapper && en.hud.wrapper.parentNode) {
       en.hud.wrapper.parentNode.removeChild(en.hud.wrapper);
     }
   }
+}
+
+export function clearDungeonProjectilesAndEffects() {
+  if (Array.isArray(refs.arrowsInFlight)) {
+    for (let i = 0; i < refs.arrowsInFlight.length; i++) {
+      const ar = refs.arrowsInFlight[i];
+      if (ar && ar.mesh) {
+        if (refs.scene) refs.scene.remove(ar.mesh);
+        disposeObjectTree(ar.mesh);
+      }
+    }
+    refs.arrowsInFlight.length = 0;
+  }
+  if (Array.isArray(refs.spellProjectiles)) {
+    for (let i = 0; i < refs.spellProjectiles.length; i++) {
+      const sp = refs.spellProjectiles[i];
+      if (sp && sp.mesh) {
+        if (refs.scene) refs.scene.remove(sp.mesh);
+        disposeObjectTree(sp.mesh);
+      }
+    }
+    refs.spellProjectiles.length = 0;
+  }
+  if (gameState.thrownSpear) {
+    if (gameState.thrownSpear.mesh) {
+      if (refs.scene) refs.scene.remove(gameState.thrownSpear.mesh);
+      disposeObjectTree(gameState.thrownSpear.mesh);
+    }
+    if (gameState.thrownSpear.beacon) {
+      if (refs.scene) refs.scene.remove(gameState.thrownSpear.beacon);
+      disposeObjectTree(gameState.thrownSpear.beacon);
+    }
+    gameState.thrownSpear = null;
+    gameState.hasSpear = true;
+    if (refs.playerParts && refs.playerParts.spearGroup) {
+      refs.playerParts.spearGroup.visible = gameState.weapon === "spear";
+    }
+  }
+}
+
+export function spawnNextEndlessWave(active, rankSpec) {
+  disposeDungeonEnemies(refs.enemies);
   clearWebGlobs();
+  clearDungeonProjectilesAndEffects();
   const nextWave = (active.trialWave || 1) + 1;
   active.trialWave = nextWave;
   const foes = spawnExtendedEnemies(active.def, rankSpec, active.layout, null, nextWave);
@@ -868,18 +932,12 @@ export function ascendBossTowerFloor(active, ctx) {
   const rankSpec = active.rankSpec;
   const nextFloor = (active.towerFloor || 1) + 1;
 
-  const dEnemies = refs.enemies || [];
-  for (let i = 0; i < dEnemies.length; i++) {
-    const en = dEnemies[i];
-    if (en && en.group && refs.scene) refs.scene.remove(en.group);
-    if (en && en.hud && en.hud.wrapper && en.hud.wrapper.parentNode) {
-      en.hud.wrapper.parentNode.removeChild(en.hud.wrapper);
-    }
-  }
+  disposeDungeonEnemies(refs.enemies);
   clearWebGlobs();
+  clearDungeonProjectilesAndEffects();
   if (active.mapGroup && refs.scene) {
     refs.scene.remove(active.mapGroup);
-    ctx.disposeObjectTree(active.mapGroup);
+    disposeObjectTree(active.mapGroup);
   }
   clearDungeonColliders();
 
@@ -1004,8 +1062,7 @@ export function updateExtendedDungeon(active, dt, aliveCount, pPos, ctx) {
     if (bs.z <= bs.minZ) { bs.z = bs.minZ; bs.dir = 1; }
     if (bs.z >= bs.maxZ) { bs.z = bs.maxZ; bs.dir = -1; }
     if (fs.boatGroup) fs.boatGroup.position.set(bs.x, 0.2, bs.z);
-    if (fs.boatCollider) removeColliderFromGrid(fs.boatCollider);
-    fs.boatCollider = addBoxCollider(bs.x, bs.z, 3.4, 5.2, 0, 1.0, { isDungeonCollider: true });
+    fs.boatCollider = moveBoxCollider(fs.boatCollider, bs.x, bs.z, 3.4, 5.2, 0, 1.0);
 
     const onBoat = Math.abs(pPos.x - bs.x) <= 1.85 && Math.abs(pPos.z - prevZ) <= 2.75 && pPos.y >= 0.7;
     if (onBoat) {
