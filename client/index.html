@@ -122,8 +122,18 @@
         </div>
       </div>
       <div class="oath-ally-row">
-        <span id="oath-ally-status">Echoes: 0/1 • Embers: 1</span>
-        <button id="summon-echo-btn" type="button" class="hud-mini-btn echo-btn">Summon Echo [Y]</button>
+        <span id="oath-ally-status">Lv.1 • Allies: 0/1 • Embers: 1</span>
+        <button id="summon-echo-btn" type="button" class="hud-mini-btn echo-btn">Summon Ally [Y]</button>
+      </div>
+      <div class="ally-cmd-row" id="ally-cmd-row">
+        <button id="ally-cmd-follow" type="button" class="hud-mini-btn cmd-btn active" title="Follow Player ([)">Follow [[]</button>
+        <button id="ally-cmd-attack" type="button" class="hud-mini-btn cmd-btn" title="Aggressive Attack (])">Attack []]</button>
+        <button id="ally-cmd-guard" type="button" class="hud-mini-btn cmd-btn" title="Guard Spot (\)">Guard [\]</button>
+      </div>
+      <div class="oath-ally-row hidden-relic-hud-row">
+        <span id="hidden-relic-status">Relics: 0/18</span>
+        <button id="hidden-spell-btn" type="button" class="hud-mini-btn relic-btn">Relic [R]</button>
+        <button id="open-collection-btn" type="button" class="hud-mini-btn">Book</button>
       </div>
       <div id="survival-night-badge" class="hidden">NIGHT FURY: ENEMIES +45% DMG</div>
       <button id="hud-camp-btn" type="button" class="hud-mini-btn hidden">Craft &amp; Camp [K]</button>
@@ -162,7 +172,9 @@
       <li>Hold <kbd>Tab</kbd> — Open Weapon Wheel (Axe, Hammer &amp; All Weapons)</li>
       <li><kbd>5</kbd>-<kbd>0</kbd> / <kbd>Z</kbd> — Select / Cycle Magic Spells</li>
       <li><kbd>X</kbd> — Cast Selected Spell (Fire / Ice / Bolt / Heal / Shield / Dash)</li>
-      <li><kbd>Y</kbd> — Summon / Recall Oath-Bound Echo Allies</li>
+      <li><kbd>Y</kbd> — Summon / Recall Spirit Allies (Boss Spirits &amp; Echoes)</li>
+      <li><kbd>[</kbd> <kbd>]</kbd> <kbd>\</kbd> — Command Allies: Follow / Attack / Guard</li>
+      <li><kbd>R</kbd> — Cast Attuned Hidden Spell (Solo)</li>
       <li><kbd>Left-Click</kbd> / <kbd>J</kbd> — Light / Bow Shot / Spear Thrust / Dual Combo</li>
       <li><kbd>E</kbd> / <kbd>Shift+Click</kbd> — Heavy / Spear Sweep / Dual Spin</li>
       <li><kbd>Right-Click</kbd> / <kbd>F</kbd> — Block (Sword), Aim (Bow), Throw (Spear), Spin (Dual)</li>
@@ -345,8 +357,33 @@
       <div class="inv-footer">
         <button id="save-game-btn" type="button" class="dlg-btn primary">Save Game [P]</button>
         <button id="load-game-btn" type="button" class="dlg-btn">Load Game [L]</button>
+        <button id="inv-collection-btn" type="button" class="dlg-btn">Collection Book</button>
         <button id="clear-save-btn" type="button" class="dlg-btn danger">Clear Save</button>
         <button id="advance-time-btn" type="button" class="dlg-btn">Advance Time +3h [O]</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- HIDDEN RELICS COLLECTION BOOK -->
+  <div id="collection-overlay" class="hidden">
+    <div class="inv-card collection-card">
+      <div class="inv-header">
+        <div>
+          <h2>HIDDEN RELICS COLLECTION BOOK</h2>
+          <span id="col-count-summary">0 / 18 Discovered</span>
+          <span id="col-progress-meta">Keys: 0/3 • Map Fragments: 0/2</span>
+        </div>
+        <button id="col-close-btn" type="button" class="dlg-btn">Close [Esc]</button>
+      </div>
+      <div class="inv-grid">
+        <div class="inv-section">
+          <h3>HIDDEN WEAPONS (10)</h3>
+          <div id="col-weapons-list" class="inv-list"></div>
+        </div>
+        <div class="inv-section">
+          <h3>HIDDEN SPELLS (8)</h3>
+          <div id="col-spells-list" class="inv-list"></div>
+        </div>
       </div>
     </div>
   </div>
@@ -536,6 +573,7 @@
     <span id="dungeon-timer-hud">03:00</span>
   </div>
   <div id="dungeon-prompt" class="hidden">Press [T] to Inspect Dungeon Gate</div>
+  <div id="secret-prompt" class="hidden">Press [T] to Interact</div>
 
   <div id="dungeon-gate-overlay" class="hidden">
     <div class="inv-card dungeon-card">

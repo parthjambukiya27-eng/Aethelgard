@@ -17,6 +17,7 @@ import authRouter, { SESSION_COOKIE_NAME } from "./routes/auth.js";
 import saveRouter from "./routes/save.js";
 import friendsRouter from "./routes/friends.js";
 import leaderboardRouter from "./routes/leaderboard.js";
+import discoveriesRouter from "./routes/discoveries.js";
 import { createMultiplayerController } from "./multiplayer/rooms.js";
 import { attachPresenceIO } from "./presence.js";
 import { GAME_CATALOG } from "../client/js/catalog.js";
@@ -161,6 +162,7 @@ app.use("/api/auth", authRouter);
 app.use("/api/save", saveRouter);
 app.use("/api/friends", friendsRouter);
 app.use("/api/leaderboard", leaderboardRouter);
+app.use("/api/discoveries", discoveriesRouter);
 
 app.get("/api/catalog", (_req, res) => {
   res.json({ ok: true, catalog: GAME_CATALOG });

@@ -16,6 +16,8 @@ import {
   emitToUser
 } from "../presence.js";
 
+import { VALID_ECHO_KINDS } from "../utils/saveValidation.js";
+
 const RECONNECT_GRACE_MS = 60 * 1000;
 const REVIVE_RANGE = 5.5;
 const REVIVE_COOLDOWN_MS = 2000;
@@ -63,6 +65,8 @@ const VALID_WEAPONS = new Set(VALID_WEAPON_IDS);
 const VALID_SPELLS = new Set(VALID_SPELL_IDS);
 const VALID_MOUNTS = new Set(["foot", ...VALID_VEHICLE_IDS]);
 const VALID_CAMP_KINDS = new Set(["campfire", "tent", "palisade", "watchtower"]);
+const VALID_ALLY_KINDS = VALID_ECHO_KINDS;
+const VALID_ALLY_STANCES = new Set(["follow", "attack", "guard"]);
 
 const MOUNT_MAX_SPEED = Object.assign(
   { foot: 16 },
@@ -203,7 +207,8 @@ function serializePlayer(p) {
     isAiming: p.isAiming,
     attackType: p.attackType,
     attackSeq: p.attackSeq,
-    actionLabel: p.actionLabel
+    actionLabel: p.actionLabel,
+    activeAlly: p.activeAlly || null
   };
 }
 
@@ -483,6 +488,7 @@ export function createMultiplayerController(io, {
       attackType: null,
       attackSeq: 0,
       actionLabel: "IDLE",
+      activeAlly: null,
       rations: 3,
       questHealed: false,
       campCount: 0,
@@ -773,6 +779,16 @@ export function createMultiplayerController(io, {
       player.attackType = typeof data.attackType === "string" ? data.attackType.slice(0, 16) : null;
       player.attackSeq = Math.max(0, Math.floor(clampNum(data.attackSeq, 0, 1e9, player.attackSeq)));
       player.actionLabel = typeof data.actionLabel === "string" ? data.actionLabel.slice(0, 24) : "IDLE";
+
+      if (data.activeAlly && typeof data.activeAlly === "object" && VALID_ALLY_KINDS.has(data.activeAlly.kind)) {
+        player.activeAlly = {
+          kind: data.activeAlly.kind,
+          level: Math.max(1, Math.min(10, Math.floor(clampNum(data.activeAlly.level, 1, 10, 1)))),
+          stance: VALID_ALLY_STANCES.has(data.activeAlly.stance) ? data.activeAlly.stance : "follow"
+        };
+      } else {
+        player.activeAlly = null;
+      }
 
       socket.to(room.code).emit("player:state", serializePlayer(player));
     });

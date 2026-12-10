@@ -11,6 +11,8 @@ import { getTerrainHeight, getNearbyColliders, resolveEntityCollisions } from ".
 import { spawnDustPuff, spawnImpactSparks, showCombatToast, triggerCameraShake } from "./effects.js";
 import { damageEnemy } from "./enemies.js";
 import { getOathDamageMult, getOathRegenMult } from "./oath.js";
+import { HIDDEN_SPELLS } from "./hiddenRelics.js";
+import { tryDamageBreakableWalls } from "./secrets.js";
 import { getCameraAimPoint, closestPointOnSegment, getMoveInputVector, isModalOpen } from "./player.js";
 import { isSpellUnlocked } from "./modes.js";
 
@@ -663,9 +665,82 @@ export function clearMagicEffects() {
   }
 }
 
+export function tryCastHiddenSpell() {
+  if (gameState.isDead || isModalOpen()) return false;
+  const hsId = gameState.activeHiddenSpell;
+  const hs = hsId ? HIDDEN_SPELLS[hsId] : null;
+  const owned = gameState.discoveries && Array.isArray(gameState.discoveries.spells)
+    ? gameState.discoveries.spells
+    : [];
+  if (!hs || !owned.includes(hsId)) {
+    showCombatToast("No Hidden Spell attuned! Open Collection Book [I] after finding one.", 1.7);
+    return false;
+  }
+  if ((gameState.hiddenSpellCooldown || 0) > 0) {
+    showCombatToast("Hidden Spell cooling down (" + gameState.hiddenSpellCooldown.toFixed(1) + "s)", 1.0);
+    return false;
+  }
+  if (gameState.mana < hs.stats.manaCost) {
+    gameState.lowManaFlashTimer = 0.4;
+    SoundFX.spellFail();
+    showCombatToast("Need " + hs.stats.manaCost + " Mana for " + hs.label + "!", 1.3);
+    return false;
+  }
+  if (!refs.playerGroup) return false;
+
+  gameState.mana -= hs.stats.manaCost;
+  gameState.manaRegenTimer = 0.7;
+  gameState.hiddenSpellCooldown = hs.stats.cooldown;
+
+  const pPos = refs.playerGroup.position;
+  const dmgMult = getOathDamageMult();
+  const s = hs.stats;
+  const forward = new THREE.Vector3(Math.sin(refs.playerGroup.rotation.y), 0, Math.cos(refs.playerGroup.rotation.y));
+  const impactCenter = pPos.clone().addScaledVector(forward, s.range ? Math.min(12, s.range * 0.45) : 0);
+
+  SoundFX.bossSlam();
+  triggerCameraShake(0.28, 0.22);
+  spawnImpactSparks(impactCenter.clone().add(new THREE.Vector3(0, 1.0, 0)), hs.colorHex, 32);
+  tryDamageBreakableWalls(impactCenter, s.radius || 5, true);
+
+  if (s.healAmount) {
+    gameState.health = Math.min(CONFIG.maxHealth, gameState.health + s.healAmount);
+  }
+  if (s.staminaRestore) {
+    gameState.stamina = Math.min(CONFIG.maxStamina, gameState.stamina + s.staminaRestore);
+  }
+  if (hsId === "chronos_ward") {
+    gameState.shieldTimer = Math.max(gameState.shieldTimer || 0, s.duration || 6.5);
+    gameState.shieldReduction = Math.max(gameState.shieldReduction || 0, s.damageReduction || 0.8);
+    showCombatToast(hs.label + "! (+55 HP, -80% DMG Ward)", 1.8);
+    return true;
+  }
+
+  const dmg = Math.round((s.damage || 70) * (s.burstCount || 1) * dmgMult);
+  const rad = s.radius || 7.0;
+  let hits = 0;
+  for (let i = 0; i < (refs.enemies || []).length; i++) {
+    const en = refs.enemies[i];
+    if (!en || en.state === "DEAD" || en.ambushDormant) continue;
+    const dist = Math.hypot(en.group.position.x - impactCenter.x, en.group.position.z - impactCenter.z);
+    if (dist <= rad + (en.radius || 0.7)) {
+      hits++;
+      if (s.freezeDuration) en.frozenTimer = Math.max(en.frozenTimer || 0, s.freezeDuration);
+      if (hsId === "void_singularity") {
+        en.group.position.x += (impactCenter.x - en.group.position.x) * 0.45;
+        en.group.position.z += (impactCenter.z - en.group.position.z) * 0.45;
+      }
+      damageEnemy(en, dmg, true, pPos, false);
+    }
+  }
+  showCombatToast(hs.label + "! (" + hits + " Foes Hit)", 1.6);
+  return true;
+}
+
 function explodeFireballAt(proj, impactPos) {
   const stats = proj.stats || getScaledSpellStats("fireball", 1);
   spawnFireballExplosionVFX(impactPos, stats.radius);
+  tryDamageBreakableWalls(impactPos, stats.radius + 1.5, true);
 
   if (refs.activeDungeon && refs.activeDungeon.webPatches) {
     for (let w = 0; w < refs.activeDungeon.webPatches.length; w++) {
@@ -709,6 +784,9 @@ export function updateMagic(dt) {
   }
   if (gameState.frozenSlowTimer > 0) {
     gameState.frozenSlowTimer = Math.max(0, gameState.frozenSlowTimer - dt);
+  }
+  if (gameState.hiddenSpellCooldown > 0) {
+    gameState.hiddenSpellCooldown = Math.max(0, gameState.hiddenSpellCooldown - dt);
   }
 
   for (let i = 0; i < VALID_SPELL_IDS.length; i++) {

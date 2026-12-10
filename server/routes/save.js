@@ -5,6 +5,8 @@
 import express from "express";
 import rateLimit from "express-rate-limit";
 import GameSave from "../models/GameSave.js";
+import DiscoveryLog from "../models/DiscoveryLog.js";
+import { sanitizeDiscoveryDoc } from "./discoveries.js";
 import { getDatabaseStatus, isDatabaseConnected } from "../db.js";
 import {
   validateGameSavePayload,
@@ -87,6 +89,7 @@ function sanitizeSaveDoc(doc) {
     story,
     survival,
     ownership,
+    hiddenGear: plain.hiddenGear || { weapon: "", spell: "" },
     checkpointReason: plain.checkpointReason,
     savedAt: plain.savedAt
   };
@@ -94,6 +97,7 @@ function sanitizeSaveDoc(doc) {
 
 export function createSaveRouter({
   SaveModel = GameSave,
+  DiscoveryModel = DiscoveryLog,
   checkDbConnected = isDatabaseConnected,
   getDbStatus = getDatabaseStatus
 } = {}) {
@@ -269,7 +273,21 @@ export function createSaveRouter({
         });
       }
 
-      const ownedPayload = applyServerOwnershipToSave(check.data, existing);
+      let verifiedDisc = { weapons: [], spells: [] };
+      const usingMockSaveOnly = SaveModel !== GameSave && DiscoveryModel === DiscoveryLog;
+      if (!usingMockSaveOnly && DiscoveryModel && typeof DiscoveryModel.findOne === "function") {
+        try {
+          const discDoc = await DiscoveryModel.findOne({ userId: ownerId });
+          verifiedDisc = sanitizeDiscoveryDoc(discDoc);
+        } catch (discErr) {
+          if (discErr && discErr.name === "CastError") {
+            verifiedDisc = { weapons: [], spells: [] };
+          } else {
+            throw discErr;
+          }
+        }
+      }
+      const ownedPayload = applyServerOwnershipToSave(check.data, existing, verifiedDisc);
       const updateFields = {
         ...ownedPayload,
         userId: ownerId,

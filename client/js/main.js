@@ -12,16 +12,17 @@ import { createWildlifePool, updateWildlife, updateWaystones, setupFastTravelUI,
 import { createCharacter, updateArrows, updateThrownSpear, updateCamera, updatePlayer, updateWeaponVisualGlow, setActiveWeapon, tryJump, tryDodgeRoll, handlePrimaryAttack, handleSecondaryAttack, tryThrowSpear, toggleTargetLockOn, damagePlayer } from "./player.js";
 import { updateMagic, cycleActiveSpell, tryCastSpell } from "./magic.js";
 import { initAmbientMotes, updateAmbientMotes, updateEffects } from "./effects.js";
-import { createEnemies, updateEnemies, damageEnemy } from "./enemies.js";
+import { createEnemies, updateEnemies, damageEnemy, syncNightSecretBosses } from "./enemies.js";
 import { registerOathHooks, updateOathAllies } from "./oath.js";
+import { initOverworldSecrets, updateSecrets, handleSecretsInteract, registerSecretHooks, loadDiscoveriesFromServer } from "./secrets.js";
 import { createHorse, createCamel, createElephant, createChariot, createBird, createFuelCrystals, updateHorse, updateCamelIdle, updateElephantIdle, updateChariotIdle, updateBirdIdle, updateFuelCrystals, getChariotDriverPosition, getBirdSeatPosition, getCamelSeatPosition, getElephantSeatPosition, tryMountOrDismount, whistleForHorse } from "./mounts.js";
-import { createCollectables, createVillagers, updateCollectables, updateVillagers, updateMainStory, updateAutoSaveAndCheckpoints, setupPhase9UIButtons, setupPhase10Menus, loadGraphicsAndAudioPrefs, setupPhase11Settings, applyGraphicsSettings, startNewMode, togglePauseMenu, toggleSettingsModal, toggleInventoryModal, saveGameToCloud, getNearestVillager, tryTalkToNearestVillager, handleDialoguePrimaryOrClose, closeDialogue } from "./worldLife.js";
+import { createCollectables, createVillagers, updateCollectables, updateVillagers, updateMainStory, updateAutoSaveAndCheckpoints, setupPhase9UIButtons, setupPhase10Menus, loadGraphicsAndAudioPrefs, setupPhase11Settings, applyGraphicsSettings, startNewMode, togglePauseMenu, toggleSettingsModal, toggleInventoryModal, toggleCollectionBook, renderCollectionBook, saveGameToCloud, getNearestVillager, tryTalkToNearestVillager, handleDialoguePrimaryOrClose, closeDialogue } from "./worldLife.js";
 import { hudRefs, initCompass, initMinimapBackground, setupInputAndCamera, updateHUD, navigateVisibleMenu } from "./ui.js";
 import { initAccountBar } from "./authClient.js";
 import { updateSurvivalMode, setupModeOverlaysUI, updateOnboardingTutorial, completeOnboardingStep, isWeaponUnlocked, advanceCutscene, closeCutscene, advanceItemTutorial, closeItemTutorial, toggleSurvivalModal } from "./modes.js";
 import { initMultiplayer, updateMultiplayer, registerMultiplayerHooks } from "./multiplayer.js";
 import { initGamepad, pollGamepad, registerGamepadHooks } from "./gamepad.js";
-import { createDungeonGates, setupDungeonUI, registerDungeonHooks, updateDungeons, handleDungeonInteract, closeDungeonGateModal, closeDungeonClearModal, closeLeaderboardModal } from "./dungeons.js";
+import { createDungeonGates, setupDungeonUI, registerDungeonHooks, updateDungeons, handleDungeonInteract, closeDungeonGateModal, closeDungeonClearModal, closeLeaderboardModal, syncHiddenGatesFromDiscoveries } from "./dungeons.js";
 
 setupErrorDisplay();
 
@@ -117,6 +118,7 @@ function animate() {
   updateEnemies(dt);
   updateOathAllies(dt);
   updateDungeons(dt);
+  updateSecrets(dt);
   updateMultiplayer(dt);
   updateMainStory();
   updateSurvivalMode(dt);
@@ -177,6 +179,7 @@ function init() {
     createVillagers();
     createEnemies();
     createDungeonGates();
+    initOverworldSecrets();
     createWildlifePool();
     initAmbientMotes();
     initCompass();
@@ -195,6 +198,13 @@ function init() {
     registerOathHooks({
       onDamageEnemy: damageEnemy
     });
+    registerSecretHooks({
+      onSpawnNightBoss: syncNightSecretBosses,
+      onSyncHiddenGates: syncHiddenGatesFromDiscoveries,
+      onRefreshCollectionUI: renderCollectionBook,
+      onEquipHiddenStyle: setActiveWeapon
+    });
+    loadDiscoveriesFromServer();
     initAccountBar();
     registerMultiplayerHooks({
       onStartSurvivalRoom: function () { startNewMode("survival"); }
@@ -206,6 +216,7 @@ function init() {
       onJump: tryJump,
       onDodgeRoll: tryDodgeRoll,
       onMountOrInteract: function () {
+        if (handleSecretsInteract()) return;
         if (handleDungeonInteract()) return;
         const nearNpc = getNearestVillager();
         if (nearNpc) {
@@ -243,6 +254,7 @@ function init() {
         if (gameState.dungeonGateOpen) closeDungeonGateModal();
         else if (gameState.dungeonClearOpen) closeDungeonClearModal();
         else if (gameState.leaderboardOpen) closeLeaderboardModal();
+        else if (gameState.collectionBookOpen) toggleCollectionBook(false);
         else if (gameState.settingsOpen) toggleSettingsModal(false);
         else if (gameState.fastTravelOpen) toggleFastTravelModal(false);
         else if (gameState.survivalModalOpen) toggleSurvivalModal(false);

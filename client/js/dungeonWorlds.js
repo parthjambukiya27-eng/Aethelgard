@@ -24,88 +24,88 @@ export const EXTENDED_DUNGEON_DEFS = [
     type: "flooded_temple",
     name: "Sunken Flooded Temple",
     rank: "C",
-    gatePos: { x: -34, z: 18 },
+    gatePos: { x: 158, z: 4 },
     timed: false,
     timeLimitSec: 0,
     description:
-      "Rank C drowned ziggurat. Swim pools, ride the Ferry Skiff across the canal, turn 3 Floodgate Valves [T] to drain the sanctum, and defeat Thalassor, Tide-Crown Automaton."
+      "Rank C drowned ziggurat overlooking Silverflow Riverbank west of Riverford. Swim pools, ride the Ferry Skiff across the canal, turn 3 Floodgate Valves [T] to drain the sanctum, and defeat Thalassor, Tide-Crown Automaton."
   },
   {
     id: "fire_forge_b",
     type: "fire_forge",
     name: "Caldera Fire Forge",
     rank: "B",
-    gatePos: { x: 36, z: 10 },
+    gatePos: { x: 168, z: 134 },
     timed: false,
     timeLimitSec: 0,
     description:
-      "Rank B molten kiln. Ride Moving Crucible Platforms above scorching lava against Cinder-Kettle Automatons and Ignis-Vael, Brass Kiln-Warden."
+      "Rank B molten kiln hidden in the deep Scorched Desert dunes beyond the Grand Pyramid. Ride Moving Crucible Platforms above scorching lava against Cinder-Kettle Automatons and Ignis-Vael, Brass Kiln-Warden."
   },
   {
     id: "ice_fortress_b",
     type: "ice_fortress",
     name: "Frostveil Ice Fortress",
     rank: "B",
-    gatePos: { x: 46, z: -24 },
+    gatePos: { x: 315, z: -415 },
     timed: false,
     timeLimitSec: 0,
     description:
-      "Rank B glacier keep. Master low-friction slippery ice floors, shelter beside glowing Hearth Braziers during Freezing Gales, and defeat Glacier Warden Skarveth."
+      "Rank B glacier keep high on the Snowcrest Highlands approach. Master low-friction slippery ice floors, shelter beside glowing Hearth Braziers during Freezing Gales, and defeat Glacier Warden Skarveth."
   },
   {
     id: "sky_ruins_a",
     type: "sky_ruins",
     name: "Sunspire Sky Ruins",
     rank: "A",
-    gatePos: { x: 42, z: -52 },
+    gatePos: { x: 298, z: -228 },
     timed: false,
     timeLimitSec: 0,
     description:
-      "Rank A drifting archipelago high above the clouds. Leap across Floating Sky Platforms while battling hovering Aether-Plume Seraphons and Solarius, Sky-Archon."
+      "Rank A drifting archipelago off the Skywatch Temple cliffside. Leap across Floating Sky Platforms while battling hovering Aether-Plume Seraphons and Solarius, Sky-Archon."
   },
   {
     id: "mirror_maze_a",
     type: "mirror_maze",
     name: "Refracted Mirror Maze",
     rank: "A",
-    gatePos: { x: -46, z: -18 },
+    gatePos: { x: -222, z: -258 },
     timed: false,
     timeLimitSec: 0,
     description:
-      "Rank A silver-glass labyrinth. Spot the Golden Prism clue to avoid looping Fake Mirror Rooms, enter the Hidden Exit, and face Refracted Arbiter Nyxar."
+      "Rank A silver-glass labyrinth on the Moonlight Temple ridge. Spot the Golden Prism clue to avoid looping Fake Mirror Rooms, enter the Hidden Exit, and face Refracted Arbiter Nyxar."
   },
   {
     id: "shadow_realm_a",
     type: "shadow_realm",
     name: "Umbral Shadow Realm",
     rank: "A",
-    gatePos: { x: -42, z: 38 },
+    gatePos: { x: -238, z: 256 },
     timed: false,
     timeLimitSec: 0,
     description:
-      "Rank A pitch-dark void. Light 3 Solar Braziers [T] to shatter Vesper-Mirage's Shadow Shroud while fighting copycat Umbral Husk-Bearers."
+      "Rank A pitch-dark void beyond Shadow Hollow Canyon. Light 3 Solar Braziers [T] to shatter Vesper-Mirage's Shadow Shroud while fighting copycat Umbral Husk-Bearers."
   },
   {
     id: "boss_tower_s",
     type: "boss_tower",
     name: "Sovereign Boss Tower",
     rank: "S",
-    gatePos: { x: 0, z: -48 },
+    gatePos: { x: 0, z: -218 },
     timed: false,
     timeLimitSec: 0,
     description:
-      "Rank S ascending citadel. Conquer each floor to ascend higher; every 5th floor (5, 10, 15...) pits you against Voryn, the Astral Bell-Ringer."
+      "Rank S ascending citadel looming north behind the Fortified City Keep. Conquer each floor to ascend higher; every 5th floor (5, 10, 15...) pits you against Voryn, the Astral Bell-Ringer."
   },
   {
     id: "endless_trial_s",
     type: "endless_trial",
     name: "Aethelgard Endless Trial",
     rank: "S",
-    gatePos: { x: 0, z: 38 },
+    gatePos: { x: 0, z: 152 },
     timed: false,
     timeLimitSec: 0,
     description:
-      "Rank S survival arena. Battle endless escalating waves of Rift monsters and periodic bosses to set high scores on the Endless Trial Leaderboard."
+      "Rank S survival arena on the Southern Trial Grounds. Battle endless escalating waves of Rift monsters and periodic bosses to set high scores on the Endless Trial Leaderboard."
   }
 ];
 

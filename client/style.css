@@ -2886,6 +2886,28 @@ kbd {
   background: linear-gradient(180deg, #7efce8 0%, #37cbb4 100%);
 }
 
+.ally-cmd-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.hud-mini-btn.cmd-btn {
+  flex: 1;
+  padding: 2px 4px;
+  font-size: 9.5px;
+  color: #bdebe5;
+  background: rgba(16, 36, 36, 0.78);
+  border-color: rgba(94, 247, 234, 0.35);
+}
+
+.hud-mini-btn.cmd-btn.active {
+  color: #0e2220;
+  background: linear-gradient(180deg, #6ef7c8 0%, #2eb89b 100%);
+  border-color: #9bfef0;
+}
+
 .oath-inv-meta {
   font-size: 11.5px;
   line-height: 1.45;
@@ -2905,5 +2927,63 @@ kbd {
 
 .dlg-btn.veiled:hover {
   background: linear-gradient(180deg, #c22e54 0%, #861c38 100%);
+}
+
+.hidden-relic-hud-row {
+  color: #ffe28a;
+}
+
+.hud-mini-btn.relic-btn {
+  color: #fff2be;
+  background: rgba(68, 48, 16, 0.9);
+  border-color: rgba(255, 210, 88, 0.55);
+}
+
+#collection-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 255;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(8, 10, 14, 0.72);
+  backdrop-filter: blur(5px);
+  pointer-events: auto;
+}
+
+.collection-card {
+  width: min(860px, 95vw);
+  max-height: 90vh;
+  overflow-y: auto;
+}
+
+.collection-card .inv-item.locked {
+  opacity: 0.72;
+  background: rgba(20, 20, 24, 0.75);
+  border-style: dashed;
+}
+
+.collection-lore {
+  margin-top: 3px;
+  font-size: 10.5px;
+  font-style: italic;
+  color: #cfc4a8;
+}
+
+#secret-prompt {
+  position: fixed;
+  bottom: 146px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 142;
+  padding: 8px 18px;
+  font-size: 13px;
+  font-weight: 800;
+  color: #fff3c4;
+  background: rgba(34, 24, 12, 0.92);
+  border: 1.5px solid rgba(255, 212, 92, 0.85);
+  border-radius: 999px;
+  pointer-events: none;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.6);
 }
 

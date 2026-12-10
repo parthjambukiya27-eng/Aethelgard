@@ -10,6 +10,10 @@ import {
   resolveOwnedCatalogItems,
   getStoryChapterBounds
 } from "../../client/js/catalog.js";
+import { VALID_HIDDEN_WEAPON_IDS, VALID_HIDDEN_SPELL_IDS } from "../../client/js/hiddenRelics.js";
+
+const VALID_HIDDEN_WEAPONS = new Set(VALID_HIDDEN_WEAPON_IDS);
+const VALID_HIDDEN_SPELLS = new Set(VALID_HIDDEN_SPELL_IDS);
 
 export const VALID_GAME_MODES = new Set(["story", "survival"]);
 const VALID_WEAPONS = new Set(VALID_WEAPON_IDS);
@@ -29,7 +33,7 @@ const VALID_BOSSES = new Set([
   "malakor"
 ]);
 const VALID_CAMP_KINDS = new Set(["campfire", "tent", "palisade", "watchtower"]);
-const VALID_ECHO_KINDS = new Set([
+export const VALID_ECHO_KINDS = new Set([
   "sentinel",
   "guardian",
   "stalker",
@@ -54,8 +58,10 @@ const VALID_ECHO_KINDS = new Set([
   "sky_boss",
   "mirror_boss",
   "shadow_boss",
-  "astral_boss"
+  "astral_boss",
+  "boss"
 ]);
+const VALID_ALLY_COMMANDS = new Set(["follow", "attack", "guard"]);
 const VALID_REASONS = new Set([
   "manual",
   "autosave",
@@ -243,13 +249,33 @@ export function validateGameSavePayload(body) {
   const unlockedEchoKinds = filterStringSet(oathRaw.unlockedEchoKinds, VALID_ECHO_KINDS, "sentinel");
   const rawLoadout = filterStringSet(oathRaw.activeEchoLoadout, VALID_ECHO_KINDS, unlockedEchoKinds[0] || "sentinel")
     .filter((k) => unlockedEchoKinds.includes(k))
-    .slice(0, 4);
+    .slice(0, 5);
+  const rawAllyStats = isPlainObject(oathRaw.allyStats) ? oathRaw.allyStats : {};
+  const allyStats = {};
+  for (const kind of unlockedEchoKinds) {
+    const st = isPlainObject(rawAllyStats[kind]) ? rawAllyStats[kind] : {};
+    allyStats[kind] = {
+      level: clampInt(st.level, 1, 10, 1),
+      xp: clampInt(st.xp, 0, 999999, 0),
+      kills: clampInt(st.kills, 0, 999999, 0)
+    };
+  }
+  const rawPity = isPlainObject(oathRaw.bindPity) ? oathRaw.bindPity : {};
+  const bindPity = {};
+  for (const k of VALID_ECHO_KINDS) {
+    if (typeof rawPity[k] === "number" && Number.isFinite(rawPity[k]) && rawPity[k] > 0) {
+      bindPity[k] = clampNum(rawPity[k], 0, 0.35, 0);
+    }
+  }
   const oath = {
     rank: clampInt(oathRaw.rank, 1, 20, 1),
     xp: clampInt(oathRaw.xp, 0, 999999, 0),
     embers: clampInt(oathRaw.embers, 0, 99999, 1),
     unlockedEchoKinds,
     activeEchoLoadout: rawLoadout.length > 0 ? rawLoadout : [unlockedEchoKinds[0] || "sentinel"],
+    allyStats,
+    allyCommand: typeof oathRaw.allyCommand === "string" && VALID_ALLY_COMMANDS.has(oathRaw.allyCommand) ? oathRaw.allyCommand : "follow",
+    bindPity,
     veiledClears: clampInt(oathRaw.veiledClears, 0, 99999, 0)
   };
   const campStructures = [];
@@ -305,6 +331,12 @@ export function validateGameSavePayload(body) {
     campStructures
   };
 
+  const hgRaw = isPlainObject(body.hiddenGear) ? body.hiddenGear : {};
+  const hiddenGear = {
+    weapon: typeof hgRaw.weapon === "string" && VALID_HIDDEN_WEAPONS.has(hgRaw.weapon) ? hgRaw.weapon : "",
+    spell: typeof hgRaw.spell === "string" && VALID_HIDDEN_SPELLS.has(hgRaw.spell) ? hgRaw.spell : ""
+  };
+
   const checkpointReason =
     typeof body.checkpointReason === "string" && VALID_REASONS.has(body.checkpointReason)
       ? body.checkpointReason
@@ -328,13 +360,25 @@ export function validateGameSavePayload(body) {
       survival,
       ownership,
       oath,
+      hiddenGear,
       checkpointReason
     }
   };
 }
 
 // Reconcile server ownership for both newly submitted payloads and legacy DB saves
-export function applyServerOwnershipToSave(saveData, existingDoc) {
+export function applyServerOwnershipToSave(saveData, existingDoc, verifiedDiscoveries) {
+  const disc = verifiedDiscoveries && typeof verifiedDiscoveries === "object" ? verifiedDiscoveries : {};
+  const ownedHiddenW = Array.isArray(disc.weapons) ? disc.weapons : [];
+  const ownedHiddenS = Array.isArray(disc.spells) ? disc.spells : [];
+  if (saveData.hiddenGear) {
+    if (saveData.hiddenGear.weapon && !ownedHiddenW.includes(saveData.hiddenGear.weapon)) {
+      saveData.hiddenGear.weapon = "";
+    }
+    if (saveData.hiddenGear.spell && !ownedHiddenS.includes(saveData.hiddenGear.spell)) {
+      saveData.hiddenGear.spell = "";
+    }
+  }
   const mode = saveData.mode === "survival" ? "survival" : "story";
   const existing = existingDoc && typeof existingDoc.toObject === "function"
     ? existingDoc.toObject()

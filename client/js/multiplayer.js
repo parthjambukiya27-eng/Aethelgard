@@ -34,6 +34,7 @@ import {
   animateBirdParts
 } from "./mounts.js";
 import { spawnCampStructureMesh } from "./modes.js";
+import { buildEchoAllyModel, ECHO_CATALOG } from "./oath.js";
 
 const CLOAK_PALETTE = [0x8f2929, 0x2d7a4f, 0x3b5fa8, 0x76439e];
 let _mpProjVec = null;
@@ -219,7 +220,11 @@ function spawnRemoteActor(data) {
     lastAttackSeq: data.attackSeq || 0,
     rollTimer: 0,
     shieldTimer: data.shieldActive ? 5.5 : 0,
-    shieldMesh: null
+    shieldMesh: null,
+    allyCompanion: null,
+    allyKind: "",
+    allyLevel: 1,
+    allyStance: "follow"
   };
 
   mpState.remoteActors.set(data.id, actor);
@@ -235,7 +240,8 @@ function removeRemoteActor(id) {
     actor.camel && actor.camel.group,
     actor.elephant && actor.elephant.group,
     actor.chariot && actor.chariot.group,
-    actor.bird && actor.bird.group
+    actor.bird && actor.bird.group,
+    actor.allyCompanion && actor.allyCompanion.group
   ];
   for (let i = 0; i < groups.length; i++) {
     const g = groups[i];
@@ -741,6 +747,12 @@ function attachSocketListeners(socket) {
     actor.isRolling = Boolean(data.isRolling);
     actor.isBlocking = Boolean(data.isBlocking);
     actor.isAiming = Boolean(data.isAiming);
+    const nextAlly = data.activeAlly && typeof data.activeAlly === "object" && ECHO_CATALOG[data.activeAlly.kind]
+      ? data.activeAlly
+      : null;
+    actor.allyKind = nextAlly ? nextAlly.kind : "";
+    actor.allyLevel = nextAlly ? Math.max(1, Math.min(10, Number(nextAlly.level) || 1)) : 1;
+    actor.allyStance = nextAlly ? (nextAlly.stance || "follow") : "follow";
     if (data.shieldActive && actor.shieldTimer <= 0) {
       actor.shieldTimer = 1.0;
     } else if (!data.shieldActive && actor.shieldTimer > 0 && actor.shieldTimer <= 1.0) {
@@ -1750,6 +1762,36 @@ export function updateMultiplayer(dt) {
     } else if (actor.shieldMesh) {
       actor.shieldMesh.visible = false;
     }
+
+    // Simple synced Spirit Companion hovering beside teammate
+    if (actor.allyKind && !actor.isDead && refs.scene) {
+      if (!actor.allyCompanion || actor.allyCompanion.kind !== actor.allyKind) {
+        if (actor.allyCompanion && actor.allyCompanion.group) {
+          refs.scene.remove(actor.allyCompanion.group);
+          disposeObject3D(actor.allyCompanion.group);
+        }
+        const m = buildEchoAllyModel(actor.allyKind, actor.allyLevel || 1);
+        m.group.position.set(g.position.x + 2.2, g.position.y, g.position.z + 1.2);
+        refs.scene.add(m.group);
+        actor.allyCompanion = { kind: actor.allyKind, group: m.group, crest: m.crest, orbitingParts: m.orbitingParts, animTime: 0 };
+      }
+      const comp = actor.allyCompanion;
+      comp.animTime += dt * 3.8;
+      const sideX = g.position.x + Math.sin(g.rotation.y - 1.35) * 2.5;
+      const sideZ = g.position.z + Math.cos(g.rotation.y - 1.35) * 2.5;
+      comp.group.position.x += (sideX - comp.group.position.x) * Math.min(1, dt * 8);
+      comp.group.position.y += (g.position.y - comp.group.position.y) * Math.min(1, dt * 8);
+      comp.group.position.z += (sideZ - comp.group.position.z) * Math.min(1, dt * 8);
+      comp.group.rotation.y = lerpAngle(comp.group.rotation.y, g.rotation.y, Math.min(1, dt * 8));
+      if (comp.crest) comp.crest.rotation.y += dt * 2.4;
+      if (comp.orbitingParts) {
+        for (let op = 0; op < comp.orbitingParts.length; op++) comp.orbitingParts[op].rotation.y += dt * 2.0;
+      }
+    } else if (actor.allyCompanion && actor.allyCompanion.group) {
+      if (refs.scene) refs.scene.remove(actor.allyCompanion.group);
+      disposeObject3D(actor.allyCompanion.group);
+      actor.allyCompanion = null;
+    }
   }
 
   // Update nearby downed teammate revive prompt
@@ -1788,9 +1830,14 @@ export function updateMultiplayer(dt) {
       const qy = pPos.y.toFixed(2);
       const qz = pPos.z.toFixed(2);
       const qYaw = refs.playerGroup.rotation.y.toFixed(2);
+      const firstAlly = (refs.oathAllies && refs.oathAllies.length > 0) ? refs.oathAllies[0] : null;
+      const activeAllyPayload = firstAlly
+        ? { kind: firstAlly.kind, level: firstAlly.level || 1, stance: firstAlly.stance || "follow" }
+        : null;
+      const allyKey = activeAllyPayload ? (activeAllyPayload.kind + ":" + activeAllyPayload.level + ":" + activeAllyPayload.stance) : "";
       const stateKey = qx + "|" + qy + "|" + qz + "|" + qYaw + "|" + weapon + "|" + mount + "|" +
         (gameState.isRolling ? 1 : 0) + "|" + (gameState.isBlocking ? 1 : 0) + "|" +
-        (gameState.isAiming ? 1 : 0) + "|" + mpState.localAttackSeq;
+        (gameState.isAiming ? 1 : 0) + "|" + mpState.localAttackSeq + "|" + allyKey;
 
       const changed = stateKey !== mpState.lastStateKey;
       if (changed || mpState.idleHeartbeatTimer <= 0 || mpState.forceNextSync) {
@@ -1819,7 +1866,8 @@ export function updateMultiplayer(dt) {
           attackType: gameState.attackType || null,
           attackSeq: mpState.localAttackSeq,
           actionLabel: gameState.actionLabel || "IDLE",
-          fastTraveled: fastTraveled
+          fastTraveled: fastTraveled,
+          activeAlly: activeAllyPayload
         });
       } else {
         mpState.syncTimer = 0.055;

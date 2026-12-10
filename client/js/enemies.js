@@ -10,6 +10,7 @@ import { spawnArrowProjectile, damagePlayer } from "./player.js";
 import { openEndingScreen, triggerCheckpointSave } from "./worldLife.js";
 import { getNightEnemyMultipliers, recordStoryEnemyDefeat } from "./modes.js";
 import { awardEchoFromEnemyDefeat } from "./oath.js";
+import { onSecretNightBossDefeated } from "./secrets.js";
 import { createDungeonMonsterByKind } from "./dungeonMonsters.js";
 
 export function createEnemyHUDElement(name) {
@@ -1020,6 +1021,7 @@ export function damageEnemy(en, amount, isHeavy, attackerPos, isHeadshot) {
     if (en.parts.telegraphMesh) en.parts.telegraphMesh.material.emissive.setHex(0x000000);
     spawnImpactSparks(new THREE.Vector3(ePos.x, ePos.y + 1.2, ePos.z), 0xff5522, en.isBoss ? 40 : 24);
     awardEchoFromEnemyDefeat(en);
+    onSecretNightBossDefeated(en);
 
     if (en.isBoss) {
       gameState.bossDefeated = true;
@@ -1794,6 +1796,34 @@ export function updateSingleEnemy(en, dt, enemyIndex) {
     en.parts.rightLeg.rotation.x *= damp;
     en.parts.leftArm.rotation.x *= damp;
     en.parts.rightArm.rotation.x *= damp;
+  }
+}
+
+export function syncNightSecretBosses(isNight) {
+  if (gameState.inDungeon || !refs.scene) return;
+  if (!refs.nightBossRefs) refs.nightBossRefs = { vaelen: null, onyxmaw: null };
+  const specs = [
+    { key: "vaelen", secretId: "night_boss_vaelen", kind: "astral_boss", name: "Vaelen, Pale Moon Stalker", x: -158, z: -118 },
+    { key: "onyxmaw", secretId: "night_boss_onyxmaw", kind: "forge_boss", name: "Onyx-Maw Dread Construct", x: 164, z: 34 }
+  ];
+  for (let i = 0; i < specs.length; i++) {
+    const sp = specs[i];
+    let boss = refs.nightBossRefs[sp.key];
+    if (isNight) {
+      if (!boss) {
+        boss = createDungeonMonster(sp.kind, [[sp.x, sp.z], [sp.x + 6, sp.z + 5]], sp.name);
+        boss.nightSecretId = sp.secretId;
+        boss.isNightSecretBoss = true;
+        resetSingleEnemy(boss);
+        refs.nightBossRefs[sp.key] = boss;
+        if (!refs.enemies.includes(boss)) refs.enemies.push(boss);
+      } else if (boss.state !== "DEAD") {
+        boss.group.visible = true;
+      }
+    } else if (boss && boss.state !== "DEAD") {
+      boss.group.visible = false;
+      boss.state = "PATROL";
+    }
   }
 }
 

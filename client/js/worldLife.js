@@ -27,7 +27,9 @@ import {
   startOnboardingTutorial
 } from "./modes.js";
 import { toggleFastTravelModal } from "./wildlife.js";
-import { ensureOathState, resetOathState, getOathXpForNextRank, getOathCommandCap, getOathDamageMult, getOathRegenMult, ECHO_CATALOG, toggleEchoInLoadout } from "./oath.js";
+import { ensureOathState, resetOathState, getOathXpForNextRank, getPlayerLevel, getMaxActiveAllies, getAllyLevelStats, getAllyXpForNextLevel, MAX_ALLY_LEVEL, getOathDamageMult, getOathRegenMult, ECHO_CATALOG, toggleEchoInLoadout } from "./oath.js";
+import { getHiddenCollectionSummary } from "./hiddenRelics.js";
+import { ensureDiscoveryState, loadDiscoveriesFromServer, equipHiddenWeapon, equipHiddenSpell } from "./secrets.js";
 
 export function updateMainStory() {
   updateStoryProgression();
@@ -815,6 +817,102 @@ export function toggleInventoryModal(forceOpen) {
   }
 }
 
+export function renderCollectionBook() {
+  if (typeof document === "undefined") return;
+  const d = ensureDiscoveryState();
+  const sum = getHiddenCollectionSummary(d);
+  const countEl = document.getElementById("col-count-summary");
+  const metaEl = document.getElementById("col-progress-meta");
+  const wListEl = document.getElementById("col-weapons-list");
+  const sListEl = document.getElementById("col-spells-list");
+
+  if (countEl) countEl.textContent = sum.foundCount + " / " + sum.totalCount + " Discovered";
+  if (metaEl) metaEl.textContent = "Vault Keys: " + d.triVaultKeys.length + "/3 • Map Fragments: " + d.mapFragments.length + "/2";
+
+  if (wListEl) {
+    wListEl.textContent = "";
+    sum.weapons.forEach(function (w) {
+      const row = document.createElement("div");
+      row.className = "inv-item" + (w.discovered ? "" : " locked");
+      const left = document.createElement("div");
+      left.innerHTML =
+        '<div class="inv-item-title">' + w.label + '</div>' +
+        '<div class="inv-item-sub">' + w.summary + '</div>' +
+        (w.discovered ? ('<div class="collection-lore">"' + w.lore + '"</div>') : '') +
+        '<div class="inv-item-sub">' + (w.discovered ? w.effectDesc : w.hint) + '</div>';
+      row.appendChild(left);
+      if (w.discovered) {
+        const isEq = gameState.activeHiddenWeapon === w.id;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "dlg-btn" + (isEq ? " primary" : "");
+        btn.textContent = isEq ? "Equipped" : "Equip";
+        btn.addEventListener("click", function () {
+          equipHiddenWeapon(w.id);
+          renderCollectionBook();
+        });
+        row.appendChild(btn);
+      } else {
+        const b = document.createElement("span");
+        b.className = "inv-badge";
+        b.textContent = "???";
+        row.appendChild(b);
+      }
+      wListEl.appendChild(row);
+    });
+  }
+
+  if (sListEl) {
+    sListEl.textContent = "";
+    sum.spells.forEach(function (s) {
+      const row = document.createElement("div");
+      row.className = "inv-item" + (s.discovered ? "" : " locked");
+      const left = document.createElement("div");
+      left.innerHTML =
+        '<div class="inv-item-title">' + s.label + '</div>' +
+        '<div class="inv-item-sub">' + s.summary + '</div>' +
+        (s.discovered ? ('<div class="collection-lore">"' + s.lore + '"</div>') : '') +
+        (s.discovered ? '' : ('<div class="inv-item-sub">' + s.hint + '</div>'));
+      row.appendChild(left);
+      if (s.discovered) {
+        const isEq = gameState.activeHiddenSpell === s.id;
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "dlg-btn" + (isEq ? " primary" : "");
+        btn.textContent = isEq ? "Attuned [R]" : "Attune [R]";
+        btn.addEventListener("click", function () {
+          equipHiddenSpell(s.id);
+          renderCollectionBook();
+        });
+        row.appendChild(btn);
+      } else {
+        const b = document.createElement("span");
+        b.className = "inv-badge";
+        b.textContent = "???";
+        row.appendChild(b);
+      }
+      sListEl.appendChild(row);
+    });
+  }
+}
+
+export function toggleCollectionBook(forceOpen) {
+  const next = typeof forceOpen === "boolean" ? forceOpen : !gameState.collectionBookOpen;
+  gameState.collectionBookOpen = next;
+  const overlay = typeof document !== "undefined" ? document.getElementById("collection-overlay") : null;
+  if (next) {
+    closeDialogue();
+    toggleInventoryModal(false);
+    toggleSurvivalModal(false);
+    releasePointerLockForUI();
+    renderCollectionBook();
+    loadDiscoveriesFromServer();
+    if (overlay) overlay.classList.remove("hidden");
+  } else if (overlay) {
+    overlay.classList.add("hidden");
+  }
+}
+
 export function formatRecipeCost(rec) {
   const parts = [];
   if (rec.wood) parts.push(rec.wood + " Wood");
@@ -1050,21 +1148,27 @@ export function renderInventoryModal() {
     const nextXp = getOathXpForNextRank(o.rank);
     const dmgPct = Math.round((getOathDamageMult() - 1) * 100);
     const regPct = Math.round((getOathRegenMult() - 1) * 100);
-    const cap = getOathCommandCap(o.rank);
+    const pLv = getPlayerLevel();
+    const cap = getMaxActiveAllies(pLv);
     hudRefs.invOathSummary.textContent =
-      "Oath Lv." + o.rank + " (" + o.xp + "/" + nextXp + " XP) • +" + dmgPct + "% DMG, +" + regPct + "% Regen • Max Echoes: " + cap + " • Embers: " + o.embers + " • Veiled Clears: " + o.veiledClears;
+      "Player Lv." + pLv + " (Oath " + o.rank + ": " + o.xp + "/" + nextXp + " XP) • +" + dmgPct + "% DMG, +" + regPct + "% Regen • Max Active Allies: " + cap + " • Embers: " + o.embers + " • Command: " + (o.allyCommand || "follow").toUpperCase();
 
     hudRefs.invEchoesList.innerHTML = "";
     o.unlockedEchoKinds.forEach(function (kind) {
       const spec = ECHO_CATALOG[kind];
       if (!spec) return;
       const inLoadout = o.activeEchoLoadout.includes(kind);
+      const aSt = getAllyLevelStats(kind);
+      const needXp = getAllyXpForNextLevel(aSt.level);
+      const scaledDmg = Math.round(spec.damage * (1 + (aSt.level - 1) * 0.12));
       const row = document.createElement("div");
       row.className = "inv-item";
       const left = document.createElement("div");
+      const xpTag = aSt.level >= MAX_ALLY_LEVEL ? "MAX" : (aSt.xp + "/" + needXp + " XP");
+      const bossTag = spec.isBossSpirit ? " • ★ Boss Spirit" : "";
       left.innerHTML =
-        '<div class="inv-item-title">' + spec.name + ' <small>(' + spec.role + ')</small></div>' +
-        '<div class="inv-item-sub">DMG ' + spec.damage + ' • ' + spec.desc + '</div>';
+        '<div class="inv-item-title">' + spec.name + ' <small>(Lv.' + aSt.level + ' ' + spec.role + bossTag + ')</small></div>' +
+        '<div class="inv-item-sub">DMG ' + scaledDmg + ' • ' + xpTag + ' • Kills: ' + aSt.kills + ' — ' + spec.desc + '</div>';
       row.appendChild(left);
       const btn = document.createElement("button");
       btn.type = "button";
@@ -1156,6 +1260,10 @@ function buildCloudSavePayload(reason) {
       campStructures: gameState.survival.campStructures.slice()
     },
     oath: Object.assign({}, ensureOathState()),
+    hiddenGear: {
+      weapon: gameState.activeHiddenWeapon || "",
+      spell: gameState.activeHiddenSpell || ""
+    },
     checkpointReason: reason || "manual"
   };
 }
@@ -1455,12 +1563,19 @@ export async function loadGameFromCloud(requestedMode, isStartup) {
         embers: typeof data.oath.embers === "number" ? data.oath.embers : 1,
         unlockedEchoKinds: Array.isArray(data.oath.unlockedEchoKinds) ? data.oath.unlockedEchoKinds.slice() : ["sentinel"],
         activeEchoLoadout: Array.isArray(data.oath.activeEchoLoadout) ? data.oath.activeEchoLoadout.slice() : ["sentinel"],
+        allyStats: (data.oath.allyStats && typeof data.oath.allyStats === "object") ? JSON.parse(JSON.stringify(data.oath.allyStats)) : {},
+        allyCommand: data.oath.allyCommand || "follow",
+        bindPity: (data.oath.bindPity && typeof data.oath.bindPity === "object") ? Object.assign({}, data.oath.bindPity) : {},
         veiledClears: data.oath.veiledClears || 0
       };
       ensureOathState();
     } else {
       resetOathState();
     }
+    const hg = data.hiddenGear || {};
+    gameState.activeHiddenWeapon = typeof hg.weapon === "string" ? hg.weapon : "";
+    gameState.activeHiddenSpell = typeof hg.spell === "string" ? hg.spell : "";
+    loadDiscoveriesFromServer();
 
     for (let i = 0; i < refs.enemies.length; i++) {
       const en = refs.enemies[i];
@@ -1671,6 +1786,9 @@ export function startNewMode(mode) {
   gameState.mana = CONFIG.maxMana;
   gameState.quests = { q1: "available", q2: "available", q3: "available", q4: "available", q5: "available" };
   gameState.claimedShrines = [];
+  gameState.activeHiddenWeapon = "";
+  gameState.activeHiddenSpell = "";
+  gameState.hiddenSpellCooldown = 0;
   resetOathState();
   gameState.timeOfDay = 0.36;
   refs.lastTimeOfDayForSurvival = 0.36;

@@ -166,7 +166,14 @@ const gameSaveSchema = new mongoose.Schema(
       embers: { type: Number, default: 1, min: 0 },
       unlockedEchoKinds: { type: [String], default: ["sentinel"] },
       activeEchoLoadout: { type: [String], default: ["sentinel"] },
+      allyStats: { type: mongoose.Schema.Types.Mixed, default: { sentinel: { level: 1, xp: 0, kills: 0 } } },
+      allyCommand: { type: String, enum: ["follow", "attack", "guard"], default: "follow" },
+      bindPity: { type: mongoose.Schema.Types.Mixed, default: {} },
       veiledClears: { type: Number, default: 0, min: 0 }
+    },
+    hiddenGear: {
+      weapon: { type: String, default: "", maxlength: 48 },
+      spell: { type: String, default: "", maxlength: 48 }
     },
     checkpointReason: {
       type: String,

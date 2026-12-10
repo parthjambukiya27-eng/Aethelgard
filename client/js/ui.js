@@ -7,14 +7,16 @@ import { SoundFX } from "./audio.js";
 import { showCombatToast } from "./effects.js";
 import { getTerrainHeight, getRegionWeights, getRegionAt, getRiverInfo, advanceTimeOfDay, smoothstep, isNightTime } from "./world.js";
 import { setActiveWeapon, tryJump, tryDodgeRoll, handlePrimaryAttack, handleSecondaryAttack, tryAttack, tryThrowSpear, isModalOpen, restartGame, getWeaponStatsSummary, toggleTargetLockOn } from "./player.js";
-import { setActiveSpell, cycleActiveSpell, tryCastSpell, getSpellStatsSummary } from "./magic.js";
+import { setActiveSpell, cycleActiveSpell, tryCastSpell, tryCastHiddenSpell, getSpellStatsSummary } from "./magic.js";
 import { whistleForHorse, tryMountOrDismount, getChariotDriverPosition } from "./mounts.js";
-import { getNearestVillager, tryTalkToNearestVillager, closeDialogue, handleDialoguePrimaryOrClose, toggleInventoryModal, saveGameToCloud, loadGameFromCloud, togglePauseMenu, toggleSettingsModal } from "./worldLife.js";
+import { getNearestVillager, tryTalkToNearestVillager, closeDialogue, handleDialoguePrimaryOrClose, toggleInventoryModal, toggleCollectionBook, saveGameToCloud, loadGameFromCloud, togglePauseMenu, toggleSettingsModal } from "./worldLife.js";
 import { isWeaponUnlocked, isSpellUnlocked, advanceCutscene, closeCutscene, advanceItemTutorial, closeItemTutorial, toggleSurvivalModal, eatSurvivalRation, completeOnboardingStep } from "./modes.js";
 import { VALID_WEAPON_IDS, VALID_SPELL_IDS, WEAPON_CATALOG, SPELL_CATALOG } from "./catalog.js";
 import { toggleFastTravelModal } from "./wildlife.js";
 import { handleDungeonInteract, closeDungeonGateModal, closeDungeonClearModal, closeLeaderboardModal } from "./dungeons.js";
-import { summonOrRecallEchoWarband, getOathXpForNextRank, getOathCommandCap, ensureOathState } from "./oath.js";
+import { summonOrRecallEchoWarband, setAllyCommandMode, getAllyCommandLabel, getPlayerLevel, getMaxActiveAllies, getOathXpForNextRank, ensureOathState } from "./oath.js";
+import { handleSecretsInteract, ensureDiscoveryState } from "./secrets.js";
+import { HIDDEN_WEAPONS, HIDDEN_SPELLS, VALID_HIDDEN_WEAPON_IDS, VALID_HIDDEN_SPELL_IDS } from "./hiddenRelics.js";
 
 export const hudRefs = {
   healthFill: document.getElementById("health-fill"),
@@ -94,6 +96,12 @@ export const hudRefs = {
   oathXpFill: document.getElementById("oath-xp-fill"),
   oathAllyStatus: document.getElementById("oath-ally-status"),
   summonEchoBtn: document.getElementById("summon-echo-btn"),
+  allyCmdFollow: document.getElementById("ally-cmd-follow"),
+  allyCmdAttack: document.getElementById("ally-cmd-attack"),
+  allyCmdGuard: document.getElementById("ally-cmd-guard"),
+  hiddenRelicStatus: document.getElementById("hidden-relic-status"),
+  hiddenSpellBtn: document.getElementById("hidden-spell-btn"),
+  openCollectionBtn: document.getElementById("open-collection-btn"),
   invCloseBtn: document.getElementById("inv-close-btn"),
   saveGameBtn: document.getElementById("save-game-btn"),
   loadGameBtn: document.getElementById("load-game-btn"),
@@ -508,6 +516,22 @@ export function updateMinimap() {
       ctx.fill();
     }
   }
+  if (!gameState.inDungeon && refs.hiddenGates) {
+    for (let i = 0; i < refs.hiddenGates.length; i++) {
+      const hg = refs.hiddenGates[i];
+      const pt = worldToMap(hg.pos.x, hg.pos.z);
+      if (Math.hypot(pt.x - cx, pt.y - cy) <= radius) {
+        ctx.fillStyle = "#ffd54f";
+        ctx.beginPath();
+        ctx.moveTo(pt.x, pt.y - 5.2);
+        ctx.lineTo(pt.x + 5.2, pt.y);
+        ctx.lineTo(pt.x, pt.y + 5.2);
+        ctx.lineTo(pt.x - 5.2, pt.y);
+        ctx.closePath();
+        ctx.fill();
+      }
+    }
+  }
   if (!gameState.inDungeon && refs.veiledGate) {
     const vg = refs.veiledGate;
     const pt = worldToMap(vg.pos.x, vg.pos.z);
@@ -791,13 +815,32 @@ export function updateHUD() {
   if (hudRefs.oathXpValue) hudRefs.oathXpValue.textContent = oath.rank >= 20 ? "MAX" : (oath.xp + " / " + nextXp + " XP");
   if (hudRefs.oathXpFill) hudRefs.oathXpFill.style.width = oathPct.toFixed(1) + "%";
   const activeCount = (refs.oathAllies || []).length;
-  const maxCmd = getOathCommandCap(oath.rank);
+  const pLevel = getPlayerLevel();
+  const maxCmd = getMaxActiveAllies(pLevel);
+  const cmd = getAllyCommandLabel();
   if (hudRefs.oathAllyStatus) {
-    hudRefs.oathAllyStatus.textContent = "Echoes: " + activeCount + "/" + maxCmd + " • Embers: " + oath.embers;
+    hudRefs.oathAllyStatus.textContent = "Lv." + pLevel + " • Allies: " + activeCount + "/" + maxCmd + " • Embers: " + oath.embers;
   }
   if (hudRefs.summonEchoBtn) {
     hudRefs.summonEchoBtn.classList.toggle("active", activeCount > 0);
-    hudRefs.summonEchoBtn.textContent = activeCount > 0 ? "Recall Echoes [Y]" : "Summon Echo [Y]";
+    hudRefs.summonEchoBtn.textContent = activeCount > 0 ? "Recall Allies [Y]" : "Summon Ally [Y]";
+  }
+  if (hudRefs.allyCmdFollow) hudRefs.allyCmdFollow.classList.toggle("active", cmd.id === "follow");
+  if (hudRefs.allyCmdAttack) hudRefs.allyCmdAttack.classList.toggle("active", cmd.id === "attack");
+  if (hudRefs.allyCmdGuard) hudRefs.allyCmdGuard.classList.toggle("active", cmd.id === "guard");
+  const disc = ensureDiscoveryState();
+  const discTotal = VALID_HIDDEN_WEAPON_IDS.length + VALID_HIDDEN_SPELL_IDS.length;
+  const discFound = disc.weapons.length + disc.spells.length;
+  if (hudRefs.hiddenRelicStatus) {
+    const hw = gameState.activeHiddenWeapon && HIDDEN_WEAPONS[gameState.activeHiddenWeapon];
+    hudRefs.hiddenRelicStatus.textContent = hw ? hw.label : ("Relics: " + discFound + "/" + discTotal);
+  }
+  if (hudRefs.hiddenSpellBtn) {
+    const hs = gameState.activeHiddenSpell && HIDDEN_SPELLS[gameState.activeHiddenSpell];
+    const hCd = gameState.hiddenSpellCooldown || 0;
+    hudRefs.hiddenSpellBtn.textContent = hs
+      ? (hCd > 0.05 ? (hs.label.split(" ")[0] + " " + hCd.toFixed(1) + "s") : (hs.label.split(" ")[0] + " [R]"))
+      : "Relic [R]";
   }
 
   if (hudRefs.damageFlash) {
@@ -1028,6 +1071,33 @@ export function setupInputAndCamera() {
       summonOrRecallEchoWarband();
     });
   }
+  if (hudRefs.allyCmdFollow) {
+    hudRefs.allyCmdFollow.addEventListener("click", function (e) { e.stopPropagation(); SoundFX.unlock(); setAllyCommandMode("follow"); });
+  }
+  if (hudRefs.allyCmdAttack) {
+    hudRefs.allyCmdAttack.addEventListener("click", function (e) { e.stopPropagation(); SoundFX.unlock(); setAllyCommandMode("attack"); });
+  }
+  if (hudRefs.allyCmdGuard) {
+    hudRefs.allyCmdGuard.addEventListener("click", function (e) { e.stopPropagation(); SoundFX.unlock(); setAllyCommandMode("guard"); });
+  }
+  if (hudRefs.hiddenSpellBtn) {
+    hudRefs.hiddenSpellBtn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      SoundFX.unlock();
+      tryCastHiddenSpell();
+    });
+  }
+  if (hudRefs.openCollectionBtn) {
+    hudRefs.openCollectionBtn.addEventListener("click", function (e) {
+      e.stopPropagation();
+      SoundFX.unlock();
+      toggleCollectionBook();
+    });
+  }
+  const invColBtn = document.getElementById("inv-collection-btn");
+  if (invColBtn) invColBtn.addEventListener("click", function () { SoundFX.uiClick(); toggleCollectionBook(true); });
+  const colCloseBtn = document.getElementById("col-close-btn");
+  if (colCloseBtn) colCloseBtn.addEventListener("click", function () { SoundFX.uiClick(); toggleCollectionBook(false); });
 
   const spellClickMap = {
     fireball: hudRefs.spellSlotFireball,
@@ -1254,6 +1324,12 @@ export function setupInputAndCamera() {
       restartGame();
       return;
     }
+    if (code === "KeyR" && gameState.screenMode === "playing" && !gameState.isDead && !isModalOpen()) {
+      if (!(refs.mp && refs.mp.isActive())) {
+        tryCastHiddenSpell();
+        return;
+      }
+    }
 
     if (code === "KeyH") {
       toggleControlsPanel();
@@ -1293,6 +1369,7 @@ export function setupInputAndCamera() {
       if (gameState.dungeonGateOpen) closeDungeonGateModal();
       else if (gameState.dungeonClearOpen) closeDungeonClearModal();
       else if (gameState.leaderboardOpen) closeLeaderboardModal();
+      else if (gameState.collectionBookOpen) toggleCollectionBook(false);
       else if (gameState.settingsOpen) toggleSettingsModal(false);
       else if (gameState.weaponWheelOpen) closeWeaponWheel(null);
       else if (gameState.fastTravelOpen) toggleFastTravelModal(false);
@@ -1348,6 +1425,7 @@ export function setupInputAndCamera() {
     } else if (code === "KeyT") {
       SoundFX.unlock();
       if (gameState.activeDialogueNpc) handleDialoguePrimaryOrClose();
+      else if (handleSecretsInteract()) return;
       else if (handleDungeonInteract()) return;
       else if (!gameState.inventoryOpen) {
         tryTalkToNearestVillager();
@@ -1402,6 +1480,12 @@ export function setupInputAndCamera() {
       tryCastSpell();
     } else if (code === "KeyY") {
       summonOrRecallEchoWarband();
+    } else if (code === "BracketLeft") {
+      setAllyCommandMode("follow");
+    } else if (code === "BracketRight") {
+      setAllyCommandMode("attack");
+    } else if (code === "Backslash") {
+      setAllyCommandMode("guard");
     } else if (code === "Space") {
       e.preventDefault();
       tryJump();

@@ -9,6 +9,8 @@ import { getTerrainHeight, getNearbyColliders, resolveEntityCollisions, updateDa
 import { spawnDustPuff, spawnImpactSparks, spawnSlashArc, spawnParryBurst, spawnFloatingDamage, showCombatToast, triggerCameraShake, triggerHitStop, triggerDirectionalHit, clearFloatingDamages } from "./effects.js";
 import { damageEnemy, resetAllEnemies, clearWebGlobs } from "./enemies.js";
 import { getOathDamageMult, getOathRegenMult, clearOathAllies } from "./oath.js";
+import { HIDDEN_WEAPONS } from "./hiddenRelics.js";
+import { tryDamageBreakableWalls } from "./secrets.js";
 import { resetHorse, resetCamel, resetElephant, resetChariot, resetBird, resetFuelCrystals, updateHorseMovementMounted, updateCamelMounted, updateElephantMounted, tryElephantStomp, updateChariotDriving, updateBirdFlight, getBirdSeatPosition, getChariotDriverPosition, getCamelSeatPosition, getElephantSeatPosition } from "./mounts.js";
 import { resetCollectables, closeDialogue, toggleInventoryModal } from "./worldLife.js";
 import { clearMagicEffects } from "./magic.js";
@@ -934,10 +936,13 @@ export function tryDodgeRoll() {
   completeOnboardingStep("defend");
 }
 
-export function setActiveWeapon(weaponName) {
+export function setActiveWeapon(weaponName, isHiddenRelicEquip) {
   if (gameState.isDead || gameState.isRolling || gameState.attackType) return;
   if (!WEAPON_STATS[weaponName]) return;
-  if (!isWeaponUnlocked(weaponName)) {
+  if (!isHiddenRelicEquip) {
+    gameState.activeHiddenWeapon = "";
+  }
+  if (!isHiddenRelicEquip && !isWeaponUnlocked(weaponName)) {
     const entry = getCatalogEntry("weapon", weaponName);
     const hint = gameState.gameMode === "survival"
       ? ("Unlocks at Survival Level " + ((entry && entry.survivalUnlockLevel) || 1) + ".")
@@ -945,7 +950,7 @@ export function setActiveWeapon(weaponName) {
     showCombatToast((entry ? entry.label : weaponName) + " is locked! " + hint, 2.0);
     return;
   }
-  if (gameState.weapon === weaponName) return;
+  if (gameState.weapon === weaponName && !isHiddenRelicEquip) return;
 
   gameState.weapon = weaponName;
   gameState.isBlocking = false;
@@ -1012,6 +1017,7 @@ export function isModalOpen() {
     gameState.dungeonGateOpen ||
     gameState.dungeonClearOpen ||
     gameState.leaderboardOpen ||
+    gameState.collectionBookOpen ||
     gameState.weaponWheelOpen ||
     (refs.mp && refs.mp.isChatFocused && refs.mp.isChatFocused()) ||
     gameState.screenMode !== "playing"
@@ -1024,13 +1030,28 @@ export function getWeaponUpgradeMults(weaponName) {
   return WEAPON_UPGRADE_RECIPES[lvl] || { dmgMult: 1, reachMult: 1, speedMult: 1, stamMult: 1 };
 }
 
+function getActiveHiddenWeaponSpec() {
+  const hwId = gameState.activeHiddenWeapon;
+  if (!hwId || !HIDDEN_WEAPONS[hwId]) return null;
+  const owned = gameState.discoveries && Array.isArray(gameState.discoveries.weapons)
+    ? gameState.discoveries.weapons
+    : [];
+  if (!owned.includes(hwId)) return null;
+  return HIDDEN_WEAPONS[hwId];
+}
+
 export function getScaledAttackSpec(rawSpec, weaponName) {
   if (!rawSpec) return null;
   const m = getWeaponUpgradeMults(weaponName);
+  const hw = getActiveHiddenWeaponSpec();
+  const useHw = hw && hw.baseStyle === weaponName;
+  const hwDmgMult = useHw ? (rawSpec.isHeavy ? hw.stats.heavyMult : hw.stats.lightMult) : 1.0;
+  const hwSpdMult = useHw ? (hw.stats.speedMult || 1.0) : 1.0;
+  const hwReachAdd = useHw ? (hw.stats.reachBonus || 0) : 0;
   return {
-    damage: Math.round(rawSpec.damage * m.dmgMult),
-    duration: Number((rawSpec.duration * m.speedMult).toFixed(2)),
-    reach: Number((rawSpec.reach * m.reachMult).toFixed(2)),
+    damage: Math.round(rawSpec.damage * m.dmgMult * hwDmgMult),
+    duration: Number((rawSpec.duration * m.speedMult * hwSpdMult).toFixed(2)),
+    reach: Number((rawSpec.reach * m.reachMult + hwReachAdd).toFixed(2)),
     stamina: Math.max(4, Math.round(rawSpec.stamina * m.stamMult)),
     arcDot: rawSpec.arcDot,
     isHeavy: rawSpec.isHeavy,
@@ -1394,7 +1415,9 @@ export function tryShootArrow() {
   if (gameState.weapon !== "bow" || isModalOpen()) return;
   if (gameState.isDead || gameState.isRolling || gameState.bowCooldown > 0) return;
 
-  if (gameState.arrows <= 0) {
+  const hw = getActiveHiddenWeaponSpec();
+  const isStarBow = Boolean(hw && hw.id === "skyborne_longbow");
+  if (!isStarBow && gameState.arrows <= 0) {
     gameState.lowArrowFlashTimer = 0.4;
     showCombatToast("Out of Arrows!", 1.1);
     return;
@@ -1407,10 +1430,10 @@ export function tryShootArrow() {
     return;
   }
 
-  gameState.arrows -= 1;
+  if (!isStarBow) gameState.arrows -= 1;
   gameState.stamina -= drawCost;
   gameState.staminaRegenTimer = CONFIG.staminaRegenDelay;
-  gameState.bowCooldown = CONFIG.bowCooldown * m.speedMult;
+  gameState.bowCooldown = CONFIG.bowCooldown * m.speedMult * (isStarBow ? hw.stats.speedMult : 1.0);
   SoundFX.bowShot();
 
   // Align character toward camera look direction when firing
@@ -1431,7 +1454,7 @@ export function tryShootArrow() {
 
   const aimPoint = getCameraAimPoint();
   const shootDir = aimPoint.sub(spawnPos).normalize();
-  const speed = gameState.isCrystalSight ? CONFIG.crystalArrowSpeed : CONFIG.arrowSpeed;
+  const speed = isStarBow ? 56.0 : (gameState.isCrystalSight ? CONFIG.crystalArrowSpeed : CONFIG.arrowSpeed);
   const vel = shootDir.multiplyScalar(speed);
 
   spawnArrowProjectile(spawnPos, vel, true);
@@ -1489,10 +1512,13 @@ export function updateArrows(dt) {
         const closestHead = closestPointOnSegment(prevPos, ar.pos, headCenter);
         const headDist = closestHead.distanceTo(headCenter);
 
-        const bowDmg = Math.round(CONFIG.bowBaseDamage * getWeaponUpgradeMults("bow").dmgMult * getOathDamageMult());
+        const hwBow = getActiveHiddenWeaponSpec();
+        const starMult = (hwBow && hwBow.id === "skyborne_longbow") ? hwBow.stats.lightMult : 1.0;
+        const bowDmg = Math.round(CONFIG.bowBaseDamage * getWeaponUpgradeMults("bow").dmgMult * getOathDamageMult() * starMult);
         if (headDist <= en.headRadius * 1.35) {
-          const dmg = Math.round(bowDmg * CONFIG.bowHeadshotMult);
+          const dmg = Math.round(bowDmg * CONFIG.bowHeadshotMult) + (starMult > 1 ? 15 : 0);
           damageEnemy(en, dmg, true, ar.originPos, true);
+          if (starMult > 1) spawnImpactSparks(ePos.clone().add(new THREE.Vector3(0, 1.5, 0)), 0xffe46b, 14);
           refs.scene.remove(ar.mesh);
           refs.arrowsInFlight.splice(i, 1);
           consumed = true;
@@ -1911,6 +1937,10 @@ export function checkPlayerMeleeHit() {
     spawnImpactSparks(hitCenter.clone().add(new THREE.Vector3(0, 0.35, 0)), 0xffb347, 26);
     triggerCameraShake(0.3, 0.24);
   }
+  tryDamageBreakableWalls(hitCenter, reach, Boolean(spec.isHeavy || gameState.weapon === "hammer" || gameState.weapon === "axe"));
+
+  const hw = getActiveHiddenWeaponSpec();
+  const activeHw = hw && hw.baseStyle === gameState.weapon ? hw : null;
 
   for (let i = 0; i < refs.enemies.length; i++) {
     const en = refs.enemies[i];
@@ -1932,6 +1962,39 @@ export function checkPlayerMeleeHit() {
       damageEnemy(en, Math.round(spec.damage * getOathDamageMult()), spec.isHeavy, pPos, false);
       if (isSunder) {
         spawnImpactSparks(new THREE.Vector3(ePos.x, ePos.y + 1.2, ePos.z), 0xff5a36, 12);
+      }
+      if (activeHw && activeHw.stats) {
+        const eff = activeHw.stats.effectType;
+        if (eff === "solar_burn" && spec.isHeavy) {
+          spawnImpactSparks(ePos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xffd24d, 16);
+          damageEnemy(en, 18, false, pPos, false);
+        } else if (eff === "permafrost_edge" && spec.isHeavy && en.state !== "DEAD") {
+          en.frozenTimer = Math.max(en.frozenTimer || 0, 2.2);
+          spawnImpactSparks(ePos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0x70f4ff, 14);
+        } else if (eff === "sunflare_pierce") {
+          spawnImpactSparks(ePos.clone().add(new THREE.Vector3(0, 1.0, 0)), 0xff9a38, 12);
+          damageEnemy(en, 18, false, pPos, false);
+        } else if (eff === "whirlwind_siphon") {
+          gameState.stamina = Math.min(CONFIG.maxStamina, gameState.stamina + 8);
+        } else if (eff === "chain_thunder" && spec.isHeavy) {
+          let arcCount = 0;
+          for (let k = 0; k < refs.enemies.length && arcCount < 2; k++) {
+            const other = refs.enemies[k];
+            if (!other || other === en || other.state === "DEAD") continue;
+            if (other.group.position.distanceTo(ePos) <= 6.8) {
+              arcCount++;
+              spawnImpactSparks(other.group.position.clone().add(new THREE.Vector3(0, 1.2, 0)), 0x70d6ff, 14);
+              damageEnemy(other, 26, false, ePos, false);
+            }
+          }
+        } else if (eff === "tidal_drain") {
+          gameState.health = Math.min(CONFIG.maxHealth, gameState.health + 6);
+        } else if (eff === "volcanic_slam" && isSeismicSlam) {
+          spawnImpactSparks(ePos.clone().add(new THREE.Vector3(0, 0.8, 0)), 0xff6228, 20);
+          damageEnemy(en, 24, true, pPos, false);
+        } else if (eff === "aether_siphon") {
+          gameState.mana = Math.min(CONFIG.maxMana, gameState.mana + 5);
+        }
       }
     }
   }

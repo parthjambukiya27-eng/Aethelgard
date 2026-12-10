@@ -19,6 +19,7 @@ import {
 } from "./world.js";
 import { createGuardianEnemy, createArcherEnemy, createSkeletonEnemy, createSpiderCaveEnemy, resetSingleEnemy, clearWebGlobs } from "./enemies.js";
 import { grantOathXp, ensureOathState, relocateOathAlliesNearPlayer } from "./oath.js";
+import { attachDungeonSecrets, claimSecretDiscovery, ensureDiscoveryState } from "./secrets.js";
 import { apiUrl, getFetchCredentials } from "./apiConfig.js";
 import {
   EXTENDED_DUNGEON_DEFS,
@@ -125,33 +126,33 @@ export const DUNGEON_DEFS = [
     type: "trial",
     name: "Sunken Trial Vault",
     rank: "E",
-    gatePos: { x: 26, z: 18 },
+    gatePos: { x: 38, z: 22 },
     timed: true,
     timeLimitSec: 180,
     description:
-      "An ancient Rank E subterranean trial chamber sealed behind a glowing gate. Defeat every guardian inside before the arcane timer expires."
+      "An ancient Rank E subterranean trial chamber east of the Ancient Courtyard Ruins. Defeat every guardian inside before the arcane timer expires."
   },
   {
     id: "stone_crypt_d",
     type: "stone_crypt",
     name: "Ashen Stone Crypt",
     rank: "D",
-    gatePos: { x: -24, z: -34 },
+    gatePos: { x: -62, z: -48 },
     timed: false,
     timeLimitSec: 0,
     description:
-      "A randomized Rank D catacomb crawling with Skeleton Warriors & Marksmen. Dodge floor spike traps, collect 2 Crypt Keys, and unseal Bone Warden Vaelkar's sanctum."
+      "A randomized Rank D catacomb on the northwest Ruin outskirts crawling with Skeleton Warriors & Marksmen. Dodge floor spike traps, collect 2 Crypt Keys, and unseal Bone Warden Vaelkar's sanctum."
   },
   {
     id: "spider_cave_c",
     type: "spider_cave",
     name: "Silk-Web Hollow",
     rank: "C",
-    gatePos: { x: 24, z: -36 },
+    gatePos: { x: -138, z: -118 },
     timed: false,
     timeLimitSec: 0,
     description:
-      "A randomized Rank C cavern webbed by Chitinous Silt-Crawlers. Sticky silk pools slow your stride (Dodge Roll [C] or Fireball/heavy strike to clear), cocoons drop ambushes from above, and Khareth, the Weaver of Ash awaits inside."
+      "A randomized Rank C cavern deep inside Whispering Forest webbed by Chitinous Silt-Crawlers. Sticky silk pools slow your stride (Dodge Roll [C] or Fireball/heavy strike to clear), cocoons drop ambushes from above, and Khareth, the Weaver of Ash awaits inside."
   }
 ].concat(EXTENDED_DUNGEON_DEFS);
 
@@ -449,6 +450,71 @@ export function createDungeonGates() {
       pos: { x: gx, y: gy, z: gz }
     });
   }
+  syncHiddenGatesFromDiscoveries();
+}
+
+const HIDDEN_GATE_DEFS = [
+  {
+    id: "hidden_abyssal_vault",
+    requiresFragment: "sea_chart",
+    type: "flooded_temple",
+    name: "Hidden Abyssal Vault",
+    rank: "A",
+    gatePos: { x: 192, z: -162 },
+    timed: false,
+    timeLimitSec: 0,
+    isHiddenMapGate: true,
+    description:
+      "Revealed by the Torn Sea-Chart Fragment! Clear this Rank A drowned vault to claim the Tide-Caller Trident and Abyssal Maelstrom spell."
+  },
+  {
+    id: "hidden_ember_sanctum",
+    requiresFragment: "charred_spire",
+    type: "fire_forge",
+    name: "Hidden Ember-Star Sanctum",
+    rank: "B",
+    gatePos: { x: -198, z: -142 },
+    timed: false,
+    timeLimitSec: 0,
+    isHiddenMapGate: true,
+    description:
+      "Revealed by the Charred Spire Map Fragment! Conquer this hidden kiln vault to claim the Caldera World-Maul and Ashen Meteorfall spell."
+  }
+];
+
+export function syncHiddenGatesFromDiscoveries() {
+  if (!refs.scene) return;
+  const disc = ensureDiscoveryState();
+  const frags = disc.mapFragments || [];
+  if (!refs.hiddenGates) refs.hiddenGates = [];
+
+  for (let i = 0; i < HIDDEN_GATE_DEFS.length; i++) {
+    const def = HIDDEN_GATE_DEFS[i];
+    if (!frags.includes(def.requiresFragment)) continue;
+    if (refs.hiddenGates.some(function (hg) { return hg.def && hg.def.id === def.id; })) continue;
+
+    const rankSpec = getDungeonRankSpec(def.rank);
+    const gx = def.gatePos.x;
+    const gz = def.gatePos.z;
+    const gy = getTerrainHeight(gx, gz);
+    const arch = buildPortalArchway(0xffd54f);
+    arch.group.position.set(gx, gy, gz);
+    arch.group.visible = !gameState.inDungeon;
+    refs.scene.add(arch.group);
+    addCylinderCollider(gx - 2.1, gz, 0.58, gy, gy + 5.2);
+    addCylinderCollider(gx + 2.1, gz, 0.58, gy, gy + 5.2);
+
+    refs.hiddenGates.push({
+      def: def,
+      rankSpec: rankSpec,
+      group: arch.group,
+      portalDisc: arch.portalDisc,
+      portalRing: arch.portalRing,
+      keystone: arch.keystone,
+      pos: { x: gx, y: gy, z: gz },
+      savePos: { x: gx + 3.2, y: gy, z: gz + 1.8 }
+    });
+  }
 }
 
 function setOverworldActorsVisible(visible) {
@@ -489,6 +555,11 @@ function setOverworldActorsVisible(visible) {
     for (let i = 0; i < refs.dungeonGates.length; i++) {
       refs.dungeonGates[i].group.visible = visible;
       refs.dungeonGates[i].saveGroup.visible = visible;
+    }
+  }
+  if (refs.hiddenGates) {
+    for (let i = 0; i < refs.hiddenGates.length; i++) {
+      if (refs.hiddenGates[i] && refs.hiddenGates[i].group) refs.hiddenGates[i].group.visible = visible;
     }
   }
 }
@@ -1278,6 +1349,7 @@ export function enterDungeon(gateObj) {
     totalEnemies: dungeonEnemies.length,
     cleared: false
   };
+  attachDungeonSecrets(refs.activeDungeon, arena.mapGroup);
 
   if (refs.scene && refs.scene.fog) {
     if (def.isVeiled) {
@@ -1338,6 +1410,10 @@ function showDungeonClearOverlay(active) {
   o.embers += clearEmbers;
   if (isVeiled) o.veiledClears += 1;
   grantOathXp(clearXp, null);
+
+  if (active.def && active.def.isHiddenMapGate) {
+    claimSecretDiscovery(active.def.id, { cleared: true, dungeonId: active.def.id });
+  }
 
   let spawnedVeiled = null;
   if (!isVeiled && (o.veiledClears === 0 || Math.random() < 0.55)) {
@@ -1648,6 +1724,18 @@ export function updateDungeons(dt) {
           if (Math.hypot(pPos.x - vg.pos.x, pPos.z - vg.pos.z) <= 4.2) {
             nearDungeonAction = { type: "gate", gate: vg };
           }
+        }
+      }
+    }
+
+    const hGates = refs.hiddenGates || [];
+    for (let i = 0; i < hGates.length; i++) {
+      const hg = hGates[i];
+      if (hg.portalRing) hg.portalRing.rotation.z += dt * 2.0;
+      if (hg.keystone) hg.keystone.rotation.y += dt * 1.8;
+      if (pPos && gameState.screenMode === "playing" && !gameState.isDead && !nearDungeonAction) {
+        if (Math.hypot(pPos.x - hg.pos.x, pPos.z - hg.pos.z) <= 4.2) {
+          nearDungeonAction = { type: "gate", gate: hg };
         }
       }
     }

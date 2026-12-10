@@ -1,19 +1,25 @@
 // ============================================================================
-// OATH RANK LEVELING & OATH-BOUND ECHO ALLIES (/client/js/oath.js)
-// Original Aethelgard progression: defeat dungeon & world foes to raise your
-// Oath Rank (+Power, +Regen, +Echo Command Slots), gather Echo Embers, and
-// summon bound bronze-and-aether Echo Allies with [Y].
+// OATH RANK, SPIRIT BINDING & COMMANDABLE SPIRIT ALLIES (/client/js/oath.js)
+// Original Aethelgard spirit companions across Story, Survival & Multiplayer:
+//   - Defeating Dungeon & World Bosses gives a probabilistic chance to bind
+//     their unique original spirit (with pity bonus & Ember shards on resist).
+//   - Active Ally limit scales cleanly with Player Level (1..5; 1 in MP).
+//   - Allies follow, fight, earn XP & level up individually (Lv.1..10), and
+//     respond to simple command keys: [Y] Summon/Recall, [[] Follow, []] Attack, [\] Guard.
 // ============================================================================
 import { CONFIG } from "./config.js";
-import { gameState, refs } from "./state.js";
+import { computeSurvivalLevel } from "./catalog.js";
+import { gameState, camState, refs } from "./state.js";
 import { SoundFX } from "./audio.js";
 import { resolveEntityCollisions } from "./world.js";
 import { spawnImpactSparks, showCombatToast } from "./effects.js";
 
+export const MAX_ALLY_LEVEL = 10;
+
 export const ECHO_CATALOG = {
   sentinel: {
     id: "sentinel",
-    name: "Oath Sentinel",
+    name: "Oath Sentinel Spirit",
     role: "Vanguard",
     shape: "humanoid",
     colorHex: 0x3ef2cf,
@@ -23,11 +29,11 @@ export const ECHO_CATALOG = {
     speed: 6.4,
     cooldown: 0.92,
     reach: 2.6,
-    desc: "Bound temple vanguard forged from courtyard vows."
+    desc: "Bound temple vanguard spirit forged from courtyard vows."
   },
   skeleton: {
     id: "skeleton",
-    name: "Crypt Bone-Echo",
+    name: "Crypt Bone-Spirit",
     role: "Skirmisher",
     shape: "skeleton",
     colorHex: 0x62f7c8,
@@ -37,25 +43,26 @@ export const ECHO_CATALOG = {
     speed: 6.9,
     cooldown: 0.8,
     reach: 2.5,
-    desc: "Nimble ossuary blade-echo bound in the Ashen Stone Crypt."
+    desc: "Nimble ossuary blade-spirit bound in the Ashen Stone Crypt."
   },
   archer: {
     id: "archer",
-    name: "Rift Marksman Echo",
+    name: "Rift Marksman Spirit",
     role: "Ranger",
     shape: "humanoid",
+    ranged: true,
     colorHex: 0x70d6ff,
     trimHex: 0xb884ff,
     damage: 20,
     maxHp: 120,
     speed: 6.6,
     cooldown: 0.88,
-    reach: 3.1,
-    desc: "Swift long-reach echo unbound from fallen sharpshooters."
+    reach: 9.5,
+    desc: "Swift long-reach marksman spirit unbound from fallen sharpshooters."
   },
   silt_crawler: {
     id: "silt_crawler",
-    name: "Silt-Crawler Echo",
+    name: "Silt-Crawler Spirit",
     role: "Ambush Striker",
     shape: "arachnid",
     colorHex: 0x52f2a8,
@@ -65,11 +72,11 @@ export const ECHO_CATALOG = {
     speed: 7.4,
     cooldown: 0.78,
     reach: 2.6,
-    desc: "Six-legged cavern construct bound inside Silk-Web Hollow."
+    desc: "Six-legged cavern construct spirit bound inside Silk-Web Hollow."
   },
   guardian: {
     id: "guardian",
-    name: "Ruins Construct Echo",
+    name: "Ruins Construct Spirit",
     role: "Bruiser",
     shape: "humanoid",
     colorHex: 0x52e69c,
@@ -83,7 +90,7 @@ export const ECHO_CATALOG = {
   },
   stalker: {
     id: "stalker",
-    name: "Duskblade Echo",
+    name: "Duskblade Spirit",
     role: "Flanker",
     shape: "humanoid",
     colorHex: 0x9b7cff,
@@ -93,11 +100,11 @@ export const ECHO_CATALOG = {
     speed: 7.8,
     cooldown: 0.72,
     reach: 2.55,
-    desc: "Twin-blade skirmisher that darts rapidly between threats."
+    desc: "Twin-blade skirmisher spirit that darts rapidly between threats."
   },
   brute: {
     id: "brute",
-    name: "Obsidian Vanguard Echo",
+    name: "Obsidian Vanguard Spirit",
     role: "Breaker",
     shape: "brute",
     colorHex: 0xff9a44,
@@ -107,39 +114,11 @@ export const ECHO_CATALOG = {
     speed: 5.8,
     cooldown: 1.15,
     reach: 3.0,
-    desc: "Heavy war-maul titan echoing fortress ramparts."
-  },
-  crypt_boss: {
-    id: "crypt_boss",
-    name: "Echo of Warden Vaelkar",
-    role: "Boss Echo",
-    shape: "boss_bone",
-    colorHex: 0x5ef7b4,
-    trimHex: 0xffd54f,
-    damage: 42,
-    maxHp: 300,
-    speed: 6.5,
-    cooldown: 0.92,
-    reach: 3.3,
-    desc: "Commanding sovereign echo claimed from Bone Warden Vaelkar."
-  },
-  spider_boss: {
-    id: "spider_boss",
-    name: "Echo of Khareth",
-    role: "Boss Echo",
-    shape: "boss_arachnid",
-    colorHex: 0xffb84d,
-    trimHex: 0x5ef7ea,
-    damage: 46,
-    maxHp: 320,
-    speed: 6.9,
-    cooldown: 0.86,
-    reach: 3.4,
-    desc: "Weaver-Sovereign echo claimed from Khareth in Silk-Web Hollow."
+    desc: "Heavy war-maul titan spirit echoing fortress ramparts."
   },
   silt_eelkin: {
     id: "silt_eelkin",
-    name: "Eelkin Wave-Echo",
+    name: "Eelkin Wave-Spirit",
     role: "Skirmisher",
     shape: "humanoid",
     colorHex: 0x45e3d8,
@@ -149,11 +128,11 @@ export const ECHO_CATALOG = {
     speed: 7.1,
     cooldown: 0.82,
     reach: 2.9,
-    desc: "Trident-wielding temple swimmer bound in Flooded Temple."
+    desc: "Trident-wielding temple swimmer bound in Sunken Flooded Temple."
   },
   mire_toadkin: {
     id: "mire_toadkin",
-    name: "Mire-Bell Echo",
+    name: "Mire-Bell Spirit",
     role: "Bruiser",
     shape: "brute",
     colorHex: 0x8ad96b,
@@ -167,7 +146,7 @@ export const ECHO_CATALOG = {
   },
   cinder_automaton: {
     id: "cinder_automaton",
-    name: "Cinder-Kettle Echo",
+    name: "Cinder-Kettle Spirit",
     role: "Breaker",
     shape: "brute",
     colorHex: 0xff8c38,
@@ -177,11 +156,11 @@ export const ECHO_CATALOG = {
     speed: 5.7,
     cooldown: 1.02,
     reach: 3.0,
-    desc: "Riveted furnace golem echo forged in Fire Forge."
+    desc: "Riveted furnace spirit forged in Caldera Fire Forge."
   },
   rime_stalker: {
     id: "rime_stalker",
-    name: "Rime-Horn Echo",
+    name: "Rime-Horn Spirit",
     role: "Flanker",
     shape: "humanoid",
     colorHex: 0x7ce8ff,
@@ -191,25 +170,26 @@ export const ECHO_CATALOG = {
     speed: 7.7,
     cooldown: 0.78,
     reach: 2.7,
-    desc: "Antlered glacier hunter bound inside Ice Fortress."
+    desc: "Antlered glacier hunter bound inside Frostveil Ice Fortress."
   },
   aether_seraphon: {
     id: "aether_seraphon",
-    name: "Seraphon Wing-Echo",
+    name: "Seraphon Wing-Spirit",
     role: "Sky Striker",
     shape: "humanoid",
+    ranged: true,
     colorHex: 0xffe066,
     trimHex: 0x62e6ff,
     damage: 32,
     maxHp: 195,
     speed: 7.8,
     cooldown: 0.8,
-    reach: 3.1,
-    desc: "Sun-bird guardian echo soaring from Sky Ruins."
+    reach: 9.0,
+    desc: "Sun-bird guardian spirit soaring from Sunspire Sky Ruins."
   },
   prism_harrier: {
     id: "prism_harrier",
-    name: "Prism-Mirage Echo",
+    name: "Prism-Mirage Spirit",
     role: "Duelist",
     shape: "humanoid",
     colorHex: 0xd8f0ff,
@@ -219,11 +199,11 @@ export const ECHO_CATALOG = {
     speed: 8.1,
     cooldown: 0.7,
     reach: 2.7,
-    desc: "Mirror-shard blade echo reclaimed from Mirror Maze."
+    desc: "Mirror-shard blade spirit reclaimed from Refracted Mirror Maze."
   },
   umbral_husk: {
     id: "umbral_husk",
-    name: "Umbral Husk Echo",
+    name: "Umbral Husk Spirit",
     role: "Mimic",
     shape: "humanoid",
     colorHex: 0xaa70ff,
@@ -233,25 +213,26 @@ export const ECHO_CATALOG = {
     speed: 7.4,
     cooldown: 0.8,
     reach: 2.8,
-    desc: "Adaptive armor echo salvaged from Shadow Realm."
+    desc: "Adaptive armor spirit salvaged from Umbral Shadow Realm."
   },
   pillar_herald: {
     id: "pillar_herald",
-    name: "Pillar-Bound Echo",
+    name: "Pillar-Bound Spirit",
     role: "Invoker",
     shape: "humanoid",
+    ranged: true,
     colorHex: 0xffd56b,
     trimHex: 0x6ef7c8,
     damage: 31,
     maxHp: 185,
     speed: 6.5,
     cooldown: 0.9,
-    reach: 3.2,
-    desc: "Astrolabe caster echo freed from the Boss Tower."
+    reach: 10.0,
+    desc: "Astrolabe caster spirit freed from the Sovereign Boss Tower."
   },
   rift_legionnaire: {
     id: "rift_legionnaire",
-    name: "Legionnaire Echo",
+    name: "Legionnaire Spirit",
     role: "Phalanx",
     shape: "humanoid",
     colorHex: 0xff9248,
@@ -261,107 +242,183 @@ export const ECHO_CATALOG = {
     speed: 6.6,
     cooldown: 0.88,
     reach: 3.2,
-    desc: "Shielded hoplon spearman of the highest Rift ranks."
+    desc: "Shielded hoplon spearman spirit of the highest Rift ranks."
+  },
+  // ---- ORIGINAL DUNGEON BOSS & SOVEREIGN SPIRITS ----
+  crypt_boss: {
+    id: "crypt_boss",
+    name: "Spirit of Warden Vaelkar",
+    role: "Boss Spirit",
+    isBossSpirit: true,
+    bossRank: "D",
+    shape: "boss_warden",
+    colorHex: 0x5ef7b4,
+    trimHex: 0xffd54f,
+    damage: 42,
+    maxHp: 300,
+    speed: 6.5,
+    cooldown: 0.9,
+    reach: 3.4,
+    desc: "Horned ossuary sentinel carrying a luminous soul-lantern & halberd."
+  },
+  spider_boss: {
+    id: "spider_boss",
+    name: "Spirit of Khareth",
+    role: "Boss Spirit",
+    isBossSpirit: true,
+    bossRank: "C",
+    shape: "boss_arachnid",
+    colorHex: 0xffb84d,
+    trimHex: 0x5ef7ea,
+    damage: 46,
+    maxHp: 320,
+    speed: 7.0,
+    cooldown: 0.84,
+    reach: 3.4,
+    desc: "Veiled ember-silk weaver spirit with prism carapace and 6 bronze limbs."
   },
   flood_boss: {
     id: "flood_boss",
-    name: "Echo of Thalassor",
-    role: "Boss Echo",
-    shape: "brute",
+    name: "Spirit of Thalassor",
+    role: "Boss Spirit",
+    isBossSpirit: true,
+    bossRank: "C",
+    shape: "boss_tide",
     colorHex: 0x45f5e6,
     trimHex: 0xc99c42,
     damage: 50,
     maxHp: 350,
     speed: 6.4,
-    cooldown: 0.92,
+    cooldown: 0.9,
     reach: 3.5,
-    desc: "Tide-Crown Leviathan echo claimed from Flooded Temple."
+    desc: "Tide-Crown automaton spirit hovering above a swirling azure eddy."
   },
   forge_boss: {
     id: "forge_boss",
-    name: "Echo of Ignis-Vael",
-    role: "Boss Echo",
-    shape: "brute",
+    name: "Spirit of Ignis-Vael",
+    role: "Boss Spirit",
+    isBossSpirit: true,
+    bossRank: "B",
+    shape: "boss_kiln",
     colorHex: 0xff6b28,
     trimHex: 0xffd54f,
     damage: 52,
-    maxHp: 360,
+    maxHp: 365,
     speed: 6.2,
-    cooldown: 0.95,
+    cooldown: 0.94,
     reach: 3.5,
-    desc: "Brass Kiln-Warden echo forged in Fire Forge."
+    desc: "Furnace-hearted brass warden vented with molten starlight flames."
   },
   ice_boss: {
     id: "ice_boss",
-    name: "Echo of Skarveth",
-    role: "Boss Echo",
-    shape: "brute",
+    name: "Spirit of Skarveth",
+    role: "Boss Spirit",
+    isBossSpirit: true,
+    bossRank: "B",
+    shape: "boss_glacier",
     colorHex: 0x70ecff,
     trimHex: 0xffffff,
     damage: 50,
-    maxHp: 350,
+    maxHp: 355,
     speed: 6.8,
     cooldown: 0.88,
     reach: 3.4,
-    desc: "Glacier Sovereign echo won inside Ice Fortress."
+    desc: "Frost-antlered glacier guardian crowned in shimmering permafrost."
   },
   sky_boss: {
     id: "sky_boss",
-    name: "Echo of Solarius",
-    role: "Boss Echo",
-    shape: "boss_bone",
+    name: "Spirit of Solarius",
+    role: "Boss Spirit",
+    isBossSpirit: true,
+    bossRank: "A",
+    ranged: true,
+    shape: "boss_seraph",
     colorHex: 0xffe46b,
     trimHex: 0x62e6ff,
     damage: 54,
-    maxHp: 340,
+    maxHp: 345,
     speed: 7.4,
     cooldown: 0.84,
-    reach: 3.5,
-    desc: "Winged Sky-Archon echo reclaimed from Sky Ruins."
+    reach: 11.0,
+    desc: "Four-winged solar archon spirit bearing a spinning astrolabe ring."
   },
   mirror_boss: {
     id: "mirror_boss",
-    name: "Echo of Nyxar",
-    role: "Boss Echo",
-    shape: "boss_bone",
+    name: "Spirit of Nyxar",
+    role: "Boss Spirit",
+    isBossSpirit: true,
+    bossRank: "A",
+    ranged: true,
+    shape: "boss_mirror",
     colorHex: 0xd0e8ff,
     trimHex: 0xb884ff,
     damage: 54,
-    maxHp: 340,
+    maxHp: 345,
     speed: 7.6,
     cooldown: 0.82,
-    reach: 3.4,
-    desc: "Refracted Arbiter echo bound in Mirror Maze."
+    reach: 10.0,
+    desc: "Geometric silver-prism arbiter ringed by 4 orbiting diamond shards."
   },
   shadow_boss: {
     id: "shadow_boss",
-    name: "Echo of Vesper",
-    role: "Boss Echo",
-    shape: "boss_bone",
+    name: "Spirit of Vesper",
+    role: "Boss Spirit",
+    isBossSpirit: true,
+    bossRank: "A",
+    shape: "boss_mask",
     colorHex: 0xb47aff,
     trimHex: 0x5ef7ea,
     damage: 56,
-    maxHp: 360,
+    maxHp: 365,
     speed: 7.4,
     cooldown: 0.82,
     reach: 3.5,
-    desc: "Copycat Umbral Sovereign echo claimed in Shadow Realm."
+    desc: "Masked eclipse duel-spirit wreathed in translucent twilight mist."
   },
   astral_boss: {
     id: "astral_boss",
-    name: "Echo of Voryn",
-    role: "Pinnacle Echo",
-    shape: "boss_bone",
+    name: "Spirit of Voryn",
+    role: "Pinnacle Spirit",
+    isBossSpirit: true,
+    bossRank: "S",
+    ranged: true,
+    shape: "boss_bell",
     colorHex: 0xffe066,
     trimHex: 0xffffff,
     damage: 62,
     maxHp: 420,
     speed: 7.4,
     cooldown: 0.78,
-    reach: 3.7,
-    desc: "Astral Bell-Ringer sovereign echo claimed atop Boss Tower."
+    reach: 12.0,
+    desc: "Celestial sanctuary bell-spirit suspended inside dual starlight rings."
+  },
+  boss: {
+    id: "boss",
+    name: "Spirit of Iron Sovereign",
+    role: "Citadel Spirit",
+    isBossSpirit: true,
+    bossRank: "S",
+    shape: "boss_sovereign",
+    colorHex: 0xff5a3c,
+    trimHex: 0xffd54f,
+    damage: 64,
+    maxHp: 440,
+    speed: 7.1,
+    cooldown: 0.8,
+    reach: 3.8,
+    desc: "Gilded iron remnant spirit bound from Malakor atop the Fortified City."
   }
 };
+
+export const VALID_ECHO_IDS = Object.keys(ECHO_CATALOG);
+
+export const ALLY_COMMANDS = {
+  follow: { id: "follow", key: "[", label: "Follow", desc: "Escort hero closely; intercept attackers within 14m." },
+  attack: { id: "attack", key: "]", label: "Attack", desc: "Seek enemies aggressively within 32m (favors locked target)." },
+  guard: { id: "guard", key: "\\", label: "Guard", desc: "Hold anchored ground & defend within 16m radius." }
+};
+
+const COMMAND_ORDER = ["follow", "attack", "guard"];
 
 const oathHooks = {
   onDamageEnemy: null
@@ -381,12 +438,34 @@ export function getOathXpForNextRank(rank) {
   return 100 + (r - 1) * 75;
 }
 
-export function getOathCommandCap(rank) {
-  const r = Math.max(1, Math.floor(Number(rank) || 1));
-  if (r >= 10) return 4;
-  if (r >= 6) return 3;
-  if (r >= 3) return 2;
+export function getPlayerLevel() {
+  const oathRank = (gameState.oath && Number(gameState.oath.rank)) || 1;
+  if (gameState.gameMode === "survival") {
+    const s = gameState.survival || {};
+    const survLv = computeSurvivalLevel({
+      daysSurvived: s.daysSurvived || 0,
+      nightKills: s.nightKills || 0,
+      enemiesDefeated: gameState.enemiesDefeated || 0,
+      savedLevel: s.level || 1
+    });
+    return Math.max(1, Math.min(20, Math.max(survLv, oathRank)));
+  }
+  const ch = (gameState.storyProgress && Number(gameState.storyProgress.chapter)) || Number(gameState.storyPart) || 1;
+  return Math.max(1, Math.min(20, Math.max(ch, oathRank)));
+}
+
+export function getMaxActiveAllies(playerLevel) {
+  if (refs.mp && refs.mp.isActive()) return 1;
+  const lv = Math.max(1, Math.floor(Number(playerLevel !== undefined ? playerLevel : getPlayerLevel()) || 1));
+  if (lv >= 15) return 5;
+  if (lv >= 10) return 4;
+  if (lv >= 6) return 3;
+  if (lv >= 3) return 2;
   return 1;
+}
+
+export function getOathCommandCap(rank) {
+  return getMaxActiveAllies(rank !== undefined ? rank : getPlayerLevel());
 }
 
 export function getOathDamageMult() {
@@ -399,6 +478,44 @@ export function getOathRegenMult() {
   return 1 + Math.max(0, r - 1) * 0.08;
 }
 
+export function getAllyXpForNextLevel(level) {
+  const lv = Math.max(1, Math.floor(Number(level) || 1));
+  return 55 + (lv - 1) * 45;
+}
+
+export function getAllyLevelStats(echoKind) {
+  const o = ensureOathState();
+  const raw = o.allyStats && o.allyStats[echoKind];
+  if (!raw || typeof raw !== "object") {
+    return { level: 1, xp: 0, kills: 0 };
+  }
+  const level = Math.max(1, Math.min(MAX_ALLY_LEVEL, Math.floor(Number(raw.level) || 1)));
+  const xp = Math.max(0, Math.floor(Number(raw.xp) || 0));
+  const kills = Math.max(0, Math.floor(Number(raw.kills) || 0));
+  return { level: level, xp: xp, kills: kills };
+}
+
+export function calculateBossSpiritBindChance(playerLevel, bossRank, pityBonus) {
+  const lv = Math.max(1, Math.floor(Number(playerLevel) || 1));
+  const rankBase = { E: 0.78, D: 0.74, C: 0.68, B: 0.62, A: 0.56, S: 0.50 };
+  const base = rankBase[String(bossRank || "C").toUpperCase()] || 0.65;
+  const lvBonus = Math.min(0.24, (lv - 1) * 0.015);
+  const pity = Math.max(0, Number(pityBonus) || 0);
+  return Math.max(0.50, Math.min(0.96, base + lvBonus + pity));
+}
+
+export function getBossSpiritBindAttemptMeta(echoKind) {
+  const o = ensureOathState();
+  const spec = ECHO_CATALOG[echoKind] || ECHO_CATALOG.crypt_boss;
+  const pity = Math.max(0, Math.min(0.35, Number((o.bindPity && o.bindPity[echoKind]) || 0)));
+  const rank = spec.bossRank || (refs.activeDungeon && refs.activeDungeon.def && refs.activeDungeon.def.rank) || "C";
+  return {
+    chance: calculateBossSpiritBindChance(getPlayerLevel(), rank, pity),
+    pity: pity,
+    rank: rank
+  };
+}
+
 export function ensureOathState() {
   if (!gameState.oath || typeof gameState.oath !== "object") {
     gameState.oath = {
@@ -407,6 +524,9 @@ export function ensureOathState() {
       embers: 1,
       unlockedEchoKinds: ["sentinel"],
       activeEchoLoadout: ["sentinel"],
+      allyStats: { sentinel: { level: 1, xp: 0, kills: 0 } },
+      allyCommand: "follow",
+      bindPity: {},
       veiledClears: 0
     };
   }
@@ -415,6 +535,9 @@ export function ensureOathState() {
   o.xp = Math.max(0, Math.floor(Number(o.xp) || 0));
   o.embers = Math.max(0, Math.floor(Number(o.embers) || 0));
   o.veiledClears = Math.max(0, Math.floor(Number(o.veiledClears) || 0));
+  if (!ALLY_COMMANDS[o.allyCommand]) o.allyCommand = "follow";
+  if (!o.bindPity || typeof o.bindPity !== "object") o.bindPity = {};
+
   if (!Array.isArray(o.unlockedEchoKinds) || o.unlockedEchoKinds.length === 0) {
     o.unlockedEchoKinds = ["sentinel"];
   }
@@ -422,13 +545,27 @@ export function ensureOathState() {
     return Boolean(ECHO_CATALOG[k]) && arr.indexOf(k) === idx;
   });
   if (o.unlockedEchoKinds.length === 0) o.unlockedEchoKinds = ["sentinel"];
+
   if (!Array.isArray(o.activeEchoLoadout) || o.activeEchoLoadout.length === 0) {
     o.activeEchoLoadout = [o.unlockedEchoKinds[0]];
   }
-  o.activeEchoLoadout = o.activeEchoLoadout.filter(function (k) {
-    return o.unlockedEchoKinds.includes(k);
+  o.activeEchoLoadout = o.activeEchoLoadout.filter(function (k, idx, arr) {
+    return o.unlockedEchoKinds.includes(k) && arr.indexOf(k) === idx;
   });
   if (o.activeEchoLoadout.length === 0) o.activeEchoLoadout = [o.unlockedEchoKinds[0]];
+
+  if (!o.allyStats || typeof o.allyStats !== "object") o.allyStats = {};
+  const cleanStats = {};
+  for (let i = 0; i < o.unlockedEchoKinds.length; i++) {
+    const kind = o.unlockedEchoKinds[i];
+    const st = o.allyStats[kind];
+    cleanStats[kind] = {
+      level: st ? Math.max(1, Math.min(MAX_ALLY_LEVEL, Math.floor(Number(st.level) || 1))) : 1,
+      xp: st ? Math.max(0, Math.floor(Number(st.xp) || 0)) : 0,
+      kills: st ? Math.max(0, Math.floor(Number(st.kills) || 0)) : 0
+    };
+  }
+  o.allyStats = cleanStats;
   return o;
 }
 
@@ -440,6 +577,9 @@ export function resetOathState() {
     embers: 1,
     unlockedEchoKinds: ["sentinel"],
     activeEchoLoadout: ["sentinel"],
+    allyStats: { sentinel: { level: 1, xp: 0, kills: 0 } },
+    allyCommand: "follow",
+    bindPity: {},
     veiledClears: 0
   };
 }
@@ -463,7 +603,7 @@ export function grantOathXp(amount, sourceLabel) {
 
   if (leveled) {
     SoundFX.questComplete();
-    const cap = getOathCommandCap(o.rank);
+    const cap = getMaxActiveAllies(getPlayerLevel());
     const dmgPct = Math.round((getOathDamageMult() - 1) * 100);
     if (refs.playerGroup) {
       spawnImpactSparks(
@@ -482,6 +622,54 @@ export function grantOathXp(amount, sourceLabel) {
   return leveled;
 }
 
+export function awardAllyXpFromKill(xpAmount, preferredKillerKind) {
+  const o = ensureOathState();
+  const active = refs.oathAllies || [];
+  if (active.length === 0) return [];
+  const baseXp = Math.max(5, Math.round(Number(xpAmount) || 20));
+  const leveledList = [];
+  const seenKinds = new Set();
+
+  for (let i = 0; i < active.length; i++) {
+    const ally = active[i];
+    if (!ally || !ally.kind || seenKinds.has(ally.kind)) continue;
+    seenKinds.add(ally.kind);
+    const st = o.allyStats[ally.kind] || { level: 1, xp: 0, kills: 0 };
+    st.kills += 1;
+    if (st.level < MAX_ALLY_LEVEL) {
+      const mult = preferredKillerKind === ally.kind ? 1.5 : 1.0;
+      st.xp += Math.round(baseXp * mult);
+      let didLevel = false;
+      while (st.level < MAX_ALLY_LEVEL) {
+        const need = getAllyXpForNextLevel(st.level);
+        if (st.xp < need) break;
+        st.xp -= need;
+        st.level += 1;
+        didLevel = true;
+      }
+      if (st.level >= MAX_ALLY_LEVEL) st.xp = 0;
+      if (didLevel) {
+        leveledList.push({ kind: ally.kind, level: st.level });
+        // Refresh active ally stats immediately so leveling up empowers mid-fight
+        const spec = ally.spec || ECHO_CATALOG[ally.kind] || ECHO_CATALOG.sentinel;
+        const dmgScale = getOathDamageMult() * (1 + (st.level - 1) * 0.12);
+        const hpScale = getOathDamageMult() * (1 + (st.level - 1) * 0.10);
+        ally.level = st.level;
+        ally.maxHp = Math.round(spec.maxHp * hpScale);
+        ally.hp = ally.maxHp;
+        ally.damage = Math.round(spec.damage * dmgScale);
+        if (ally.group) {
+          spawnImpactSparks(ally.group.position.clone().add(new THREE.Vector3(0, 1.3, 0)), 0xffe066, 20);
+        }
+        showCombatToast(spec.name + " leveled up to Lv." + st.level + "!", 2.4);
+        SoundFX.pickup(true);
+      }
+    }
+    o.allyStats[ally.kind] = st;
+  }
+  return leveledList;
+}
+
 export function normalizeEnemyEchoKind(en) {
   if (!en) return "sentinel";
   const t = String(en.type || "guardian");
@@ -489,67 +677,149 @@ export function normalizeEnemyEchoKind(en) {
   return "sentinel";
 }
 
-export function awardEchoFromEnemyDefeat(en) {
+export function awardEchoFromEnemyDefeat(en, options) {
   if (!en) return null;
   const o = ensureOathState();
   const echoKind = normalizeEnemyEchoKind(en);
   const spec = ECHO_CATALOG[echoKind] || ECHO_CATALOG.sentinel;
 
-  const isBossEnemy = Boolean(en.isBoss || en.isDungeonBoss);
-  const firstUnlock = !o.unlockedEchoKinds.includes(echoKind);
-  const chance = isBossEnemy ? 1.0 : (en.isDungeonEnemy ? 0.65 : 0.45);
+  const isBossEnemy = Boolean(en.isBoss || en.isDungeonBoss || spec.isBossSpirit);
+  const notYetBound = !o.unlockedEchoKinds.includes(echoKind);
+  let firstUnlock = false;
+  let bindAttempted = false;
+  let bindChance = 1.0;
   let emberGain = 0;
 
-  if (firstUnlock || Math.random() < chance) {
-    emberGain = isBossEnemy ? 2 : 1;
-    o.embers += emberGain;
+  if (isBossEnemy) {
+    bindAttempted = notYetBound;
+    if (notYetBound) {
+      const meta = getBossSpiritBindAttemptMeta(echoKind);
+      bindChance = meta.chance;
+      const roll = options && typeof options.roll === "number" ? options.roll : Math.random();
+      if (roll < bindChance) {
+        firstUnlock = true;
+        delete o.bindPity[echoKind];
+      } else {
+        // Build pity resonance on failure so re-clearing the boss steadily boosts bind chance
+        o.bindPity[echoKind] = Number(Math.min(0.35, (meta.pity || 0) + 0.12).toFixed(2));
+        emberGain = 2;
+        o.embers += emberGain;
+        showCombatToast(
+          spec.name + " resisted binding (" + Math.round(bindChance * 100) + "% chance) — +2 Embers & +12% next attempt!",
+          3.2
+        );
+      }
+    } else {
+      emberGain = 2;
+      o.embers += emberGain;
+    }
+  } else {
+    const chance = en.isDungeonEnemy ? 0.45 : 0.25;
+    const roll = options && typeof options.roll === "number" ? options.roll : Math.random();
+    if (notYetBound && roll < chance) {
+      firstUnlock = true;
+    } else if (roll < (en.isDungeonEnemy ? 0.6 : 0.4)) {
+      emberGain = 1;
+      o.embers += 1;
+    }
   }
 
   if (firstUnlock) {
     o.unlockedEchoKinds.push(echoKind);
-    const cap = getOathCommandCap(o.rank);
+    if (!o.allyStats[echoKind]) o.allyStats[echoKind] = { level: 1, xp: 0, kills: 0 };
+    const cap = getMaxActiveAllies(getPlayerLevel());
     if (o.activeEchoLoadout.length < cap) {
       o.activeEchoLoadout.push(echoKind);
     }
+    emberGain += isBossEnemy ? 2 : 1;
+    o.embers += isBossEnemy ? 2 : 1;
     SoundFX.pickup(true);
-    showCombatToast("New Echo Bound: " + spec.name + "! Press [Y] to Summon", 2.6);
+    showCombatToast("SPIRIT BOUND: " + spec.name + " joined your Warband! Press [Y] to Summon", 3.0);
   }
 
   const xpAmount = isBossEnemy ? 85 : (en.isDungeonEnemy ? 26 : 16);
   grantOathXp(xpAmount, null);
-  return { echoKind: echoKind, firstUnlock: firstUnlock, emberGain: emberGain, xpGain: xpAmount };
+  // Active summoned Spirit Allies earn XP alongside the hero
+  if ((refs.oathAllies || []).length > 0) {
+    awardAllyXpFromKill(isBossEnemy ? 85 : (en.isDungeonEnemy ? 34 : 22), en._lastHitByAlly || null);
+  }
+
+  return {
+    echoKind: echoKind,
+    isBossSpirit: isBossEnemy,
+    bindAttempted: bindAttempted,
+    bindChance: bindChance,
+    firstUnlock: firstUnlock,
+    emberGain: emberGain,
+    xpGain: xpAmount
+  };
 }
 
 export function toggleEchoInLoadout(echoKind) {
   const o = ensureOathState();
   if (!o.unlockedEchoKinds.includes(echoKind)) return false;
-  const cap = getOathCommandCap(o.rank);
+  const cap = getMaxActiveAllies(getPlayerLevel());
   const idx = o.activeEchoLoadout.indexOf(echoKind);
   if (idx !== -1) {
     if (o.activeEchoLoadout.length <= 1) {
-      showCombatToast("Keep at least 1 Echo in your Warband!", 1.4);
+      showCombatToast("Keep at least 1 Spirit Ally in your Warband!", 1.4);
       return false;
     }
     o.activeEchoLoadout.splice(idx, 1);
     return true;
   }
-  if (o.activeEchoLoadout.length >= cap) {
+  while (o.activeEchoLoadout.length >= cap) {
     o.activeEchoLoadout.shift();
   }
   o.activeEchoLoadout.push(echoKind);
   return true;
 }
 
-function buildEchoAllyModel(spec) {
+export function setAllyCommandMode(modeId) {
+  const o = ensureOathState();
+  const cmd = ALLY_COMMANDS[modeId] || ALLY_COMMANDS.follow;
+  o.allyCommand = cmd.id;
+  const pPos = refs.playerGroup ? refs.playerGroup.position : null;
+  const allies = refs.oathAllies || [];
+  for (let i = 0; i < allies.length; i++) {
+    const a = allies[i];
+    if (!a) continue;
+    a.stance = cmd.id;
+    if (cmd.id === "guard" && pPos) {
+      const ang = (i / Math.max(1, allies.length)) * Math.PI * 2;
+      a.guardPos = { x: pPos.x + Math.cos(ang) * 2.4, z: pPos.z + Math.sin(ang) * 2.4 };
+    } else {
+      a.guardPos = null;
+    }
+  }
+  SoundFX.uiClick();
+  showCombatToast("Ally Command [" + cmd.key + "]: " + cmd.label + " — " + cmd.desc, 1.8);
+  return cmd.id;
+}
+
+export function cycleAllyCommandMode() {
+  const o = ensureOathState();
+  const idx = COMMAND_ORDER.indexOf(o.allyCommand || "follow");
+  const next = COMMAND_ORDER[(idx + 1) % COMMAND_ORDER.length];
+  return setAllyCommandMode(next);
+}
+
+export function getAllyCommandLabel() {
+  const o = ensureOathState();
+  return ALLY_COMMANDS[o.allyCommand] || ALLY_COMMANDS.follow;
+}
+
+export function buildEchoAllyModel(specInput, allyLevel) {
+  const spec = typeof specInput === "string" ? (ECHO_CATALOG[specInput] || ECHO_CATALOG.sentinel) : (specInput || ECHO_CATALOG.sentinel);
+  const lv = Math.max(1, Math.min(MAX_ALLY_LEVEL, Number(allyLevel) || 1));
   const grp = new THREE.Group();
-  const isBossEcho = spec.shape === "boss_bone" || spec.shape === "boss_arachnid";
-  const isArachnid = spec.shape === "arachnid" || spec.shape === "boss_arachnid";
-  const scale = isBossEcho ? 1.08 : (spec.shape === "brute" ? 1.04 : 0.88);
+  const isBossSpirit = Boolean(spec.isBossSpirit || (spec.shape && spec.shape.indexOf("boss_") === 0));
+  const scale = (isBossSpirit ? 1.1 : (spec.shape === "brute" ? 1.04 : 0.88)) * (1 + Math.min(0.22, (lv - 1) * 0.025));
 
   const spiritMat = new THREE.MeshStandardMaterial({
     color: 0x16242b,
     emissive: spec.colorHex,
-    emissiveIntensity: 0.42,
+    emissiveIntensity: 0.44 + (lv - 1) * 0.04,
     transparent: true,
     opacity: 0.86,
     roughness: 0.35
@@ -561,7 +831,10 @@ function buildEchoAllyModel(spec) {
   pivot.scale.setScalar(scale);
   grp.add(pivot);
 
-  if (isArachnid) {
+  const shape = spec.shape || "humanoid";
+  const orbitingParts = [];
+
+  if (shape === "arachnid" || shape === "boss_arachnid") {
     const abd = new THREE.Mesh(new THREE.SphereGeometry(0.42, 10, 8), spiritMat);
     abd.scale.set(1.0, 0.75, 1.35);
     abd.position.set(0, 0.72, -0.34);
@@ -584,14 +857,97 @@ function buildEchoAllyModel(spec) {
       });
     });
 
-    if (spec.shape === "boss_arachnid") {
+    if (shape === "boss_arachnid") {
       const upper = new THREE.Mesh(new THREE.BoxGeometry(0.56, 0.62, 0.36), spiritMat);
       upper.position.set(0, 1.25, 0.28);
       pivot.add(upper);
-      const helm = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.34), trimMat);
-      helm.position.set(0, 1.72, 0.3);
-      pivot.add(helm);
+      const veiledHelm = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.26, 0.34, 6), trimMat);
+      veiledHelm.position.set(0, 1.72, 0.3);
+      pivot.add(veiledHelm);
     }
+  } else if (shape === "boss_seraph" || shape === "boss_bell" || shape === "boss_mirror") {
+    // Floating geometric/astral sovereign spirit designs
+    const robe = new THREE.Mesh(new THREE.ConeGeometry(0.46, 1.45, 7), spiritMat);
+    robe.position.y = 1.05;
+    pivot.add(robe);
+
+    const head = new THREE.Mesh(new THREE.OctahedronGeometry(0.28, 0), runeMat);
+    head.position.y = 2.02;
+    pivot.add(head);
+
+    if (shape === "boss_seraph") {
+      [-1, 1].forEach(function (side) {
+        for (let w = 0; w < 2; w++) {
+          const wing = new THREE.Mesh(new THREE.BoxGeometry(0.75, 0.14, 0.32), trimMat);
+          wing.position.set(side * (0.58 + w * 0.22), 1.56 - w * 0.24, -0.18);
+          wing.rotation.z = side * (0.38 - w * 0.22);
+          pivot.add(wing);
+        }
+      });
+    } else if (shape === "boss_bell") {
+      const bell = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.42, 0.62, 10), trimMat);
+      bell.position.set(0, 1.32, 0.25);
+      pivot.add(bell);
+      const starRing = new THREE.Mesh(new THREE.TorusGeometry(0.72, 0.04, 6, 20), runeMat);
+      starRing.position.y = 1.6;
+      pivot.add(starRing);
+      orbitingParts.push(starRing);
+    } else {
+      // boss_mirror: 4 orbiting reflective diamond prism shards
+      for (let k = 0; k < 4; k++) {
+        const ang = (k / 4) * Math.PI * 2;
+        const shard = new THREE.Mesh(new THREE.OctahedronGeometry(0.18, 0), k % 2 === 0 ? runeMat : trimMat);
+        shard.scale.set(0.7, 1.4, 0.4);
+        shard.position.set(Math.cos(ang) * 0.68, 1.45, Math.sin(ang) * 0.68);
+        pivot.add(shard);
+        orbitingParts.push(shard);
+      }
+    }
+  } else if (shape === "boss_tide" || shape === "boss_kiln" || shape === "boss_glacier" || shape === "boss_warden" || shape === "boss_mask" || shape === "boss_sovereign") {
+    const torso = new THREE.Mesh(new THREE.BoxGeometry(0.84, 0.96, 0.5), spiritMat);
+    torso.position.y = 1.32;
+    pivot.add(torso);
+
+    const chestCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.2, 0), runeMat);
+    chestCore.position.set(0, 1.36, 0.28);
+    pivot.add(chestCore);
+
+    const head = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.44, 0.42), spiritMat);
+    head.position.y = 2.02;
+    pivot.add(head);
+
+    if (shape === "boss_warden" || shape === "boss_glacier") {
+      [-0.24, 0.24].forEach(function (hx) {
+        const horn = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.58, 5), shape === "boss_glacier" ? runeMat : trimMat);
+        horn.position.set(hx, 2.38, 0);
+        horn.rotation.z = hx > 0 ? -0.4 : 0.4;
+        pivot.add(horn);
+      });
+    } else if (shape === "boss_kiln") {
+      [-0.36, 0.36].forEach(function (cx) {
+        const stack = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.14, 0.48, 8), trimMat);
+        stack.position.set(cx, 1.98, -0.14);
+        pivot.add(stack);
+      });
+    } else if (shape === "boss_tide") {
+      const eddy = new THREE.Mesh(new THREE.CylinderGeometry(0.54, 0.24, 0.72, 10), runeMat);
+      eddy.position.y = 0.55;
+      pivot.add(eddy);
+    } else if (shape === "boss_mask" || shape === "boss_sovereign") {
+      const crown = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.26, 0.22, 6), trimMat);
+      crown.position.y = 2.3;
+      pivot.add(crown);
+      const eclipse = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.04, 6, 16), runeMat);
+      eclipse.position.set(0, 1.65, -0.26);
+      pivot.add(eclipse);
+      orbitingParts.push(eclipse);
+    }
+
+    [-0.2, 0.2].forEach(function (lx) {
+      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.72, 0.24), spiritMat);
+      leg.position.set(lx, 0.42, 0);
+      pivot.add(leg);
+    });
   } else {
     const torso = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.88, 0.44), spiritMat);
     torso.position.y = 1.28;
@@ -622,9 +978,9 @@ function buildEchoAllyModel(spec) {
     });
   }
 
-  // Orbiting Aether Crest above ally so it clearly reads as a friendly Echo
+  // Orbiting Spirit Crest above ally
   const crest = new THREE.Mesh(new THREE.OctahedronGeometry(0.2, 0), runeMat);
-  crest.position.y = isArachnid ? 2.15 : 2.55;
+  crest.position.y = (shape === "arachnid" || shape === "boss_arachnid") ? 2.15 : 2.58;
   grp.add(crest);
 
   const ring = new THREE.Mesh(
@@ -635,7 +991,7 @@ function buildEchoAllyModel(spec) {
   ring.position.y = 0.06;
   grp.add(ring);
 
-  return { group: grp, pivot: pivot, crest: crest };
+  return { group: grp, pivot: pivot, crest: crest, orbitingParts: orbitingParts };
 }
 
 export function clearOathAllies() {
@@ -657,16 +1013,13 @@ export function relocateOathAlliesNearPlayer() {
     if (!a || !a.group) continue;
     const ang = (i / Math.max(1, refs.oathAllies.length)) * Math.PI * 2 + 0.6;
     a.group.position.set(pPos.x + Math.cos(ang) * 2.8, pPos.y, pPos.z + Math.sin(ang) * 2.8);
+    if (a.guardPos) a.guardPos = { x: a.group.position.x, z: a.group.position.z };
     if (a.velocity) a.velocity.set(0, 0, 0);
   }
 }
 
 export function summonOrRecallEchoWarband() {
   if (gameState.isDead || gameState.screenMode !== "playing") return false;
-  if (refs.mp && refs.mp.isActive()) {
-    showCombatToast("Echo Allies are solo-mode companions.", 1.6);
-    return false;
-  }
   const o = ensureOathState();
   const active = refs.oathAllies || [];
 
@@ -674,15 +1027,16 @@ export function summonOrRecallEchoWarband() {
   if (active.length > 0) {
     clearOathAllies();
     SoundFX.uiClick();
-    showCombatToast("Oath Echoes Returned to Vessel.", 1.3);
+    showCombatToast("Spirit Allies Returned to Vessel.", 1.3);
     return true;
   }
 
-  const manaCost = 18;
+  const isMp = Boolean(refs.mp && refs.mp.isActive());
+  const manaCost = isMp ? 12 : 18;
   if (gameState.mana < manaCost) {
     gameState.lowManaFlashTimer = 0.4;
     SoundFX.spellFail();
-    showCombatToast("Need 18 Mana to Summon Oath Echoes!", 1.4);
+    showCombatToast("Need " + manaCost + " Mana to Summon Spirit Allies!", 1.4);
     return false;
   }
   if (!refs.playerGroup || !refs.scene) return false;
@@ -690,16 +1044,21 @@ export function summonOrRecallEchoWarband() {
   gameState.mana -= manaCost;
   gameState.manaRegenTimer = 0.6;
 
-  const cap = getOathCommandCap(o.rank);
+  // Player-level scaled active cap (capped at 1 simple companion in multiplayer)
+  const cap = getMaxActiveAllies(getPlayerLevel());
   const loadout = o.activeEchoLoadout;
   const pPos = refs.playerGroup.position;
-  const dmgScale = getOathDamageMult();
+  const cmdId = o.allyCommand || "follow";
 
   refs.oathAllies = [];
   for (let i = 0; i < cap; i++) {
     const kind = loadout[i % loadout.length] || "sentinel";
     const spec = ECHO_CATALOG[kind] || ECHO_CATALOG.sentinel;
-    const model = buildEchoAllyModel(spec);
+    const allySt = getAllyLevelStats(kind);
+    const dmgScale = getOathDamageMult() * (1 + (allySt.level - 1) * 0.12);
+    const hpScale = getOathDamageMult() * (1 + (allySt.level - 1) * 0.10);
+    const cdScale = Math.max(0.65, 1 - (allySt.level - 1) * 0.03);
+    const model = buildEchoAllyModel(spec, allySt.level);
     const angle = (i / Math.max(1, cap)) * Math.PI * 2 + 0.7;
     const sx = pPos.x + Math.cos(angle) * 2.8;
     const sz = pPos.z + Math.sin(angle) * 2.8;
@@ -710,13 +1069,18 @@ export function summonOrRecallEchoWarband() {
     refs.oathAllies.push({
       kind: kind,
       name: spec.name,
+      level: allySt.level,
       spec: spec,
       group: model.group,
       pivot: model.pivot,
       crest: model.crest,
-      hp: Math.round(spec.maxHp * dmgScale),
-      maxHp: Math.round(spec.maxHp * dmgScale),
+      orbitingParts: model.orbitingParts,
+      stance: cmdId,
+      guardPos: cmdId === "guard" ? { x: sx, z: sz } : null,
+      hp: Math.round(spec.maxHp * hpScale),
+      maxHp: Math.round(spec.maxHp * hpScale),
       damage: Math.round(spec.damage * dmgScale),
+      cooldownScale: cdScale,
       attackCooldown: 0.25 + i * 0.15,
       animTime: i * 0.9,
       velocity: new THREE.Vector3(0, 0, 0)
@@ -724,7 +1088,8 @@ export function summonOrRecallEchoWarband() {
   }
 
   SoundFX.spellShield();
-  showCombatToast("Summoned " + refs.oathAllies.length + " Oath Echo Ally" + (refs.oathAllies.length > 1 ? "s" : "") + "!", 1.8);
+  const label = isMp ? "Spirit Companion (MP)" : (refs.oathAllies.length > 1 ? "Spirit Allies" : "Spirit Ally");
+  showCombatToast("Summoned " + refs.oathAllies.length + " " + label + " [" + (ALLY_COMMANDS[cmdId]?.label || "Follow") + "]!", 1.8);
   return true;
 }
 
@@ -734,30 +1099,56 @@ export function updateOathAllies(dt) {
 
   const pPos = refs.playerGroup.position;
   const foes = refs.enemies || [];
+  const o = ensureOathState();
+  const globalStance = o.allyCommand || "follow";
+  const lockedFoe = (camState.lockedEnemyIndex >= 0 && foes[camState.lockedEnemyIndex]) ? foes[camState.lockedEnemyIndex] : null;
 
   for (let i = allies.length - 1; i >= 0; i--) {
     const a = allies[i];
     if (!a || !a.group) continue;
     a.animTime += dt * 4.5;
     if (a.crest) {
-      a.crest.rotation.y += dt * 2.5;
+      a.crest.rotation.y += dt * (2.5 + (a.level || 1) * 0.2);
       a.crest.position.y += Math.sin(a.animTime) * 0.002;
+    }
+    if (a.orbitingParts) {
+      for (let op = 0; op < a.orbitingParts.length; op++) {
+        a.orbitingParts[op].rotation.y += dt * 2.2;
+      }
     }
     if (a.attackCooldown > 0) a.attackCooldown = Math.max(0, a.attackCooldown - dt);
 
     const aPos = a.group.position;
     const prevY = aPos.y;
+    const stance = a.stance || globalStance;
+    const anchorX = stance === "guard" && a.guardPos ? a.guardPos.x : pPos.x;
+    const anchorZ = stance === "guard" && a.guardPos ? a.guardPos.z : pPos.z;
+    const searchRadius = stance === "attack" ? 32 : (stance === "guard" ? 16 : 16);
 
-    // Pick nearest visible, non-dormant living enemy within 26m
     let targetEn = null;
-    let bestDist = 26;
-    for (let e = 0; e < foes.length; e++) {
-      const en = foes[e];
-      if (!en || en.state === "DEAD" || en.ambushDormant || !en.group || !en.group.visible) continue;
-      const d = Math.hypot(en.group.position.x - aPos.x, en.group.position.z - aPos.z);
-      if (d < bestDist) {
-        bestDist = d;
-        targetEn = en;
+    if (
+      stance === "attack" &&
+      lockedFoe &&
+      lockedFoe.state !== "DEAD" &&
+      !lockedFoe.ambushDormant &&
+      lockedFoe.group &&
+      lockedFoe.group.visible &&
+      Math.hypot(lockedFoe.group.position.x - aPos.x, lockedFoe.group.position.z - aPos.z) <= 34
+    ) {
+      targetEn = lockedFoe;
+    } else {
+      let bestDist = searchRadius;
+      const meleeDefenseRadius = Math.max(4.5, (a.spec.reach || 2.6) + 0.6);
+      for (let e = 0; e < foes.length; e++) {
+        const en = foes[e];
+        if (!en || en.state === "DEAD" || en.ambushDormant || !en.group || !en.group.visible) continue;
+        const d = Math.hypot(en.group.position.x - aPos.x, en.group.position.z - aPos.z);
+        const distAnchor = Math.hypot(en.group.position.x - anchorX, en.group.position.z - anchorZ);
+        if (distAnchor > searchRadius && d > meleeDefenseRadius) continue;
+        if (d < bestDist) {
+          bestDist = d;
+          targetEn = en;
+        }
       }
     }
 
@@ -774,25 +1165,32 @@ export function updateOathAllies(dt) {
         aPos.z += (dz / dist) * step;
         a.pivot.position.y = Math.abs(Math.sin(a.animTime * 2.2)) * 0.06;
       } else if (a.attackCooldown <= 0) {
-        a.attackCooldown = a.spec.cooldown;
+        a.attackCooldown = a.spec.cooldown * (a.cooldownScale || 1);
         a.pivot.rotation.x = 0.25;
-        spawnImpactSparks(new THREE.Vector3(tPos.x, tPos.y + 1.1, tPos.z), a.spec.colorHex, 10);
+        targetEn._lastHitByAlly = a.kind;
+        spawnImpactSparks(new THREE.Vector3(tPos.x, tPos.y + 1.1, tPos.z), a.spec.colorHex, a.spec.ranged ? 14 : 10);
         if (oathHooks.onDamageEnemy) {
           oathHooks.onDamageEnemy(targetEn, a.damage, false, aPos, false);
         }
       }
     } else {
-      // Follow hero in clean flanking formation
-      const fAng = refs.playerGroup.rotation.y + ((i + 1) / Math.max(1, allies.length)) * Math.PI * 1.4 - 1.8;
-      const goalX = pPos.x + Math.sin(fAng) * 3.1;
-      const goalZ = pPos.z + Math.cos(fAng) * 3.1;
+      let goalX;
+      let goalZ;
+      if (stance === "guard" && a.guardPos) {
+        goalX = a.guardPos.x;
+        goalZ = a.guardPos.z;
+      } else {
+        const fAng = refs.playerGroup.rotation.y + ((i + 1) / Math.max(1, allies.length)) * Math.PI * 1.4 - 1.8;
+        goalX = pPos.x + Math.sin(fAng) * 3.1;
+        goalZ = pPos.z + Math.cos(fAng) * 3.1;
+      }
       const dx = goalX - aPos.x;
       const dz = goalZ - aPos.z;
       const dist = Math.hypot(dx, dz);
-      if (dist > 28) {
+      if (dist > 28 && stance !== "guard") {
         aPos.set(goalX, pPos.y, goalZ);
       } else if (dist > 0.75) {
-        const moveSpd = Math.min(8.5, a.spec.speed * (dist > 7 ? 1.25 : 0.95));
+        const moveSpd = Math.min(8.8, a.spec.speed * (dist > 7 ? 1.25 : 0.95));
         a.group.rotation.y = Math.atan2(dx, dz);
         aPos.x += (dx / dist) * moveSpd * dt;
         aPos.z += (dz / dist) * moveSpd * dt;
