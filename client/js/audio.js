@@ -40,7 +40,7 @@ export const SoundFX = (function () {
     return ensureSharedAudioCtx();
   }
 
-  function playTone(freqStart, freqEnd, dur, type, vol, delay) {
+  function scheduleToneRaw(freqStart, freqEnd, dur, type, vol, delay) {
     const scale = getSfxVolScale();
     if (scale <= 0.001) return;
     const c = ensureCtx();
@@ -61,7 +61,17 @@ export const SoundFX = (function () {
     osc.stop(t0 + dur + 0.02);
   }
 
-  function playNoise(filterFreq, q, dur, vol, delay) {
+  function playTone(freqStart, freqEnd, dur, type, vol, delay, noEcho) {
+    const baseVol = vol || 0.12;
+    const baseDelay = delay || 0;
+    scheduleToneRaw(freqStart, freqEnd, dur, type, baseVol, baseDelay);
+    if (gameState.inDungeon && !noEcho && baseVol >= 0.035 && dur <= 0.55) {
+      scheduleToneRaw(freqStart, freqEnd, dur * 0.9, type, baseVol * 0.28, baseDelay + 0.16);
+      scheduleToneRaw(freqStart, freqEnd, dur * 0.8, type, baseVol * 0.12, baseDelay + 0.34);
+    }
+  }
+
+  function scheduleNoiseRaw(filterFreq, q, dur, vol, delay) {
     const scale = getSfxVolScale();
     if (scale <= 0.001) return;
     const c = ensureCtx();
@@ -83,10 +93,20 @@ export const SoundFX = (function () {
     src.stop(t0 + dur + 0.02);
   }
 
+  function playNoise(filterFreq, q, dur, vol, delay, noEcho) {
+    const baseVol = vol || 0.14;
+    const baseDelay = delay || 0;
+    const baseFreq = filterFreq || 900;
+    scheduleNoiseRaw(baseFreq, q, dur, baseVol, baseDelay);
+    if (gameState.inDungeon && !noEcho && baseVol >= 0.05 && dur <= 0.45) {
+      scheduleNoiseRaw(Math.max(180, baseFreq * 0.72), (q || 1.2) * 1.15, dur * 0.9, baseVol * 0.24, baseDelay + 0.16);
+    }
+  }
+
   return {
     unlock: function () { ensureCtx(); },
     uiClick: function () {
-      playTone(540, 720, 0.06, "triangle", 0.07);
+      playTone(540, 720, 0.06, "triangle", 0.07, 0, true);
     },
     swing: function (isHeavy) {
       playNoise(isHeavy ? 420 : 880, 1.0, isHeavy ? 0.24 : 0.14, isHeavy ? 0.18 : 0.12);
@@ -198,6 +218,19 @@ export const SoundFX = (function () {
       playTone(523.25, 523.25, 0.2, "triangle", 0.12, 0.14);
       playTone(659.25, 659.25, 0.24, "triangle", 0.13, 0.28);
       playTone(783.99, 783.99, 0.55, "sine", 0.15, 0.44);
+    },
+    caveDrip: function () {
+      const baseF = 860 + Math.random() * 680;
+      playTone(baseF, baseF * 1.48, 0.075, "sine", 0.065, 0, true);
+      playNoise(2200, 2.8, 0.032, 0.022, 0, true);
+      playTone(baseF * 1.04, baseF * 1.5, 0.065, "sine", 0.030, 0.13, true);
+      playTone(baseF * 1.06, baseF * 1.52, 0.055, "sine", 0.015, 0.27, true);
+      playTone(baseF * 1.08, baseF * 1.52, 0.050, "sine", 0.007, 0.44, true);
+    },
+    caveWind: function () {
+      const windFreq = 220 + Math.random() * 140;
+      playNoise(windFreq, 2.4, 1.15, 0.048, 0, true);
+      playNoise(windFreq * 0.78, 2.8, 0.95, 0.024, 0.28, true);
     }
   };
 })();
@@ -247,6 +280,15 @@ const MUSIC_THEMES = {
     scaleHz: [164.81, 196.0, 220.0, 246.94, 293.66, 329.63],
     bassHz: [82.41, 73.42, 65.41, 82.41],
     pattern: [0, -1, -1, 3, -1, 2, -1, 4, 1, -1, -1, 5, -1, 3, 2, -1]
+  },
+  dungeon: {
+    bpm: 64,
+    filterHz: 780,
+    drumLevel: 0.12,
+    wave: "sine",
+    scaleHz: [130.81, 146.83, 155.56, 196.0, 220.0, 261.63],
+    bassHz: [65.41, 58.27, 61.74, 55.0],
+    pattern: [0, -1, 2, -1, -1, 3, 1, -1, 0, -1, 4, -1, 2, 1, -1, -1]
   },
   combat: {
     bpm: 116,
@@ -298,6 +340,7 @@ export function resolveMusicTheme(info) {
     }
   }
   if (inCombat) return "combat";
+  if (gameState.inDungeon) return "dungeon";
 
   if (info && info.isNight) return "night";
   const regId = info && info.regionId ? info.regionId : "";
@@ -431,3 +474,20 @@ export const MusicEngine = (function () {
     }
   };
 })();
+
+let _caveDripTimer = 1.6;
+let _caveWindTimer = 5.0;
+export function updateCaveAmbience(dt) {
+  if (!gameState.inDungeon || gameState.screenMode !== "playing" || gameState.isDead || !gameState.soundEnabled) return;
+  _caveDripTimer -= dt;
+  if (_caveDripTimer <= 0) {
+    SoundFX.caveDrip();
+    // Occasional rapid second droplet drip from stalactites
+    _caveDripTimer = Math.random() < 0.24 ? (0.45 + Math.random() * 0.55) : (2.1 + Math.random() * 3.0);
+  }
+  _caveWindTimer -= dt;
+  if (_caveWindTimer <= 0) {
+    _caveWindTimer = 6.8 + Math.random() * 5.8;
+    SoundFX.caveWind();
+  }
+}

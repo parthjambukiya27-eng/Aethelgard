@@ -3141,34 +3141,35 @@ kbd {
 .minimap-btns-row {
   display: flex;
   gap: 5px;
-  width: 148px;
+  width: 176px;
   pointer-events: auto;
 }
 
 .minimap-btns-row .hud-mini-btn {
   flex: 1;
-  padding: 3px 5px;
+  padding: 3px 6px;
   font-size: 10px;
+  white-space: nowrap;
 }
 
-/* RIGHT SIDE: COMPACT UNOBTRUSIVE QUEST TRACKER */
+/* RIGHT SIDE: COMPACT UNOBTRUSIVE QUEST TRACKER (FLOWS CLEANLY BELOW MINIMAP) */
+#top-right-nav #quest-tracker,
 #quest-tracker {
-  position: fixed;
-  top: calc(14px + 306px * var(--hud-scale));
-  right: 14px;
+  position: static;
+  top: auto;
+  right: auto;
   z-index: 101;
-  width: 244px;
-  max-height: 156px;
+  width: 248px;
+  max-height: 176px;
   overflow-y: auto;
-  margin-top: 0;
+  margin-top: 2px;
   padding: 8px 11px;
   background: var(--af-bg-soft);
   border: 1px solid var(--af-border-dim);
   border-radius: 9px;
   box-shadow: var(--af-shadow);
-  transform: scale(var(--hud-scale));
-  transform-origin: top right;
-  pointer-events: none;
+  transform: none;
+  pointer-events: auto;
 }
 
 #quest-tracker .qt-story-title {
@@ -3346,16 +3347,17 @@ kbd {
   display: none;
 }
 
-/* RIGHT-EDGE HELP SLIDE DRAWER (HIDDEN AT START, ONLY "?" TAB VISIBLE) */
+/* RIGHT-EDGE HELP SLIDE DRAWER (HIDDEN AT START, ONLY "?" TAB VISIBLE AT LOWER-RIGHT) */
 #help-drawer {
   position: fixed;
-  top: 50%;
+  top: auto;
+  bottom: 14px;
   right: 0;
   width: min(365px, 90vw);
   max-height: 82vh;
   z-index: 265;
-  transform: translate(0, -50%) scale(var(--hud-scale));
-  transform-origin: center right;
+  transform: translate(0, 0) scale(var(--hud-scale));
+  transform-origin: bottom right;
   transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
   background: rgba(16, 12, 9, 0.96);
   border: 1.5px solid var(--af-border);
@@ -3368,16 +3370,17 @@ kbd {
 }
 
 #help-drawer.closed {
-  transform: translate(100%, -50%) scale(var(--hud-scale));
+  transform: translate(100%, 0) scale(var(--hud-scale));
 }
 
 #help-tab-btn {
   position: absolute;
   left: -34px;
-  top: 50%;
-  transform: translateY(-50%);
+  top: auto;
+  bottom: 16px;
+  transform: none;
   width: 34px;
-  height: 56px;
+  height: 52px;
   background: rgba(24, 18, 12, 0.94);
   color: var(--af-gold);
   border: 1.5px solid var(--af-border);
@@ -3564,9 +3567,9 @@ body.cutscene-active #floating-damage-layer {
     width: 108px;
     height: 108px;
   }
+  #top-right-nav #quest-tracker,
   #quest-tracker {
-    top: calc(14px + 265px * var(--hud-scale));
-    width: 185px;
+    width: 190px;
     font-size: 10.5px;
   }
   #left-social-dock {

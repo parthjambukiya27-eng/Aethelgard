@@ -1960,7 +1960,8 @@ export function checkPlayerMeleeHit() {
 
     if (isSeismicSlam || dot >= spec.arcDot || dist < 1.45) {
       gameState.attackHitIds.push(i);
-      damageEnemy(en, Math.round(spec.damage * getOathDamageMult()), spec.isHeavy, pPos, false);
+      const dBuff = (gameState.inDungeon && refs.activeDungeon && refs.activeDungeon.weaponSharpBuff) ? refs.activeDungeon.weaponSharpBuff : 1.0;
+      damageEnemy(en, Math.round(spec.damage * getOathDamageMult() * dBuff), spec.isHeavy, pPos, false);
       if (isSunder) {
         spawnImpactSparks(new THREE.Vector3(ePos.x, ePos.y + 1.2, ePos.z), 0xff5a36, 12);
       }

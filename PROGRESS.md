@@ -409,6 +409,19 @@
   - Added in-place `moveBoxCollider()` for moving platforms & ferry boats (zero per-frame `refs.colliders` leaks), `disposeDungeonEnemies()` + `clearDungeonProjectilesAndEffects()` freeing enemy geometries/materials, arrows, spell projectiles, and restoring thrown spears on dungeon exit / Boss Tower ascend / Endless wave transitions.
   - Preserved `oath` (Oath rank, XP, embers, bound boss spirits, ally levels) inside `sanitizeSaveDoc()` (`server/routes/save.js`), and restricted `[R]` restart to Game Over (`isDead`) so pressing `[R]` while alive always casts attuned Hidden Relic Spells.
 
+### Multi-Section Procedural Dungeon Generator (`client/js/dungeonGenerator.js`, `client/js/dungeons.js`, `client/js/dungeonWorlds.js`, `client/js/audio.js`, `client/js/ui.js`)
+- **5 Connected Randomized Sections (`generateMultiSectionPlan`, `buildMultiSectionGeometry`)**:
+  - **1. Entrance Cave**: Winding zig-zag tunnel segments (`3`–`6` by rank) with dim lighting, Web Audio cave drips & wind (`updateCaveAmbience`), `1–2` weak scouts, and auto-collected **Healing Herbs**, **Ancient Coins**, **Explorer's Torch** (dynamic player torchlight), and **Common Blade** pickups.
+  - **2. Branching Tunnels**: Randomized East/West spurs featuring dead-end **Dungeon Chests** (`[T]`) and cracked-wall **Secret Passages** shatterable with Heavy/Axe/Hammer/Fireball strikes.
+  - **3. Middle Chamber**: Wider hub chamber holding each dungeon's biome challenge (Crypt Keys & Locked Door, Spider Webs & Ambush Cocoons, Floodgate Valves & Ferry Skiff, Lava & Moving Platforms, Slippery Ice & Freezing Gales, Sky Platforms, Mirror Portals, Solar Braziers) plus a glowing **Mid-Dungeon Checkpoint Crystal**.
+  - **4. Deeper Section**: Harder elite enemies, denser floor spike traps, and high-tier shards/reliquary chests.
+  - **5. Boss Room**: Grand arena with the dungeon Boss, unlocking the **Boss Reward Chest** and **Boss Exit Portal** alongside the connected dungeon floorplan radar on the circular minimap.
+- **Rank & Seed Scaling (`E` → `S`)**: Tunnel count, path length, branch count, traps, and distributed enemy difficulty (`buildDistributedSpawnSlots`) scale with Rank and randomize on every visit while disposing all meshes/colliders cleanly on leave.
+- **Atmospheric Dungeon Interiors, Dynamic Lighting & Proximity Streaming (`client/js/dungeonGenerator.js`, `client/js/dungeons.js`, `client/js/dungeonWorlds.js`, `client/js/audio.js`)**:
+  - **Textured Rock Walls & Props**: Added procedural tileable `THREE.CanvasTexture` rock grain/crack variation (`createDungeonRockTexture`), protruding wall rock crags, hanging **stalactites**, **glowing crystal clusters**, glossy **floor puddles**, **bone piles**, **broken wooden carts**, flickering **wall torches**, and overhead **corner cobwebs** (all procedural textures deduplicated and cleanly disposed via `disposeObjectTree` on exit).
+  - **Torch & Glow-Driven Lighting + Fog**: Tuned dim cavern hemisphere/sun fill and denser biome fog inside `enterDungeon` so light originates from flickering wall torches, glowing crystal clusters, save obelisks, portals, and the player's Explorer's Torch via a pooled 5-light `PointLight` rig.
+  - **Smooth Section Streaming & Cavern Echoes**: Grouped geometry and props into per-section chunks (`sectionChunks`) dynamically toggled visible only within `60m + halfSpan` of the player (`updateDungeonSectionStreaming`), paired with decaying multi-tap dungeon SFX echoes (`SoundFX.playTone` / `playNoise`), reverberant **dripping water** (`SoundFX.caveDrip`), and hollow cavern gusts (`updateCaveAmbience`).
+
 ## How to Run
 1. Install dependencies once: `npm install`
 2. Add your MongoDB Atlas connection string (`MONGODB_URI`) in `.env`

@@ -511,16 +511,29 @@ export function updateMinimap() {
       }
     }
   } else {
-    // Dungeon minimap: subtle grid, save crystal, and exit portal
-    ctx.strokeStyle = "rgba(120, 210, 195, 0.14)";
-    ctx.lineWidth = 1;
-    const stepPx = 16 * scale;
-    if (stepPx >= 6) {
-      for (let gx = (cx % stepPx) - radius; gx <= cx + radius; gx += stepPx) {
-        ctx.beginPath(); ctx.moveTo(gx, cy - radius); ctx.lineTo(gx, cy + radius); ctx.stroke();
+    // Dungeon minimap: connected 5-section floorplan, chests, checkpoint & portals
+    if (refs.activeDungeon.plan && Array.isArray(refs.activeDungeon.plan.sections)) {
+      const secs = refs.activeDungeon.plan.sections;
+      for (let i = 0; i < secs.length; i++) {
+        const s = secs[i];
+        const tl = worldToMap(s.x0, s.z0);
+        const br = worldToMap(s.x1, s.z1);
+        ctx.fillStyle = s.kind === "boss_room" ? "rgba(110, 48, 56, 0.72)" : (s.kind === "middle_chamber" ? "rgba(44, 68, 72, 0.78)" : "rgba(46, 56, 70, 0.78)");
+        ctx.fillRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
+        ctx.strokeStyle = "rgba(180, 215, 225, 0.35)";
+        ctx.lineWidth = 1;
+        ctx.strokeRect(tl.x, tl.y, br.x - tl.x, br.y - tl.y);
       }
-      for (let gy = (cy % stepPx) - radius; gy <= cy + radius; gy += stepPx) {
-        ctx.beginPath(); ctx.moveTo(cx - radius, gy); ctx.lineTo(cx + radius, gy); ctx.stroke();
+    }
+    if (refs.activeDungeon.dungeonChests) {
+      for (let c = 0; c < refs.activeDungeon.dungeonChests.length; c++) {
+        const ch = refs.activeDungeon.dungeonChests[c];
+        if (!ch.unlocked || ch.opened) continue;
+        const cp = worldToMap(ch.x, ch.z);
+        if (Math.hypot(cp.x - cx, cp.y - cy) <= radius) {
+          ctx.fillStyle = "#ffd54f";
+          ctx.fillRect(cp.x - 2.2, cp.y - 2.2, 4.4, 4.4);
+        }
       }
     }
     if (refs.activeDungeon.savePos) {
@@ -530,15 +543,23 @@ export function updateMinimap() {
         ctx.fillRect(sp.x - 2.8, sp.y - 2.8, 5.6, 5.6);
       }
     }
-    if (refs.activeDungeon.exitPos) {
-      const ep = worldToMap(refs.activeDungeon.exitPos.x, refs.activeDungeon.exitPos.z);
+    if (refs.activeDungeon.checkpointPos) {
+      const mp = worldToMap(refs.activeDungeon.checkpointPos.x, refs.activeDungeon.checkpointPos.z);
+      if (Math.hypot(mp.x - cx, mp.y - cy) <= radius) {
+        ctx.fillStyle = "#ffe066";
+        ctx.fillRect(mp.x - 2.6, mp.y - 2.6, 5.2, 5.2);
+      }
+    }
+    [refs.activeDungeon.exitPos, refs.activeDungeon.bossExitPos].forEach(function (pos) {
+      if (!pos) return;
+      const ep = worldToMap(pos.x, pos.z);
       if (Math.hypot(ep.x - cx, ep.y - cy) <= radius) {
         ctx.fillStyle = "#88ffaa";
         ctx.beginPath();
-        ctx.arc(ep.x, ep.y, 4.2, 0, Math.PI * 2);
+        ctx.arc(ep.x, ep.y, 3.8, 0, Math.PI * 2);
         ctx.fill();
       }
-    }
+    });
   }
 
   // Dungeon gates & rank letters (E..S) on minimap

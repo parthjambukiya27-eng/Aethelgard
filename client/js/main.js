@@ -5,7 +5,7 @@ import { setupErrorDisplay } from "./errors.js";
 import { VALID_WEAPON_IDS } from "./catalog.js";
 import { gameState, camState, refs } from "./state.js";
 import { createSceneAndRenderer, createSkyAndLighting, createTerrain, createObstacles, updateDayNight, updateWeather, updateWorldStreaming, separateCharacters, updateSunShadow, getRegionAt, isNightTime } from "./world.js";
-import { SoundFX, MusicEngine } from "./audio.js";
+import { SoundFX, MusicEngine, updateCaveAmbience } from "./audio.js";
 import { showCombatToast } from "./effects.js";
 import { createExpandedWorld } from "./worldExtras.js";
 import { createWildlifePool, updateWildlife, updateWaystones, setupFastTravelUI, toggleFastTravelModal } from "./wildlife.js";
@@ -119,6 +119,7 @@ function animate() {
   updateEnemies(dt);
   updateOathAllies(dt);
   updateDungeons(dt);
+  updateCaveAmbience(dt);
   updateSecrets(dt);
   updateMultiplayer(dt);
   updateMainStory();

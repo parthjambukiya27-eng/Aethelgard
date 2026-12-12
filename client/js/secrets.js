@@ -309,6 +309,7 @@ export function initOverworldSecrets() {
 export function attachDungeonSecrets(active, mapGroup) {
   if (!active || !mapGroup) return;
   const type = active.def && active.def.type;
+  const plan = active.plan || null;
   const w = active.rankSpec.size.width;
   const len = active.rankSpec.size.length;
   const halfW = w / 2;
@@ -344,27 +345,72 @@ export function attachDungeonSecrets(active, mapGroup) {
     });
   }
 
-  if (type === "stone_crypt") {
-    const cw = buildCrackedWallNode("wall_crypt_ossuary", -halfW + 3.2, 0, 12, 1.1, 5.2, 4.4, { x: -2.0, z: 0 }, 0xff405a, "stone_crypt");
+  const deepSec = plan && plan.deeperIndices && plan.deeperIndices.length > 0
+    ? plan.sections[plan.deeperIndices[0]]
+    : (plan ? plan.middleRoom : null);
+  const bossSec = plan ? plan.bossRoom : null;
+  const sr0 = plan && plan.secretRooms && plan.secretRooms[0];
+  const srList = plan && plan.secretRooms ? plan.secretRooms : [];
+
+  function attachCrackedAtSecretRoom(id, sr, colorHex, scope) {
+    const offX = sr.side > 0 ? (sr.chestX - sr.wallX) : (sr.chestX - sr.wallX);
+    const cw = buildCrackedWallNode(id, sr.wallX, 0, sr.wallZ, sr.bw, 4.8, sr.bd, { x: offX, z: 0 }, colorHex, scope);
     mapGroup.add(cw.group);
     active.dungeonSecrets.walls.push(cw);
-    addPickupNode("trikey_crypt", halfW - 3.6, 0, -halfL + 6, 0x54c6ff, "Vault Key I (Stone Crypt)");
-  } else if (type === "spider_cave") {
-    addPickupNode("trikey_spider", -halfW + 4.2, 0, -halfL + 6, 0x52f2a8, "Vault Key II (Silk-Web Hollow)");
-  } else if (type === "flooded_temple") {
-    addPickupNode("map_sea_chart", -halfW + 4.5, 0, -halfL + 6, 0xffe066, "Torn Sea-Chart Fragment");
-    addPickupNode("trikey_flood", halfW - 4.5, 0, -halfL + 6, 0x45f5e6, "Vault Key III (Flooded Temple)");
-  } else if (type === "fire_forge") {
-    addPickupNode("map_charred_spire", halfW - 4.5, 0, -halfL + 6, 0xff9a38, "Charred Spire Map Fragment");
-  } else if (type === "ice_fortress") {
-    const cw = buildCrackedWallNode("wall_ice_vault", halfW - 3.2, 0, -4, 1.1, 5.2, 4.4, { x: 2.0, z: 0 }, 0x70f4ff, "ice_fortress");
-    mapGroup.add(cw.group);
-    active.dungeonSecrets.walls.push(cw);
-  } else if (type === "sky_ruins") {
-    addPickupNode("sky_spire_pedestal", 0, 1.8, -halfL * 0.55 - 5.5, 0xffe46b, "Sky Spire Pedestal");
-  } else if (type === "shadow_realm") {
-    addPickupNode("shadow_seal_chest", 0, 0, -halfL + 5.5, 0xc05cff, "Sanctum Seal Vault");
   }
+
+  let usedSecretIdx = -1;
+  if (type === "stone_crypt") {
+    if (sr0) {
+      attachCrackedAtSecretRoom("wall_crypt_ossuary", sr0, 0xff405a, "stone_crypt");
+      usedSecretIdx = 0;
+    } else {
+      const cw = buildCrackedWallNode("wall_crypt_ossuary", -halfW + 3.2, 0, 12, 1.1, 5.2, 4.4, { x: -2.0, z: 0 }, 0xff405a, "stone_crypt");
+      mapGroup.add(cw.group);
+      active.dungeonSecrets.walls.push(cw);
+    }
+    const kx = deepSec ? deepSec.cx + 2.4 : (halfW - 3.6);
+    const kz = deepSec ? deepSec.cz : (-halfL + 6);
+    addPickupNode("trikey_crypt", kx, 0, kz, 0x54c6ff, "Vault Key I (Stone Crypt)");
+  } else if (type === "spider_cave") {
+    const kx = deepSec ? deepSec.cx - 2.2 : (-halfW + 4.2);
+    const kz = deepSec ? deepSec.cz : (-halfL + 6);
+    addPickupNode("trikey_spider", kx, 0, kz, 0x52f2a8, "Vault Key II (Silk-Web Hollow)");
+  } else if (type === "flooded_temple") {
+    const mx = deepSec ? deepSec.cx - 2.2 : (-halfW + 4.5);
+    const mz = deepSec ? deepSec.cz + 3.0 : (-halfL + 6);
+    const kx = bossSec ? bossSec.x1 - 4.0 : (halfW - 4.5);
+    const kz = bossSec ? bossSec.cz + 4.0 : (-halfL + 6);
+    addPickupNode("map_sea_chart", mx, 0, mz, 0xffe066, "Torn Sea-Chart Fragment");
+    addPickupNode("trikey_flood", kx, 0, kz, 0x45f5e6, "Vault Key III (Flooded Temple)");
+  } else if (type === "fire_forge") {
+    const fx = deepSec ? deepSec.cx + 2.2 : (halfW - 4.5);
+    const fz = deepSec ? deepSec.cz : (-halfL + 6);
+    addPickupNode("map_charred_spire", fx, 0, fz, 0xff9a38, "Charred Spire Map Fragment");
+  } else if (type === "ice_fortress") {
+    if (sr0) {
+      attachCrackedAtSecretRoom("wall_ice_vault", sr0, 0x70f4ff, "ice_fortress");
+      usedSecretIdx = 0;
+    } else {
+      const cw = buildCrackedWallNode("wall_ice_vault", halfW - 3.2, 0, -4, 1.1, 5.2, 4.4, { x: 2.0, z: 0 }, 0x70f4ff, "ice_fortress");
+      mapGroup.add(cw.group);
+      active.dungeonSecrets.walls.push(cw);
+    }
+  } else if (type === "sky_ruins") {
+    const sx = bossSec ? bossSec.cx : 0;
+    const sz = bossSec ? bossSec.z0 + 6.5 : (-halfL * 0.55 - 5.5);
+    addPickupNode("sky_spire_pedestal", sx, bossSec ? 0 : 1.8, sz, 0xffe46b, "Sky Spire Pedestal");
+  } else if (type === "shadow_realm") {
+    const sx = bossSec ? bossSec.cx + 4.5 : 0;
+    const sz = bossSec ? bossSec.z0 + 6.5 : (-halfL + 5.5);
+    addPickupNode("shadow_seal_chest", sx, 0, sz, 0xc05cff, "Sanctum Seal Vault");
+  }
+
+  // Remaining branch secret rooms become destructible Secret Passage caches
+  srList.forEach(function (sr, idx) {
+    if (idx === usedSecretIdx) return;
+    attachCrackedAtSecretRoom("bonus_cache_" + idx, sr, 0xffd54f, type || "trial");
+  });
 }
 
 export function tryDamageBreakableWalls(hitPos, reach, isHeavyOrExplosion) {
@@ -408,6 +454,15 @@ export function handleSecretsInteract() {
     if (!w || !w.broken || w.claimed) return true;
     w.claimed = true;
     if (w.chest && w.chest.group) w.chest.group.visible = false;
+    if (String(w.secretId || "").indexOf("bonus_cache_") === 0) {
+      gameState.gold = (gameState.gold || 0) + 60;
+      gameState.health = Math.min(100, (gameState.health || 0) + 30);
+      gameState.mana = Math.min(100, (gameState.mana || 0) + 35);
+      SoundFX.questComplete();
+      spawnImpactSparks(new THREE.Vector3(pPos.x, 1.4, pPos.z), 0xffd54f, 24);
+      showCombatToast("Secret Passage Cache: +60 Gold, +30 HP & +35 Mana!", 2.4);
+      return true;
+    }
     claimSecretDiscovery(w.secretId, {
       wallBroken: true,
       dungeonType: w.scope,

@@ -3,6 +3,11 @@
 // #3 Flooded Temple, #4 Fire Forge, #5 Ice Fortress, #6 Sky Ruins,
 // #7 Mirror Maze, #8 Shadow Realm, #9 Boss Tower, #10 Endless Trial.
 // ============================================================================
+import {
+  generateMultiSectionPlan,
+  buildMultiSectionGeometry,
+  buildDistributedSpawnSlots
+} from "./dungeonGenerator.js";
 import { gameState, refs } from "./state.js";
 import { SoundFX } from "./audio.js";
 import { spawnImpactSparks, showCombatToast } from "./effects.js";
@@ -127,117 +132,68 @@ export function generateExtendedLayout(type, rankSpec, seed) {
 
   if (type === "flooded_temple") {
     return {
-      valves: [
-        { x: -halfW + 4.5, z: Math.round(halfL * 0.25 + (rng() - 0.5) * 4) },
-        { x: halfW - 4.5, z: Math.round(halfL * 0.1 + (rng() - 0.5) * 4) },
-        { x: (rng() > 0.5 ? 1 : -1) * (halfW - 4.5), z: Math.round(-halfL * 0.2 + (rng() - 0.5) * 3) }
-      ],
+      seed: seed,
       boatX: (rng() - 0.5) * 4
     };
   }
   if (type === "fire_forge") {
     return {
+      seed: seed,
       platPhase: rng() * Math.PI * 2,
       anvilSide: rng() > 0.5 ? 1 : -1
     };
   }
   if (type === "ice_fortress") {
-    return {
-      iceZones: [
-        { x: (rng() - 0.5) * 4, z: Math.round(halfL * 0.24), r: 5.5 },
-        { x: -halfW * 0.35, z: 0, r: 5.8 },
-        { x: halfW * 0.35, z: -2, r: 5.8 },
-        { x: 0, z: Math.round(-halfL * 0.42), r: 7.2 }
-      ],
-      braziers: [
-        { x: -halfW + 5, z: halfL * 0.32 },
-        { x: halfW - 5, z: halfL * 0.12 },
-        { x: -halfW + 5, z: -halfL * 0.22 },
-        { x: halfW - 5, z: -halfL * 0.48 }
-      ]
-    };
+    return { seed: seed };
   }
   if (type === "sky_ruins") {
     return {
+      seed: seed,
       shiftX: (rng() - 0.5) * 3.5,
       platSpeed: 0.7 + rng() * 0.35
     };
   }
   if (type === "mirror_maze") {
     const trueIdx = Math.floor(rng() * 4);
-    return { truePortalIndex: trueIdx, mirrorFlip: rng() > 0.5 };
+    return { seed: seed, truePortalIndex: trueIdx, mirrorFlip: rng() > 0.5 };
   }
   if (type === "shadow_realm") {
-    return {
-      braziers: [
-        { x: -halfW + 5, z: Math.round(halfL * 0.22 + (rng() - 0.5) * 4) },
-        { x: halfW - 5, z: Math.round(-halfL * 0.05 + (rng() - 0.5) * 4) },
-        { x: (rng() > 0.5 ? -1 : 1) * (halfW * 0.45), z: Math.round(-halfL * 0.26) }
-      ]
-    };
+    return { seed: seed };
   }
-  return { variant: Math.floor(rng() * 3) };
+  return { seed: seed, variant: Math.floor(rng() * 3) };
 }
 
-function addPerimeterWalls(mapGroup, w, len, wallH, wallMat) {
-  const halfW = w / 2;
-  const halfL = len / 2;
-  [
-    { x: 0, z: -halfL - 0.6, bw: w + 2.4, bd: 1.2 },
-    { x: 0, z: halfL + 0.6, bw: w + 2.4, bd: 1.2 },
-    { x: -halfW - 0.6, z: 0, bw: 1.2, bd: len + 2.4 },
-    { x: halfW + 0.6, z: 0, bw: 1.2, bd: len + 2.4 }
-  ].forEach(function (wl) {
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(wl.bw, wallH, wl.bd), wallMat);
-    mesh.position.set(wl.x, wallH / 2, wl.z);
-    mapGroup.add(mesh);
-    addBoxCollider(wl.x, wl.z, wl.bw, wl.bd, 0, wallH, { isDungeonCollider: true });
-  });
-}
-
-function buildFloodedTempleMap(def, rankSpec, layout, ctx) {
-  const mapGroup = new THREE.Group();
-  const w = rankSpec.size.width;
-  const len = rankSpec.size.length;
-  const halfW = w / 2;
-  const halfL = len / 2;
-  const wallH = 8.0;
-
+function buildFloodedOverlay(plan, base, layout) {
+  const mid = plan.middleRoom;
+  const mapGroup = base.mapGroup;
   const stoneMat = new THREE.MeshLambertMaterial({ color: 0x26403c });
-  const wallMat = new THREE.MeshLambertMaterial({ color: 0x1a2e2b });
-  const roofMat = new THREE.MeshLambertMaterial({ color: 0x101c1a });
   const waterMat = new THREE.MeshBasicMaterial({ color: 0x2299aa, transparent: true, opacity: 0.68, side: THREE.DoubleSide });
   const bronzeMat = new THREE.MeshLambertMaterial({ color: 0xc99c42 });
+  const valveTrimMat = new THREE.MeshBasicMaterial({ color: 0x5ef7ea });
 
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, len), stoneMat);
-  floor.rotation.x = -Math.PI / 2;
-  mapGroup.add(floor);
-  const roof = new THREE.Mesh(new THREE.PlaneGeometry(w + 2, len + 2), roofMat);
-  roof.rotation.x = Math.PI / 2;
-  roof.position.y = wallH;
-  mapGroup.add(roof);
-  addPerimeterWalls(mapGroup, w, len, wallH, wallMat);
-
-  // Canal water surface + Sunken Bridge unlocked by 3 Floodgate Valves
-  const canalLen = len * 0.54;
-  const waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(w - 2, canalLen), waterMat);
+  const canalLen = Math.max(8, mid.l - 4.5);
+  const canalW = Math.max(10, mid.w - 2.0);
+  const waterMesh = new THREE.Mesh(new THREE.PlaneGeometry(canalW, canalLen), waterMat);
   waterMesh.rotation.x = -Math.PI / 2;
-  waterMesh.position.set(0, 1.05, -2);
+  waterMesh.position.set(mid.cx, 1.05, mid.cz);
   mapGroup.add(waterMesh);
 
-  const sunkenBridge = new THREE.Mesh(new THREE.BoxGeometry(6.2, 0.35, canalLen), stoneMat);
-  sunkenBridge.position.set(0, -0.5, -2);
+  const sunkenBridge = new THREE.Mesh(new THREE.BoxGeometry(5.6, 0.35, canalLen), stoneMat);
+  sunkenBridge.position.set(mid.cx, -0.5, mid.cz);
   sunkenBridge.visible = false;
   mapGroup.add(sunkenBridge);
 
-  // Side stepped causeways leading to valves + Boss sanctum barrier while flooded
-  const valveTrimMat = new THREE.MeshBasicMaterial({ color: 0x5ef7ea });
-  const floodValves = (layout.valves || []).map(function (v, idx) {
+  const valvePts = [
+    { x: mid.x0 + 2.5, z: mid.cz + canalLen * 0.32 },
+    { x: mid.x1 - 2.5, z: mid.cz },
+    { x: mid.x0 + 2.5, z: mid.cz - canalLen * 0.32 }
+  ];
+  const floodValves = valvePts.map(function (v, idx) {
     const grp = new THREE.Group();
     grp.position.set(v.x, 0, v.z);
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.7, 1.1, 8), stoneMat);
-    base.position.y = 0.55;
-    grp.add(base);
+    const vBase = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.7, 1.1, 8), stoneMat);
+    vBase.position.y = 0.55;
+    grp.add(vBase);
     const wheel = new THREE.Mesh(new THREE.TorusGeometry(0.45, 0.08, 6, 12), bronzeMat);
     wheel.position.y = 1.45;
     grp.add(wheel);
@@ -249,44 +205,29 @@ function buildFloodedTempleMap(def, rankSpec, layout, ctx) {
     return { id: idx, x: v.x, z: v.z, mesh: grp, wheel: wheel, activated: false };
   });
 
-  // Rideable Ferry Skiff gliding across the deep canal
   const boatGrp = new THREE.Group();
   const boatHull = new THREE.Mesh(new THREE.BoxGeometry(3.4, 0.45, 5.2), bronzeMat);
   boatHull.position.y = 0.65;
   boatGrp.add(boatHull);
-  const boatPos = { x: layout.boatX || 0, z: halfL * 0.2, dir: -1, minZ: -halfL * 0.35, maxZ: halfL * 0.25 };
+  const boatPos = {
+    x: mid.cx + (layout.boatX || 0),
+    z: mid.cz + canalLen * 0.25,
+    dir: -1,
+    minZ: mid.cz - canalLen * 0.32,
+    maxZ: mid.cz + canalLen * 0.32
+  };
   boatGrp.position.set(boatPos.x, 0.2, boatPos.z);
   mapGroup.add(boatGrp);
   const boatCollider = addBoxCollider(boatPos.x, boatPos.z, 3.4, 5.2, 0, 1.0, { isDungeonCollider: true });
 
-  const hemi = new THREE.HemisphereLight(0x66e8d8, 0x102022, 0.76);
-  mapGroup.add(hemi);
-  if (typeof THREE.PointLight === "function") {
-    const pt = new THREE.PointLight(0x45f5e6, 1.4, 34);
-    pt.position.set(0, 4.8, -halfL * 0.6);
-    mapGroup.add(pt);
-  }
-
-  const saveObs = ctx.buildSaveObeliskMesh(-4.2, 0, halfL - 5.2, 0x5ef7ea);
-  mapGroup.add(saveObs.group);
-  addCylinderCollider(-4.2, halfL - 5.2, 0.62, 0, 2.6, { isDungeonCollider: true });
-  const exitArch = ctx.buildPortalArchway(0x45f5e6);
-  exitArch.group.position.set(0, 0, halfL - 1.6);
-  mapGroup.add(exitArch.group);
-  refs.scene.add(mapGroup);
-
   return {
-    mapGroup: mapGroup,
-    exitArch: exitArch,
-    exitPos: { x: 0, z: halfL - 1.6 },
-    saveCrystal: saveObs.crystal,
-    savePos: { x: -4.2, z: halfL - 5.2 },
-    spawnPos: { x: 0, z: halfL - 6.8 },
     floodState: {
       waterMesh: waterMesh,
       waterLevel: 1.05,
-      canalMinZ: -2 - canalLen / 2,
-      canalMaxZ: -2 + canalLen / 2,
+      canalMinX: mid.cx - canalW * 0.5,
+      canalMaxX: mid.cx + canalW * 0.5,
+      canalMinZ: mid.cz - canalLen * 0.5,
+      canalMaxZ: mid.cz + canalLen * 0.5,
       valves: floodValves,
       sunkenBridge: sunkenBridge,
       bridgeCollider: null,
@@ -298,323 +239,192 @@ function buildFloodedTempleMap(def, rankSpec, layout, ctx) {
   };
 }
 
-function buildFireForgeMap(def, rankSpec, layout, ctx) {
-  const mapGroup = new THREE.Group();
-  const w = rankSpec.size.width;
-  const len = rankSpec.size.length;
-  const halfW = w / 2;
-  const halfL = len / 2;
-  const wallH = 8.5;
-
-  const basaltMat = new THREE.MeshLambertMaterial({ color: 0x241c1a });
-  const wallMat = new THREE.MeshLambertMaterial({ color: 0x1a1414 });
+function buildFireForgeOverlay(plan, base, layout) {
+  const mid = plan.middleRoom;
+  const mapGroup = base.mapGroup;
   const bronzeMat = new THREE.MeshLambertMaterial({ color: 0xc27832 });
   const lavaMat = new THREE.MeshBasicMaterial({ color: 0xff5a18 });
 
-  // Solid south & north terraces flanking central molten lava pit
-  const lavaMinZ = -halfL * 0.38;
-  const lavaMaxZ = halfL * 0.32;
-  const pitLen = lavaMaxZ - lavaMinZ;
+  const lavaW = Math.max(10, mid.w - 2.4);
+  const pitLen = Math.max(9, mid.l - 5.0);
+  const lavaMinZ = mid.cz - pitLen * 0.5;
+  const lavaMaxZ = mid.cz + pitLen * 0.5;
 
-  const southDeck = new THREE.Mesh(new THREE.BoxGeometry(w, 1.2, halfL - lavaMaxZ), basaltMat);
-  southDeck.position.set(0, 0.4, (halfL + lavaMaxZ) / 2);
-  mapGroup.add(southDeck);
-  addBoxCollider(0, (halfL + lavaMaxZ) / 2, w, halfL - lavaMaxZ, -0.2, 1.0, { isDungeonCollider: true });
-
-  const northDeck = new THREE.Mesh(new THREE.BoxGeometry(w, 1.2, halfL + lavaMinZ), basaltMat);
-  northDeck.position.set(0, 0.4, (-halfL + lavaMinZ) / 2);
-  mapGroup.add(northDeck);
-  addBoxCollider(0, (-halfL + lavaMinZ) / 2, w, halfL + lavaMinZ, -0.2, 1.0, { isDungeonCollider: true });
-
-  const lavaPit = new THREE.Mesh(new THREE.PlaneGeometry(w, pitLen + 2), lavaMat);
+  const lavaPit = new THREE.Mesh(new THREE.PlaneGeometry(lavaW, pitLen), lavaMat);
   lavaPit.rotation.x = -Math.PI / 2;
-  lavaPit.position.set(0, 0.05, (lavaMaxZ + lavaMinZ) / 2);
+  lavaPit.position.set(mid.cx, 0.06, mid.cz);
   mapGroup.add(lavaPit);
 
-  const roof = new THREE.Mesh(new THREE.PlaneGeometry(w + 2, len + 2), wallMat);
-  roof.rotation.x = Math.PI / 2;
-  roof.position.y = wallH;
-  mapGroup.add(roof);
-  addPerimeterWalls(mapGroup, w, len, wallH, wallMat);
-
-  // 3 Moving Crucible Platforms crossing the lava pit
   const movingPlatforms = [];
   for (let i = 0; i < 3; i++) {
     const zPos = lavaMaxZ - (i + 0.5) * (pitLen / 3);
     const pGrp = new THREE.Group();
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(4.8, 0.55, 4.8), bronzeMat);
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(4.6, 0.55, 4.4), bronzeMat);
     pGrp.add(slab);
-    pGrp.position.set(0, 0.9, zPos);
+    pGrp.position.set(mid.cx, 0.75, zPos);
     mapGroup.add(pGrp);
-    const col = addBoxCollider(0, zPos, 4.8, 4.8, 0.4, 1.18, { isDungeonCollider: true });
+    const col = addBoxCollider(mid.cx, zPos, 4.6, 4.4, 0.2, 1.05, { isDungeonCollider: true });
     movingPlatforms.push({
       mesh: pGrp,
-      x: 0,
-      y: 1.18,
+      x: mid.cx,
+      y: 1.05,
       z: zPos,
-      bw: 4.8,
-      bd: 4.8,
-      baseX: 0,
-      ampX: Math.max(4, halfW - 6),
-      speed: 0.75 + i * 0.22,
+      bw: 4.6,
+      bd: 4.4,
+      baseX: mid.cx,
+      ampX: Math.max(3.2, lavaW * 0.5 - 3.6),
+      speed: 0.75 + i * 0.2,
       phase: (layout.platPhase || 0) + i * 2.1,
       collider: col
     });
   }
 
-  const hemi = new THREE.HemisphereLight(0xff8e42, 0x24120c, 0.8);
-  mapGroup.add(hemi);
-  if (typeof THREE.PointLight === "function") {
-    const pt = new THREE.PointLight(0xff6b28, 1.6, 40);
-    pt.position.set(0, 5.0, 0);
-    mapGroup.add(pt);
-  }
-
-  const saveObs = ctx.buildSaveObeliskMesh(-4.2, 1.0, halfL - 5.2, 0xff9a44);
-  mapGroup.add(saveObs.group);
-  addCylinderCollider(-4.2, halfL - 5.2, 0.62, 1.0, 3.6, { isDungeonCollider: true });
-  const exitArch = ctx.buildPortalArchway(0xff7b29);
-  exitArch.group.position.set(0, 1.0, halfL - 1.6);
-  mapGroup.add(exitArch.group);
-  refs.scene.add(mapGroup);
-
   return {
-    mapGroup: mapGroup,
-    exitArch: exitArch,
-    exitPos: { x: 0, z: halfL - 1.6 },
-    saveCrystal: saveObs.crystal,
-    savePos: { x: -4.2, z: halfL - 5.2 },
-    spawnPos: { x: 0, y: 1.05, z: halfL - 6.8 },
     movingPlatforms: movingPlatforms,
-    forgeState: { lavaMinZ: lavaMinZ, lavaMaxZ: lavaMaxZ, burnCooldown: 0 }
+    forgeState: {
+      lavaMinX: mid.cx - lavaW * 0.5,
+      lavaMaxX: mid.cx + lavaW * 0.5,
+      lavaMinZ: lavaMinZ,
+      lavaMaxZ: lavaMaxZ,
+      burnCooldown: 0
+    }
   };
 }
 
-function buildIceFortressMap(def, rankSpec, layout, ctx) {
-  const mapGroup = new THREE.Group();
-  const w = rankSpec.size.width;
-  const len = rankSpec.size.length;
-  const halfL = len / 2;
-  const wallH = 8.2;
-
-  const stoneMat = new THREE.MeshLambertMaterial({ color: 0x3b4958 });
+function buildIceFortressOverlay(plan, base) {
+  const mid = plan.middleRoom;
+  const boss = plan.bossRoom;
+  const mapGroup = base.mapGroup;
   const wallMat = new THREE.MeshLambertMaterial({ color: 0x293846 });
   const iceMat = new THREE.MeshBasicMaterial({ color: 0x8ef2ff, transparent: true, opacity: 0.72, side: THREE.DoubleSide });
   const emberMat = new THREE.MeshBasicMaterial({ color: 0xff8c30 });
 
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, len), stoneMat);
-  floor.rotation.x = -Math.PI / 2;
-  mapGroup.add(floor);
-  const roof = new THREE.Mesh(new THREE.PlaneGeometry(w + 2, len + 2), wallMat);
-  roof.rotation.x = Math.PI / 2;
-  roof.position.y = wallH;
-  mapGroup.add(roof);
-  addPerimeterWalls(mapGroup, w, len, wallH, wallMat);
-
-  const iceZones = (layout.iceZones || []).map(function (iz) {
-    const disc = new THREE.Mesh(new THREE.CircleGeometry(iz.r, 20), iceMat);
+  const iceZones = [
+    { x: mid.cx - 3.8, z: mid.cz + 1.5, r: 4.8 },
+    { x: mid.cx + 3.8, z: mid.cz - 1.5, r: 4.8 },
+    { x: boss.cx, z: boss.cz + 2.0, r: 6.4 }
+  ];
+  plan.deeperIndices.forEach(function (dIdx) {
+    const ds = plan.sections[dIdx];
+    iceZones.push({ x: ds.cx, z: ds.cz, r: 4.0 });
+  });
+  iceZones.forEach(function (iz) {
+    const disc = new THREE.Mesh(new THREE.CircleGeometry(iz.r, 18), iceMat);
     disc.rotation.x = -Math.PI / 2;
     disc.position.set(iz.x, 0.04, iz.z);
     mapGroup.add(disc);
-    return iz;
   });
 
-  const heatBraziers = (layout.braziers || []).map(function (hb) {
-    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.45, 1.0, 8), wallMat);
-    bowl.position.set(hb.x, 0.5, hb.z);
+  const brazierPts = [
+    { x: mid.x0 + 3.0, z: mid.cz },
+    { x: mid.x1 - 3.0, z: mid.cz },
+    { x: boss.x0 + 4.5, z: boss.cz + 4.0 },
+    { x: boss.x1 - 4.5, z: boss.cz - 4.0 }
+  ];
+  const braziers = brazierPts.map(function (bp) {
+    const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 0.45, 0.9, 8), wallMat);
+    bowl.position.set(bp.x, 0.45, bp.z);
     mapGroup.add(bowl);
-    const flame = new THREE.Mesh(new THREE.OctahedronGeometry(0.35, 0), emberMat);
-    flame.position.set(hb.x, 1.35, hb.z);
-    mapGroup.add(flame);
-    addCylinderCollider(hb.x, hb.z, 0.7, 0, 1.4, { isDungeonCollider: true });
-    return { x: hb.x, z: hb.z, flame: flame };
+    const fire = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), emberMat);
+    fire.position.set(bp.x, 1.35, bp.z);
+    mapGroup.add(fire);
+    addCylinderCollider(bp.x, bp.z, 0.72, 0, 1.5, { isDungeonCollider: true });
+    return { x: bp.x, z: bp.z, fire: fire };
   });
-
-  const hemi = new THREE.HemisphereLight(0xbbeeff, 0x1c2836, 0.85);
-  mapGroup.add(hemi);
-  const saveObs = ctx.buildSaveObeliskMesh(-4.2, 0, halfL - 5.2, 0x70ecff);
-  mapGroup.add(saveObs.group);
-  addCylinderCollider(-4.2, halfL - 5.2, 0.62, 0, 2.6, { isDungeonCollider: true });
-  const exitArch = ctx.buildPortalArchway(0x70ecff);
-  exitArch.group.position.set(0, 0, halfL - 1.6);
-  mapGroup.add(exitArch.group);
-  refs.scene.add(mapGroup);
 
   return {
-    mapGroup: mapGroup,
-    exitArch: exitArch,
-    exitPos: { x: 0, z: halfL - 1.6 },
-    saveCrystal: saveObs.crystal,
-    savePos: { x: -4.2, z: halfL - 5.2 },
-    spawnPos: { x: 0, z: halfL - 6.8 },
-    iceState: { iceZones: iceZones, braziers: heatBraziers, windTimer: 0, windCooldown: 0 }
+    iceState: { iceZones: iceZones, braziers: braziers, windTimer: 0, windCooldown: 0 }
   };
 }
 
-function buildSkyRuinsMap(def, rankSpec, layout, ctx) {
-  const mapGroup = new THREE.Group();
-  const w = rankSpec.size.width;
-  const len = rankSpec.size.length;
-  const halfL = len / 2;
-
-  const marbleMat = new THREE.MeshLambertMaterial({ color: 0xe8e0cf });
+function buildSkyRuinsOverlay(plan, base, layout) {
+  const mid = plan.middleRoom;
+  const mapGroup = base.mapGroup;
   const goldMat = new THREE.MeshLambertMaterial({ color: 0xd4a448 });
 
-  // No floor/roof — series of Floating Marble Islands + Moving Sky Platforms
-  const skyIslands = [
-    { x: 0, z: halfL - 5, bw: 12, bd: 11, y: 0 },
-    { x: layout.shiftX || 0, z: halfL * 0.25, bw: 8.5, bd: 8.5, y: 1.2 },
-    { x: 0, z: -halfL * 0.55, bw: Math.min(20, w - 8), bd: 18, y: 1.8 }
-  ];
-  skyIslands.forEach(function (isl) {
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(isl.bw, 1.4, isl.bd), marbleMat);
-    slab.position.set(isl.x, isl.y - 0.7, isl.z);
-    mapGroup.add(slab);
-    const trim = new THREE.Mesh(new THREE.BoxGeometry(isl.bw + 0.3, 0.24, isl.bd + 0.3), goldMat);
-    trim.position.set(isl.x, isl.y - 0.12, isl.z);
-    mapGroup.add(trim);
-    addBoxCollider(isl.x, isl.z, isl.bw, isl.bd, isl.y - 1.4, isl.y, { isDungeonCollider: true });
-  });
-
-  // Moving Floating Bridge Platforms bridging mid-air gap
   const movingPlatforms = [];
   [-1, 1].forEach(function (side, idx) {
-    const pz = -halfL * (0.04 + idx * 0.14);
+    const pz = mid.cz + (idx === 0 ? 3.2 : -3.2);
     const grp = new THREE.Group();
-    const slab = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.6, 5.2), goldMat);
+    const slab = new THREE.Mesh(new THREE.BoxGeometry(5.0, 0.6, 5.0), goldMat);
     grp.add(slab);
-    grp.position.set(side * 3.5, 1.35, pz);
+    grp.position.set(mid.cx + side * 3.0, 1.35, pz);
     mapGroup.add(grp);
-    const col = addBoxCollider(side * 3.5, pz, 5.2, 5.2, 0.9, 1.65, { isDungeonCollider: true });
+    const col = addBoxCollider(mid.cx + side * 3.0, pz, 5.0, 5.0, 0.9, 1.65, { isDungeonCollider: true });
     movingPlatforms.push({
       mesh: grp,
-      x: side * 3.5,
+      x: mid.cx + side * 3.0,
       y: 1.65,
       z: pz,
-      bw: 5.2,
-      bd: 5.2,
-      baseX: 0,
-      ampX: 7.5,
+      bw: 5.0,
+      bd: 5.0,
+      baseX: mid.cx,
+      ampX: Math.max(4.0, mid.w * 0.34),
       speed: layout.platSpeed || 0.85,
       phase: idx * Math.PI,
       collider: col
     });
   });
 
-  const hemi = new THREE.HemisphereLight(0xeef6ff, 0x7099c4, 1.0);
-  mapGroup.add(hemi);
-  const saveObs = ctx.buildSaveObeliskMesh(-4.2, 0, halfL - 5.2, 0xffe066);
-  mapGroup.add(saveObs.group);
-  addCylinderCollider(-4.2, halfL - 5.2, 0.62, 0, 2.6, { isDungeonCollider: true });
-  const exitArch = ctx.buildPortalArchway(0xffe066);
-  exitArch.group.position.set(0, 0, halfL - 1.6);
-  mapGroup.add(exitArch.group);
-  refs.scene.add(mapGroup);
-
   return {
-    mapGroup: mapGroup,
-    exitArch: exitArch,
-    exitPos: { x: 0, z: halfL - 1.6 },
-    saveCrystal: saveObs.crystal,
-    savePos: { x: -4.2, z: halfL - 5.2 },
-    spawnPos: { x: 0, y: 0.1, z: halfL - 6.8 },
     movingPlatforms: movingPlatforms,
-    skyState: { safePos: { x: 0, y: 0.2, z: halfL - 6.8 }, skyIslands: skyIslands }
+    skyState: { safePos: { x: mid.cx, y: 0.2, z: mid.z1 - 2.4 } }
   };
 }
 
-function buildMirrorMazeMap(def, rankSpec, layout, ctx) {
-  const mapGroup = new THREE.Group();
-  const w = rankSpec.size.width;
-  const len = rankSpec.size.length;
-  const halfW = w / 2;
-  const halfL = len / 2;
-  const wallH = 8.0;
-
-  const floorMat = new THREE.MeshLambertMaterial({ color: 0x202636 });
-  const wallMat = new THREE.MeshLambertMaterial({ color: 0x161b26 });
+function buildMirrorMazeOverlay(plan, base, layout, ctx) {
+  const mid = plan.middleRoom;
+  const mapGroup = base.mapGroup;
   const mirrorMat = new THREE.MeshStandardMaterial({ color: 0xcfe8ff, emissive: 0x263858, metalness: 0.7, roughness: 0.2 });
 
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, len), floorMat);
-  floor.rotation.x = -Math.PI / 2;
-  mapGroup.add(floor);
-  const roof = new THREE.Mesh(new THREE.PlaneGeometry(w + 2, len + 2), wallMat);
-  roof.rotation.x = Math.PI / 2;
-  roof.position.y = wallH;
-  mapGroup.add(roof);
-  addPerimeterWalls(mapGroup, w, len, wallH, wallMat);
+  const doorGap = (mid.openN && mid.openN[0]) ? mid.openN[0] : [mid.cx - 3.4, mid.cx + 3.4];
+  const barX = (doorGap[0] + doorGap[1]) * 0.5;
+  const barW = Math.max(7.0, doorGap[1] - doorGap[0] + 1.0);
+  const barrierZ = mid.z0;
 
-  // Full barrier wall separating South Labyrinth from Boss Sanctum (crossed via True Hidden Mirror Exit!)
-  const barrierZ = -Math.round(halfL * 0.22);
-  const barrier = new THREE.Mesh(new THREE.BoxGeometry(w, wallH, 1.4), mirrorMat);
-  barrier.position.set(0, wallH / 2, barrierZ);
+  const barrier = new THREE.Mesh(new THREE.BoxGeometry(barW, 7.6, 1.2), mirrorMat);
+  barrier.position.set(barX, 3.8, barrierZ);
   mapGroup.add(barrier);
-  addBoxCollider(0, barrierZ, w, 1.4, 0, wallH, { isDungeonCollider: true });
+  addBoxCollider(barX, barrierZ, barW, 1.2, 0, 7.6, { isDungeonCollider: true });
 
-  // 4 Reflective Mirror Portals (1 hidden true exit + 3 looping fake rooms!)
-  const portalXs = [-halfW * 0.66, -halfW * 0.22, halfW * 0.22, halfW * 0.66];
+  const stepW = Math.min(4.8, mid.w * 0.2);
+  const portalXs = [mid.cx - stepW * 1.5, mid.cx - stepW * 0.5, mid.cx + stepW * 0.5, mid.cx + stepW * 1.5];
   const mirrorPortals = portalXs.map(function (px, idx) {
     const isTrue = idx === (layout.truePortalIndex || 0);
     const frame = ctx.buildPortalArchway(isTrue ? 0xd8c6ff : 0xb8b8ff);
     frame.group.scale.setScalar(0.8);
-    frame.group.position.set(px, 0, barrierZ + 1.8);
+    frame.group.position.set(px, 0, barrierZ + 2.6);
     mapGroup.add(frame.group);
-
-    // Golden Prism Clue Pedestal glows faintly beside the true hidden exit
     if (isTrue) {
-      const clue = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.24, 0),
-        new THREE.MeshBasicMaterial({ color: 0xffd54f })
-      );
-      clue.position.set(px + 2.1, 1.35, barrierZ + 2.4);
+      const clue = new THREE.Mesh(new THREE.OctahedronGeometry(0.24, 0), new THREE.MeshBasicMaterial({ color: 0xffd54f }));
+      clue.position.set(px + 1.8, 1.35, barrierZ + 3.1);
       mapGroup.add(clue);
     }
-    return { id: idx, x: px, z: barrierZ + 2.2, isTrue: isTrue, ring: frame.portalRing, cooldown: 0 };
+    return { id: idx, x: px, z: barrierZ + 2.8, isTrue: isTrue, ring: frame.portalRing, cooldown: 0 };
   });
 
-  const hemi = new THREE.HemisphereLight(0xb2ccff, 0x161428, 0.8);
-  mapGroup.add(hemi);
-  const saveObs = ctx.buildSaveObeliskMesh(-4.2, 0, halfL - 5.2, 0xc08cff);
-  mapGroup.add(saveObs.group);
-  addCylinderCollider(-4.2, halfL - 5.2, 0.62, 0, 2.6, { isDungeonCollider: true });
-  const exitArch = ctx.buildPortalArchway(0xc08cff);
-  exitArch.group.position.set(0, 0, halfL - 1.6);
-  mapGroup.add(exitArch.group);
-  refs.scene.add(mapGroup);
-
   return {
-    mapGroup: mapGroup,
-    exitArch: exitArch,
-    exitPos: { x: 0, z: halfL - 1.6 },
-    saveCrystal: saveObs.crystal,
-    savePos: { x: -4.2, z: halfL - 5.2 },
-    spawnPos: { x: 0, z: halfL - 6.8 },
-    mirrorState: { portals: mirrorPortals, barrierZ: barrierZ, resetPos: { x: 0, z: halfL - 7.5 } }
+    mirrorState: {
+      portals: mirrorPortals,
+      barrierX: barX,
+      barrierZ: barrierZ,
+      resetPos: { x: mid.cx, z: mid.z1 - 3.0 }
+    }
   };
 }
 
-function buildShadowRealmMap(def, rankSpec, layout, ctx) {
-  const mapGroup = new THREE.Group();
-  const w = rankSpec.size.width;
-  const len = rankSpec.size.length;
-  const halfL = len / 2;
-  const wallH = 8.4;
-
-  const obsidianMat = new THREE.MeshLambertMaterial({ color: 0x120e1a });
+function buildShadowRealmOverlay(plan, base) {
+  const mid = plan.middleRoom;
+  const mapGroup = base.mapGroup;
   const trimMat = new THREE.MeshLambertMaterial({ color: 0x3b265e });
   const unlitMat = new THREE.MeshBasicMaterial({ color: 0x452c6e });
 
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, len), obsidianMat);
-  floor.rotation.x = -Math.PI / 2;
-  mapGroup.add(floor);
-  const roof = new THREE.Mesh(new THREE.PlaneGeometry(w + 2, len + 2), obsidianMat);
-  roof.rotation.x = Math.PI / 2;
-  roof.position.y = wallH;
-  mapGroup.add(roof);
-  addPerimeterWalls(mapGroup, w, len, wallH, trimMat);
-
-  // 3 Unlit Solar Braziers to shatter Shadow Sovereign's Shroud
-  const braziers = (layout.braziers || []).map(function (bz, idx) {
+  const pts = [
+    { x: mid.x0 + 3.4, z: mid.cz - 2.5 },
+    { x: mid.x1 - 3.4, z: mid.cz - 2.5 },
+    { x: plan.bossRoom.cx, z: plan.bossRoom.z1 - 4.0 }
+  ];
+  const braziers = pts.map(function (bz, idx) {
     const grp = new THREE.Group();
     grp.position.set(bz.x, 0, bz.z);
     const bowl = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.44, 1.05, 8), trimMat);
@@ -634,109 +444,44 @@ function buildShadowRealmMap(def, rankSpec, layout, ctx) {
     return { id: idx, x: bz.x, z: bz.z, orb: orb, light: light, lit: false };
   });
 
-  const hemi = new THREE.HemisphereLight(0x6e44b8, 0x090710, 0.45);
-  mapGroup.add(hemi);
-  const saveObs = ctx.buildSaveObeliskMesh(-4.2, 0, halfL - 5.2, 0xb47aff);
-  mapGroup.add(saveObs.group);
-  addCylinderCollider(-4.2, halfL - 5.2, 0.62, 0, 2.6, { isDungeonCollider: true });
-  const exitArch = ctx.buildPortalArchway(0xb47aff);
-  exitArch.group.position.set(0, 0, halfL - 1.6);
-  mapGroup.add(exitArch.group);
-  refs.scene.add(mapGroup);
-
-  return {
-    mapGroup: mapGroup,
-    exitArch: exitArch,
-    exitPos: { x: 0, z: halfL - 1.6 },
-    saveCrystal: saveObs.crystal,
-    savePos: { x: -4.2, z: halfL - 5.2 },
-    spawnPos: { x: 0, z: halfL - 6.8 },
-    shadowState: { braziers: braziers, litCount: 0 }
-  };
-}
-
-function buildTowerOrTrialMap(def, rankSpec, layout, ctx) {
-  const isTower = def.type === "boss_tower";
-  const mapGroup = new THREE.Group();
-  const w = rankSpec.size.width;
-  const len = rankSpec.size.length;
-  const halfW = w / 2;
-  const halfL = len / 2;
-  const wallH = 9.0;
-
-  const floorMat = new THREE.MeshLambertMaterial({ color: isTower ? 0x26232d : 0x232930 });
-  const wallMat = new THREE.MeshLambertMaterial({ color: isTower ? 0x1b1822 : 0x171c22 });
-  const goldMat = new THREE.MeshLambertMaterial({ color: 0xd9a438 });
-
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(w, len), floorMat);
-  floor.rotation.x = -Math.PI / 2;
-  mapGroup.add(floor);
-  const roof = new THREE.Mesh(new THREE.PlaneGeometry(w + 2, len + 2), wallMat);
-  roof.rotation.x = Math.PI / 2;
-  roof.position.y = wallH;
-  mapGroup.add(roof);
-  addPerimeterWalls(mapGroup, w, len, wallH, wallMat);
-
-  [-halfW * 0.45, halfW * 0.45].forEach(function (px) {
-    [-halfL * 0.35, halfL * 0.2].forEach(function (pz) {
-      const col = new THREE.Mesh(new THREE.CylinderGeometry(0.85, 1.0, wallH, 10), goldMat);
-      col.position.set(px, wallH / 2, pz);
-      mapGroup.add(col);
-      addCylinderCollider(px, pz, 0.95, 0, wallH, { isDungeonCollider: true });
-    });
-  });
-
-  const hemi = new THREE.HemisphereLight(isTower ? 0xffd588 : 0x8ad8ff, 0x12141a, 0.85);
-  mapGroup.add(hemi);
-  const saveObs = ctx.buildSaveObeliskMesh(-4.2, 0, halfL - 5.2, 0xffe04a);
-  mapGroup.add(saveObs.group);
-  addCylinderCollider(-4.2, halfL - 5.2, 0.62, 0, 2.6, { isDungeonCollider: true });
-
-  const exitArch = ctx.buildPortalArchway(0xffe04a);
-  exitArch.group.position.set(0, 0, halfL - 1.6);
-  mapGroup.add(exitArch.group);
-
-  let ascendArch = null;
-  if (isTower) {
-    ascendArch = ctx.buildPortalArchway(0x5ef7ea);
-    ascendArch.group.position.set(0, 0, -halfL + 3.2);
-    ascendArch.group.visible = false;
-    mapGroup.add(ascendArch.group);
-  }
-
-  refs.scene.add(mapGroup);
-  return {
-    mapGroup: mapGroup,
-    exitArch: exitArch,
-    exitPos: { x: 0, z: halfL - 1.6 },
-    saveCrystal: saveObs.crystal,
-    savePos: { x: -4.2, z: halfL - 5.2 },
-    spawnPos: { x: 0, z: halfL - 6.8 },
-    ascendArch: ascendArch,
-    ascendPos: isTower ? { x: 0, z: -halfL + 3.2 } : null
-  };
+  return { shadowState: { braziers: braziers, litCount: 0 } };
 }
 
 export function buildExtendedDungeonMap(def, rankSpec, layout, ctx) {
-  if (def.type === "flooded_temple") return buildFloodedTempleMap(def, rankSpec, layout, ctx);
-  if (def.type === "fire_forge") return buildFireForgeMap(def, rankSpec, layout, ctx);
-  if (def.type === "ice_fortress") return buildIceFortressMap(def, rankSpec, layout, ctx);
-  if (def.type === "sky_ruins") return buildSkyRuinsMap(def, rankSpec, layout, ctx);
-  if (def.type === "mirror_maze") return buildMirrorMazeMap(def, rankSpec, layout, ctx);
-  if (def.type === "shadow_realm") return buildShadowRealmMap(def, rankSpec, layout, ctx);
-  return buildTowerOrTrialMap(def, rankSpec, layout, ctx);
+  const plan = generateMultiSectionPlan(def, rankSpec, (layout && layout.seed) || Date.now());
+  const base = buildMultiSectionGeometry(plan, def, rankSpec, ctx);
+  let extra = {};
+
+  if (def.type === "flooded_temple") extra = buildFloodedOverlay(plan, base, layout);
+  else if (def.type === "fire_forge") extra = buildFireForgeOverlay(plan, base, layout);
+  else if (def.type === "ice_fortress") extra = buildIceFortressOverlay(plan, base);
+  else if (def.type === "sky_ruins") extra = buildSkyRuinsOverlay(plan, base, layout);
+  else if (def.type === "mirror_maze") extra = buildMirrorMazeOverlay(plan, base, layout, ctx);
+  else if (def.type === "shadow_realm") extra = buildShadowRealmOverlay(plan, base);
+  else if (def.type === "boss_tower") {
+    const ascendArch = ctx.buildPortalArchway(0x5ef7ea);
+    ascendArch.group.position.set(plan.bossExitPos.x, 0, plan.bossExitPos.z);
+    ascendArch.group.visible = false;
+    base.mapGroup.add(ascendArch.group);
+    extra = { ascendArch: ascendArch, ascendPos: plan.bossExitPos };
+  }
+
+  refs.scene.add(base.mapGroup);
+  return Object.assign({}, base, { plan: plan }, extra);
 }
 
 function finalizeSpawnList(spawned, rankSpec, extraMult) {
   const mult = extraMult || 1.0;
   for (let i = 0; i < spawned.length; i++) {
     const en = spawned[i];
+    const hScale = en._secHpScale || 1.0;
+    const dScale = en._secDmgScale || 1.0;
     en.isDungeonEnemy = true;
-    en.maxHealth = Math.max(55, Math.round(en.maxHealth * rankSpec.enemyHpMult * mult));
+    en.maxHealth = Math.max(55, Math.round(en.maxHealth * rankSpec.enemyHpMult * mult * hScale));
     en.health = en.maxHealth;
-    en.attackDamage = Math.max(10, Math.round(en.attackDamage * rankSpec.enemyDmgMult * (1 + (mult - 1) * 0.55)));
-    en.noticeRange = 26;
-    en.loseRange = 54;
+    en.attackDamage = Math.max(10, Math.round(en.attackDamage * rankSpec.enemyDmgMult * (1 + (mult - 1) * 0.55) * dScale));
+    en.noticeRange = 20;
+    en.loseRange = 36;
     resetSingleEnemy(en);
     const sp = en.patrolPoints[0];
     en.group.position.set(sp[0], en.isFlyingEnemy ? (en.hoverBaseY || 2.0) : (en.spawnY || 0), sp[1]);
@@ -745,72 +490,68 @@ function finalizeSpawnList(spawned, rankSpec, extraMult) {
 }
 
 export function spawnExtendedEnemies(def, rankSpec, layout, arena, extraWaveOrFloor) {
-  const halfL = rankSpec.size.length / 2;
+  const plan = (arena && arena.plan) || generateMultiSectionPlan(def, rankSpec, (layout && layout.seed) || 1);
+  const slots = buildDistributedSpawnSlots(plan, rankSpec);
   const spawned = [];
+  function pushMob(kind, patrol, name, slot, extra) {
+    const en = createDungeonMonster(kind, patrol, name);
+    if (slot) {
+      en._secHpScale = slot.hpScale;
+      en._secDmgScale = slot.dmgScale;
+    }
+    if (extra) Object.assign(en, extra);
+    spawned.push(en);
+    return en;
+  }
 
-  if (def.type === "flooded_temple") {
-    spawned.push(createDungeonMonster("silt_eelkin", [[-6, halfL * 0.25], [6, halfL * 0.25]], "Silt-Dredger Eelkin"));
-    spawned.push(createDungeonMonster("mire_toadkin", [[-5, 0], [5, 0]], "Mire-Bell Toadkin"));
-    spawned.push(createDungeonMonster("silt_eelkin", [[7, -halfL * 0.2], [2, -halfL * 0.15]], "Canal Eelkin"));
-    spawned.push(createDungeonMonster("flood_boss", [[0, -halfL + 8], [-4, -halfL + 11], [4, -halfL + 11]], "Thalassor, Tide-Crown Automaton"));
+  const mobPairs = {
+    flooded_temple: { mob: "silt_eelkin", alt: "mire_toadkin", boss: "flood_boss", mobName: "Silt-Dredger Eelkin", altName: "Mire-Bell Toadkin", bossName: "Thalassor, Tide-Crown Automaton" },
+    fire_forge: { mob: "cinder_automaton", alt: "cinder_automaton", boss: "forge_boss", mobName: "Cinder-Kettle Automaton", altName: "Crucible Golem", bossName: "Ignis-Vael, Brass Kiln-Warden" },
+    ice_fortress: { mob: "rime_stalker", alt: "rime_stalker", boss: "ice_boss", mobName: "Rime-Horn Stalker", altName: "Glacier Prowler", bossName: "Glacier Warden Skarveth" },
+    sky_ruins: { mob: "aether_seraphon", alt: "aether_seraphon", boss: "sky_boss", mobName: "Aether-Plume Seraphon", altName: "Gale Seraphon", bossName: "Solarius, Sky-Archon" },
+    mirror_maze: { mob: "prism_harrier", alt: "prism_harrier", boss: "mirror_boss", mobName: "Prism-Backed Harrier", altName: "Glass-Mask Harrier", bossName: "Refracted Arbiter Nyxar" },
+    shadow_realm: { mob: "umbral_husk", alt: "umbral_husk", boss: "shadow_boss", mobName: "Umbral Husk-Bearer", altName: "Echoing Husk-Bearer", bossName: "Vesper-Mirage, Empty Mirror", shieldBoss: true }
+  };
+
+  const mp = mobPairs[def.type];
+  if (mp) {
+    slots.entrance.forEach(function (sl) { pushMob(mp.mob, sl.patrol, mp.mobName, sl); });
+    slots.branches.forEach(function (sl) { pushMob(mp.alt, sl.patrol, mp.altName, sl); });
+    slots.middle.forEach(function (sl, i) { pushMob(i % 2 === 0 ? mp.mob : mp.alt, sl.patrol, i % 2 === 0 ? mp.mobName : mp.altName, sl); });
+    slots.deeper.forEach(function (sl, i) { pushMob(i % 2 === 0 ? mp.alt : mp.mob, sl.patrol, i % 2 === 0 ? mp.altName : mp.mobName, sl); });
+    if (slots.boss) {
+      pushMob(mp.boss, slots.boss.patrol, mp.bossName, slots.boss, mp.shieldBoss ? { bossShadowShielded: true } : null);
+    }
+    slots.bossEscorts.forEach(function (sl) { pushMob(mp.mob, sl.patrol, mp.mobName, sl); });
     return finalizeSpawnList(spawned, rankSpec, 1.0);
   }
-  if (def.type === "fire_forge") {
-    spawned.push(createDungeonMonster("cinder_automaton", [[-6, halfL * 0.45], [6, halfL * 0.45]], "Cinder-Kettle Automaton"));
-    spawned.push(createDungeonMonster("cinder_automaton", [[-5, -halfL * 0.5], [5, -halfL * 0.5]], "Crucible Furnace Golem"));
-    spawned.push(createDungeonMonster("forge_boss", [[0, -halfL + 7.5], [-4, -halfL + 10], [4, -halfL + 10]], "Ignis-Vael, Brass Kiln-Warden"));
-    spawned.forEach(function (e) { e.spawnY = 1.05; });
-    return finalizeSpawnList(spawned, rankSpec, 1.0);
-  }
-  if (def.type === "ice_fortress") {
-    spawned.push(createDungeonMonster("rime_stalker", [[-5, halfL * 0.2], [5, halfL * 0.2]], "Rime-Horn Stalker"));
-    spawned.push(createDungeonMonster("rime_stalker", [[6, -halfL * 0.15], [-6, -halfL * 0.15]], "Glacier Prowler"));
-    spawned.push(createDungeonMonster("ice_boss", [[0, -halfL + 8], [-5, -halfL + 11], [5, -halfL + 11]], "Glacier Warden Skarveth"));
-    return finalizeSpawnList(spawned, rankSpec, 1.0);
-  }
-  if (def.type === "sky_ruins") {
-    spawned.push(createDungeonMonster("aether_seraphon", [[-4, halfL * 0.22], [4, halfL * 0.22]], "Aether-Plume Seraphon"));
-    spawned.push(createDungeonMonster("aether_seraphon", [[5, -halfL * 0.25], [-5, -halfL * 0.25]], "Gale Seraphon"));
-    spawned.push(createDungeonMonster("sky_boss", [[0, -halfL * 0.55], [-4, -halfL * 0.5], [4, -halfL * 0.5]], "Solarius, Sky-Archon"));
-    return finalizeSpawnList(spawned, rankSpec, 1.0);
-  }
-  if (def.type === "mirror_maze") {
-    spawned.push(createDungeonMonster("prism_harrier", [[-5, halfL * 0.15], [5, halfL * 0.15]], "Prism-Backed Harrier"));
-    spawned.push(createDungeonMonster("prism_harrier", [[6, -halfL * 0.05], [-6, -halfL * 0.05]], "Glass-Mask Harrier"));
-    spawned.push(createDungeonMonster("mirror_boss", [[0, -halfL + 7.5], [-4, -halfL + 10], [4, -halfL + 10]], "Refracted Arbiter Nyxar"));
-    return finalizeSpawnList(spawned, rankSpec, 1.0);
-  }
-  if (def.type === "shadow_realm") {
-    spawned.push(createDungeonMonster("umbral_husk", [[-5, halfL * 0.2], [5, halfL * 0.2]], "Umbral Husk-Bearer"));
-    spawned.push(createDungeonMonster("umbral_husk", [[6, -halfL * 0.1], [-6, -halfL * 0.1]], "Echoing Husk-Bearer"));
-    const sb = createDungeonMonster("shadow_boss", [[0, -halfL + 8], [-5, -halfL + 11], [5, -halfL + 11]], "Vesper-Mirage, Empty Mirror");
-    sb.bossShadowShielded = true;
-    spawned.push(sb);
-    return finalizeSpawnList(spawned, rankSpec, 1.0);
-  }
+
   if (def.type === "boss_tower") {
     const floorNum = Math.max(1, extraWaveOrFloor || 1);
     const mult = 0.72 + floorNum * 0.14;
+    slots.entrance.forEach(function (sl) { pushMob("rift_legionnaire", sl.patrol, "Tower Gatekeeper", sl); });
+    slots.branches.forEach(function (sl) { pushMob("pillar_herald", sl.patrol, "Pillar-Bound Herald", sl); });
+    slots.middle.forEach(function (sl, i) { pushMob(i % 2 === 0 ? "rift_legionnaire" : "pillar_herald", sl.patrol, i % 2 === 0 ? "Rift-Forged Legionnaire" : "Pillar-Bound Herald", sl); });
+    slots.deeper.forEach(function (sl) { pushMob("rift_legionnaire", sl.patrol, "Tower Vanguard", sl); });
     if (floorNum % 5 === 0) {
-      spawned.push(createDungeonMonster("astral_boss", [[0, -halfL + 10], [-5, -halfL + 14], [5, -halfL + 14]], "Voryn, the Astral Bell-Ringer (Fl." + floorNum + ")"));
-      spawned.push(createDungeonMonster("rift_legionnaire", [[-6, 0], [6, 0]], "Tower Phalanx"));
+      pushMob("astral_boss", slots.boss.patrol, "Voryn, the Astral Bell-Ringer (Fl." + floorNum + ")", slots.boss);
+      slots.bossEscorts.forEach(function (sl) { pushMob("rift_legionnaire", sl.patrol, "Tower Phalanx", sl); });
     } else {
-      spawned.push(createDungeonMonster("rift_legionnaire", [[-5, 4], [5, 4]], "Rift-Forged Legionnaire"));
-      spawned.push(createDungeonMonster("pillar_herald", [[0, -halfL * 0.25], [4, -halfL * 0.25]], "Pillar-Bound Herald"));
-      if (floorNum >= 3) {
-        spawned.push(createDungeonMonster("rift_legionnaire", [[-7, -halfL * 0.45], [7, -halfL * 0.45]], "Tower Vanguard"));
-      }
+      pushMob("rift_legionnaire", slots.boss.patrol, "Floor Warden (Fl." + floorNum + ")", slots.boss);
+      pushMob("pillar_herald", [[plan.bossRoom.cx - 5, plan.bossRoom.cz], [plan.bossRoom.cx + 5, plan.bossRoom.cz]], "Sanctum Herald", null);
     }
     return finalizeSpawnList(spawned, rankSpec, mult);
   }
-  // Endless Trial wave spawning
+
+  // Endless Trial wave spawning inside the Coliseum bossRoom
+  const br = plan.bossRoom;
   const wave = Math.max(1, extraWaveOrFloor || 1);
   const wMult = 0.68 + wave * 0.18;
   const pool = ["skeleton", "silt_crawler", "silt_eelkin", "cinder_automaton", "rime_stalker", "aether_seraphon", "prism_harrier", "umbral_husk", "rift_legionnaire"];
   const count = Math.min(8, 2 + wave);
   for (let i = 0; i < count; i++) {
-    const px = ((i % 3) - 1) * 7.5;
-    const pz = -halfL * 0.55 + Math.floor(i / 3) * 10;
+    const px = br.cx + ((i % 3) - 1) * 7.5;
+    const pz = br.cz - 4.0 + Math.floor(i / 3) * 7.5;
     const kind = pool[(wave + i) % pool.length];
     if (kind === "skeleton") spawned.push(createSkeletonEnemy([[px, pz], [px + 3, pz + 3]], "Wave Skeleton", "skeleton_warrior"));
     else if (kind === "silt_crawler") spawned.push(createSpiderCaveEnemy([[px, pz], [px - 3, pz + 3]], "Wave Silt-Crawler", "silt_crawler"));
@@ -819,7 +560,7 @@ export function spawnExtendedEnemies(def, rankSpec, layout, arena, extraWaveOrFl
   if (wave % 3 === 0) {
     const bossPool = ["flood_boss", "forge_boss", "ice_boss", "astral_boss"];
     const bKind = bossPool[Math.floor(wave / 3 - 1) % bossPool.length];
-    spawned.push(createDungeonMonster(bKind, [[0, -halfL + 10], [-4, -halfL + 14]], null));
+    spawned.push(createDungeonMonster(bKind, [[br.cx, br.cz - 4], [br.cx - 4, br.cz + 2]], null));
   }
   return finalizeSpawnList(spawned, rankSpec, wMult);
 }
@@ -844,6 +585,17 @@ function updateMovingPlatforms(active, dt, pPos) {
 
 export function disposeObjectTree(rootObj) {
   if (!rootObj || typeof rootObj.traverse !== "function") return;
+  const disposedTex = typeof Set === "function" ? new Set() : null;
+  function disposeMat(mat) {
+    if (!mat) return;
+    if (mat.map && typeof mat.map.dispose === "function") {
+      if (!disposedTex || !disposedTex.has(mat.map)) {
+        if (disposedTex) disposedTex.add(mat.map);
+        mat.map.dispose();
+      }
+    }
+    if (typeof mat.dispose === "function") mat.dispose();
+  }
   rootObj.traverse(function (node) {
     if (node.geometry && typeof node.geometry.dispose === "function") {
       node.geometry.dispose();
@@ -851,10 +603,10 @@ export function disposeObjectTree(rootObj) {
     if (node.material) {
       if (Array.isArray(node.material)) {
         for (let i = 0; i < node.material.length; i++) {
-          if (node.material[i] && typeof node.material[i].dispose === "function") node.material[i].dispose();
+          disposeMat(node.material[i]);
         }
-      } else if (typeof node.material.dispose === "function") {
-        node.material.dispose();
+      } else {
+        disposeMat(node.material);
       }
     }
   });
@@ -919,7 +671,7 @@ export function spawnNextEndlessWave(active, rankSpec) {
   clearDungeonProjectilesAndEffects();
   const nextWave = (active.trialWave || 1) + 1;
   active.trialWave = nextWave;
-  const foes = spawnExtendedEnemies(active.def, rankSpec, active.layout, null, nextWave);
+  const foes = spawnExtendedEnemies(active.def, rankSpec, active.layout, active, nextWave);
   refs.enemies = foes;
   active.totalEnemies = foes.length;
   active.waveClearedPending = false;
@@ -941,16 +693,24 @@ export function ascendBossTowerFloor(active, ctx) {
   }
   clearDungeonColliders();
 
-  const arena = buildTowerOrTrialMap(active.def, rankSpec, active.layout, ctx);
+  const arena = buildExtendedDungeonMap(active.def, rankSpec, { seed: Date.now() ^ (nextFloor * 7919) }, ctx);
   const foes = spawnExtendedEnemies(active.def, rankSpec, active.layout, arena, nextFloor);
   refs.enemies = foes;
 
   active.towerFloor = nextFloor;
+  active.plan = arena.plan;
   active.mapGroup = arena.mapGroup;
   active.exitArch = arena.exitArch;
   active.exitPos = arena.exitPos;
+  active.bossExitArch = arena.bossExitArch || null;
+  active.bossExitPos = arena.bossExitPos || null;
   active.saveCrystal = arena.saveCrystal;
   active.savePos = arena.savePos;
+  active.checkpointCrystal = arena.checkpointCrystal || null;
+  active.checkpointPos = arena.checkpointPos || null;
+  active.floorPickups = arena.floorPickups || [];
+  active.dungeonChests = arena.dungeonChests || [];
+  active.cryptTraps = arena.cryptTraps || [];
   active.ascendArch = arena.ascendArch;
   active.ascendPos = arena.ascendPos;
   active.totalEnemies = foes.length;
@@ -986,9 +746,12 @@ export function interactExtendedDungeon(active, action, ctx) {
       fs.drained = true;
       if (fs.waterMesh) fs.waterMesh.position.y = 0.14;
       if (fs.sunkenBridge) {
+        const cx = (fs.canalMinX + fs.canalMaxX) * 0.5;
+        const cz = (fs.canalMinZ + fs.canalMaxZ) * 0.5;
+        const cLen = fs.canalMaxZ - fs.canalMinZ;
         fs.sunkenBridge.visible = true;
-        fs.sunkenBridge.position.y = 0.15;
-        fs.bridgeCollider = addBoxCollider(0, -2, 6.2, active.rankSpec.size.length * 0.54, -0.2, 0.35, { isDungeonCollider: true });
+        fs.sunkenBridge.position.set(cx, 0.15, cz);
+        fs.bridgeCollider = addBoxCollider(cx, cz, 5.6, cLen, -0.2, 0.35, { isDungeonCollider: true });
       }
       showCombatToast("All 3 Floodgates Open! Canal Drained — Face Thalassor!", 2.5);
     } else {
@@ -1022,7 +785,7 @@ export function interactExtendedDungeon(active, action, ctx) {
     if (!mp || !refs.playerGroup) return true;
     const ms = active.mirrorState;
     if (mp.isTrue) {
-      refs.playerGroup.position.set(0, 0.1, ms.barrierZ - 3.6);
+      refs.playerGroup.position.set(ms.barrierX || 0, 0.1, ms.barrierZ - 3.6);
       SoundFX.questComplete();
       spawnImpactSparks(refs.playerGroup.position.clone().add(new THREE.Vector3(0, 1.2, 0)), 0xd8c6ff, 24);
       showCombatToast("Hidden Mirror Exit Found! Face Refracted Arbiter Nyxar!", 2.5);
@@ -1068,7 +831,12 @@ export function updateExtendedDungeon(active, dt, aliveCount, pPos, ctx) {
     if (onBoat) {
       gameState.onDungeonBoat = true;
       pPos.z += (bs.z - prevZ);
-    } else if (!fs.drained && pPos.z >= fs.canalMinZ && pPos.z <= fs.canalMaxZ && pPos.y <= 0.45) {
+    } else if (
+      !fs.drained &&
+      pPos.x >= fs.canalMinX && pPos.x <= fs.canalMaxX &&
+      pPos.z >= fs.canalMinZ && pPos.z <= fs.canalMaxZ &&
+      pPos.y <= 0.45
+    ) {
       gameState.swimActive = true;
     }
   }
@@ -1076,7 +844,11 @@ export function updateExtendedDungeon(active, dt, aliveCount, pPos, ctx) {
   if (active.forgeState && pPos) {
     const fg = active.forgeState;
     fg.burnCooldown = Math.max(0, fg.burnCooldown - dt);
-    if (pPos.z >= fg.lavaMinZ && pPos.z <= fg.lavaMaxZ && pPos.y < 0.75) {
+    if (
+      pPos.x >= fg.lavaMinX && pPos.x <= fg.lavaMaxX &&
+      pPos.z >= fg.lavaMinZ && pPos.z <= fg.lavaMaxZ &&
+      pPos.y < 0.75
+    ) {
       if (fg.burnCooldown <= 0) {
         fg.burnCooldown = 0.85;
         spawnImpactSparks(new THREE.Vector3(pPos.x, 0.4, pPos.z), 0xff5a18, 12);
